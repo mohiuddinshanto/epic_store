@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 import { CheckoutSkeleton } from "../../components/skeletons";
+import { emitMeta, readMetaCookies } from "../../lib/meta-events";
 import {
   FiArrowLeft,
   FiCheckCircle,
@@ -108,6 +109,14 @@ export default function CheckoutPage() {
   const totalAmount = Math.max(0, subtotal - discountAmount + shipping);
 
   useEffect(() => {
+    if (!cart.length || !checkoutSessionId || sessionStorage.getItem(`epic-checkout-event:${checkoutSessionId}`)) return;
+    sessionStorage.setItem(`epic-checkout-event:${checkoutSessionId}`, "1");
+    const checkoutEventId = emitMeta("InitiateCheckout", { content_ids: cart.map((item) => item.id.split("__")[0]), content_type: "product", contents: cart.map((item) => ({ id: item.id.split("__")[0], quantity: item.qty, item_price: item.price })), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: cart.reduce((sum, item) => sum + item.price * item.qty, 0), currency: "BDT" });
+    sessionStorage.setItem(`epic-checkout-event-id:${checkoutSessionId}`, checkoutEventId);
+    sessionStorage.setItem(`epic-checkout-event-time:${checkoutSessionId}`, String(Math.floor(Date.now() / 1000)));
+  }, [cart, checkoutSessionId]);
+
+  useEffect(() => {
     let sessionId = sessionStorage.getItem("epic-checkout-session");
     if (!sessionId) { sessionId = crypto.randomUUID(); sessionStorage.setItem("epic-checkout-session", sessionId); }
     setCheckoutSessionId(sessionId);
@@ -205,6 +214,14 @@ export default function CheckoutPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          tracking: {
+            ...readMetaCookies(),
+            sourceUrl: `${window.location.origin}/order-success`,
+            checkoutSourceUrl: window.location.href,
+            checkoutEventId: sessionStorage.getItem(`epic-checkout-event-id:${checkoutSessionId}`),
+            checkoutEventTime: Number(sessionStorage.getItem(`epic-checkout-event-time:${checkoutSessionId}`)) || undefined,
+            checkoutData: { content_ids: cart.map((item) => item.id.split("__")[0]), content_type: "product", contents: cart.map((item) => ({ id: item.id.split("__")[0], quantity: item.qty, item_price: item.price })), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: subtotal, currency: "BDT" },
+          },
           checkoutSessionId,
           paymentMethod: selectedMethod,
           subtotal,

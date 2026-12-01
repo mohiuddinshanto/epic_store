@@ -9,6 +9,7 @@ import { ProductDetailSkeleton } from "./skeletons";
 import { RichContent } from "./rich-text";
 import { RelatedProducts } from "./related-products";
 import { waNumber } from "../lib/wa";
+import { emitMeta } from "../lib/meta-events";
 import {
   FiArrowLeft,
   FiCheckCircle,
@@ -163,6 +164,10 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   }, [slug]);
 
   useEffect(() => {
+    if (product) emitMeta("ViewContent", { content_ids: [product.id], content_type: "product", content_name: product.name, value: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price), currency: "BDT" });
+  }, [product?.id]);
+
+  useEffect(() => {
     fetch(`${apiUrl}/api/wishlist`)
       .then((r) => (r.ok ? r.json() : []))
       .then((list: Array<{ productId: string }>) => setWishlisted(list.some((i) => i.productId === product?.id)))
@@ -294,6 +299,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
         ];
 
     localStorage.setItem("epic-cart", JSON.stringify(updated));
+    emitMeta('AddToCart', { content_ids: [product.id], content_type: 'product', contents: [{ id: product.id, quantity: qty, item_price: finalPrice }], value: finalPrice * qty, currency: 'BDT' });
 
     if (redirect) {
       window.location.href = "/checkout";

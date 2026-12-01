@@ -1,8 +1,10 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import webpush from "web-push";
 import multer from "multer";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library.js";
 import type { Prisma } from "@prisma/client";
@@ -606,6 +608,120 @@ app.get("/api/account/orders", requireAuth, async (req, res) => {
   res.json(await prisma.order.findMany({ where: { customerId: req.user!.id, deletedAt: null }, orderBy: { createdAt: "desc" } }));
 });
 
+app.get("/api/admin/push/key", requireAuth, requireRole("ADMIN", "STAFF"), (_req, res) => {
+  res.json({ publicKey: process.env.VAPID_PUBLIC_KEY ?? "", enabled: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) });
+});
+app.post("/api/admin/push/subscribe", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const parsed = z.object({ endpoint: z.string().url().max(768), keys: z.object({ p256dh: z.string().min(1).max(255), auth: z.string().min(1).max(255) }) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid push subscription" });
+  if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) return res.status(503).json({ error: "Order notifications are not configured on the server" });
+  await prisma.pushSubscription.upsert({ where: { endpoint: parsed.data.endpoint }, create: { userId: req.user!.id, endpoint: parsed.data.endpoint, p256dh: parsed.data.keys.p256dh, auth: parsed.data.keys.auth }, update: { userId: req.user!.id, p256dh: parsed.data.keys.p256dh, auth: parsed.data.keys.auth } });
+  res.json({ ok: true });
+});
+app.delete("/api/admin/push/subscribe", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint : "";
+  if (endpoint) await prisma.pushSubscription.deleteMany({ where: { endpoint, userId: req.user!.id } });
+  res.json({ ok: true });
+});
+
+async function notifyAdminsOfOrder(orderId: string, total: number) {
+  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) return;
+  try {
+    webpush.setVapidDetails(VAPID_SUBJECT || "mailto:admin@example.com", VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+    const subscriptions = await prisma.pushSubscription.findMany();
+    await Promise.all(subscriptions.map(async (item) => {
+      try {
+        await webpush.sendNotification({ endpoint: item.endpoint, keys: { p256dh: item.p256dh, auth: item.auth } }, JSON.stringify({ title: "à¦¨à¦¤à§à¦¨ à¦…à¦°à§à¦¡à¦¾à¦° à¦à¦¸à§‡à¦›à§‡", body: `à¦…à¦°à§à¦¡à¦¾à¦° #${orderId.slice(0, 8).toUpperCase()} Â· à§³${total.toLocaleString("en-BD")}`, url: "/admin" }));
+      } catch (error) {
+        if ((error as { statusCode?: number }).statusCode === 404 || (error as { statusCode?: number }).statusCode === 410) await prisma.pushSubscription.delete({ where: { endpoint: item.endpoint } }).catch(() => {});
+        else console.error("order push failed:", error);
+      }
+    }));
+  } catch (error) { console.error("order push delivery failed:", error); }
+}
+
+const sha256 = (value: string) => createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+function normalizePhone(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return digits.startsWith("880") ? digits : digits.startsWith("0") ? `88${digits}` : digits;
+}
+async function sendMetaPurchase(args: { order: { id: string; totalAmount: unknown; orderItems: unknown; createdAt: Date; customerId: string | null }; details: Record<string, unknown>; request: express.Request; tracking: { fbp?: string; fbc?: string; sourceUrl?: string } }) {
+  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { marketingPixels: true } });
+  const pixels = (config?.marketingPixels ?? {}) as { metaPixelId?: string };
+  const token = process.env.META_ACCESS_TOKEN;
+  if (!pixels.metaPixelId || !/^\d{5,20}$/.test(pixels.metaPixelId) || !token) return;
+  const ua = args.request.get("user-agent") ?? "";
+  if (/bot|crawler|spider|facebookexternalhit/i.test(ua)) return;
+  const items = Array.isArray(args.order.orderItems) ? args.order.orderItems as Array<{ productId?: string; qty: number; price: number; name?: string }> : [];
+  const phone = normalizePhone(String(args.details.phone ?? ""));
+  const email = String(args.details.email ?? "").trim().toLowerCase();
+  const name = String(args.details.name ?? args.details.fullname ?? "").trim().toLowerCase();
+  const [firstName, ...lastName] = name.split(/\s+/).filter(Boolean);
+  const userData: Record<string, unknown> = { client_ip_address: args.request.ip, client_user_agent: ua };
+  if (phone) userData.ph = [sha256(phone)];
+  if (email) userData.em = [sha256(email)];
+  if (firstName) userData.fn = [sha256(firstName)];
+  if (lastName.length) userData.ln = [sha256(lastName.join(" "))];
+  const city = String(args.details.district ?? args.details.city ?? "").trim();
+  if (city) userData.ct = [sha256(city)];
+  userData.country = [sha256("bd")];
+  if (args.order.customerId) userData.external_id = [sha256(args.order.customerId)];
+  if (args.tracking.fbp) userData.fbp = args.tracking.fbp;
+  if (args.tracking.fbc) userData.fbc = args.tracking.fbc;
+  const eventId = `Purchase_${args.order.id}`;
+  const body = { data: [{ event_name: "Purchase", event_time: Math.floor(args.order.createdAt.getTime() / 1000), event_id: eventId, event_source_url: args.tracking.sourceUrl || `${args.request.get("origin") || ""}/order-success`, action_source: "website", user_data: userData, custom_data: { value: Number(args.order.totalAmount), currency: "BDT", content_type: "product", content_ids: items.map((i) => i.productId).filter(Boolean), contents: items.map((i) => ({ id: i.productId ?? i.name, quantity: i.qty, item_price: i.price })), num_items: items.reduce((n, i) => n + i.qty, 0), content_name: items.map((i) => i.name).filter(Boolean).join(", "), order_id: args.order.id } }], ...(process.env.META_TEST_EVENT_CODE ? { test_event_code: process.env.META_TEST_EVENT_CODE } : {}) };
+  try {
+    const response = await fetch(`https://graph.facebook.com/v27.0/${pixels.metaPixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) console.error("Meta Conversions API rejected Purchase:", await response.text());
+  } catch (error) { console.error("Meta Conversions API request failed:", error); }
+}
+
+async function sendMetaInitiateCheckout(args: { order: { customerId: string | null }; details: Record<string, unknown>; request: express.Request; tracking: { fbp?: string; fbc?: string; checkoutEventId?: string; checkoutEventTime?: number; checkoutSourceUrl?: string; checkoutData?: Record<string, unknown> } }) {
+  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { marketingPixels: true } });
+  const pixelId = (config?.marketingPixels as { metaPixelId?: string } | null)?.metaPixelId;
+  const token = process.env.META_ACCESS_TOKEN;
+  if (!pixelId || !/^\d{5,20}$/.test(pixelId) || !token || !args.tracking.checkoutEventId || /bot|crawler|spider|facebookexternalhit/i.test(args.request.get("user-agent") ?? "")) return;
+  const phone = normalizePhone(String(args.details.phone ?? ""));
+  const email = String(args.details.email ?? "").trim().toLowerCase();
+  const name = String(args.details.name ?? args.details.fullname ?? "").trim().toLowerCase();
+  const [firstName, ...lastName] = name.split(/\s+/).filter(Boolean);
+  const userData: Record<string, unknown> = { client_ip_address: args.request.ip, client_user_agent: args.request.get("user-agent") ?? "" };
+  if (phone) userData.ph = [sha256(phone)];
+  if (email) userData.em = [sha256(email)];
+  if (firstName) userData.fn = [sha256(firstName)];
+  if (lastName.length) userData.ln = [sha256(lastName.join(" "))];
+  const city = String(args.details.district ?? args.details.city ?? "").trim();
+  if (city) userData.ct = [sha256(city)];
+  userData.country = [sha256("bd")];
+  if (args.order.customerId) userData.external_id = [sha256(args.order.customerId)];
+  if (args.tracking.fbp) userData.fbp = args.tracking.fbp;
+  if (args.tracking.fbc) userData.fbc = args.tracking.fbc;
+  const body = { data: [{ event_name: "InitiateCheckout", event_time: args.tracking.checkoutEventTime || Math.floor(Date.now() / 1000), event_id: args.tracking.checkoutEventId, event_source_url: args.tracking.checkoutSourceUrl || "", action_source: "website", user_data: userData, custom_data: args.tracking.checkoutData ?? {} }], ...(process.env.META_TEST_EVENT_CODE ? { test_event_code: process.env.META_TEST_EVENT_CODE } : {}) };
+  try {
+    const response = await fetch(`https://graph.facebook.com/v27.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) console.error("Meta Conversions API rejected InitiateCheckout:", await response.text());
+  } catch (error) { console.error("Meta Conversions API InitiateCheckout failed:", error); }
+}
+
+app.post("/api/meta/events", rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+  const parsed = z.object({ event_name: z.enum(["PageView", "ViewContent", "AddToCart", "InitiateCheckout"]), event_id: z.string().uuid(), event_source_url: z.string().url().max(2048), event_data: z.record(z.string(), z.unknown()).default({}), fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid tracking event" });
+  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { marketingPixels: true } });
+  const pixelId = (config?.marketingPixels as { metaPixelId?: string } | null)?.metaPixelId;
+  const token = process.env.META_ACCESS_TOKEN;
+  if (!pixelId || !/^\d{5,20}$/.test(pixelId) || !token || /bot|crawler|spider|facebookexternalhit/i.test(req.get("user-agent") ?? "")) return res.json({ ok: true, server: false });
+  const userData: Record<string, unknown> = { client_ip_address: req.ip, client_user_agent: req.get("user-agent") ?? "" };
+  if (parsed.data.fbp) userData.fbp = parsed.data.fbp;
+  if (parsed.data.fbc) userData.fbc = parsed.data.fbc;
+  const body = { data: [{ event_name: parsed.data.event_name, event_time: Math.floor(Date.now() / 1000), event_id: parsed.data.event_id, event_source_url: parsed.data.event_source_url, action_source: "website", user_data: userData, ...(Object.keys(parsed.data.event_data).length ? { custom_data: { ...parsed.data.event_data, currency: "BDT" } } : {}) }], ...(process.env.META_TEST_EVENT_CODE ? { test_event_code: process.env.META_TEST_EVENT_CODE } : {}) };
+  try {
+    const response = await fetch(`https://graph.facebook.com/v27.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) console.error("Meta Conversions API rejected event:", await response.text());
+    res.json({ ok: response.ok, server: true });
+  } catch (error) { console.error("Meta Conversions API request failed:", error); res.json({ ok: false, server: true }); }
+});
+
 // Coupons Validation API
 app.post("/api/coupons/validate", rateLimit({ windowMs: 5 * 60_000, max: 40, message: "Too many coupon attempts. Please try again later." }), async (req, res) => {
   const data = z.object({ code: z.string().trim().toUpperCase(), subtotal: z.number().nonnegative(), categoryIds: z.array(z.string()).default([]) }).safeParse(req.body);
@@ -677,6 +793,7 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
     paymentMethod: z.string().min(2),
     couponId: z.string().optional(),
     checkoutSessionId: z.string().max(64).optional(),
+    tracking: z.object({ fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), sourceUrl: z.string().url().max(2048).optional(), checkoutSourceUrl: z.string().url().max(2048).optional(), checkoutEventId: z.string().uuid().optional(), checkoutEventTime: z.number().int().positive().optional(), checkoutData: z.record(z.string(), z.unknown()).optional() }).optional(),
     shippingDetails: z.record(z.string(), z.unknown()),
     orderItems: z
       .array(
@@ -849,6 +966,9 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   const totalAmount = Number(order.totalAmount);
   const customerEmail = String(shippingDetails.email ?? "").trim();
   const shipDetails = (parsed.data.shippingDetails as Record<string, unknown>) ?? {};
+  void notifyAdminsOfOrder(order.id, totalAmount);
+  void sendMetaPurchase({ order, details: shipDetails, request: req, tracking: parsed.data.tracking ?? {} });
+  void sendMetaInitiateCheckout({ order, details: shipDetails, request: req, tracking: parsed.data.tracking ?? {} });
   sendNewOrderToOwner({
     orderId: order.id,
     customerName: String(shipDetails.name ?? shipDetails.fullname ?? ""),
@@ -1851,7 +1971,7 @@ app.delete("/api/admin/staff/:id", requireAuth, requireRole("ADMIN"), async (req
 });
 
 // Keys whose decrypted values are secrets and must never reach the browser.
-const SECRET_MASK = "••••••••";
+const SECRET_MASK = "â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢";
 const SECRET_KEYS = new Set([
   "appSecret",
   "password",

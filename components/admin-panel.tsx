@@ -7,7 +7,7 @@ import toast from "react-hot-toast";
 import { AdminSkeleton } from "./skeletons";
 import { RichTextEditor } from "./rich-text";
 import { productUrl } from "../lib/product-url";
-import { FiArrowDown, FiArrowUp, FiBox, FiCheck, FiChevronDown, FiCopy, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiImage, FiLayers, FiLoader, FiMail, FiMenu, FiPhone, FiPlus, FiPrinter, FiRefreshCw, FiSend, FiShuffle, FiStar, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
+import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiCopy, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiImage, FiLayers, FiLoader, FiMail, FiMenu, FiPhone, FiPlus, FiPrinter, FiRefreshCw, FiSend, FiShuffle, FiStar, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
 
 const apiUrl = "";
 
@@ -560,6 +560,7 @@ export function AdminPanel() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <PushNotificationSetup />
             <Button
               size="sm"
               variant="flat"
@@ -3904,6 +3905,67 @@ function AdminStaff({ token }: { token: string }) {
 }
 
 /* ==================== MARKETING ==================== */
+function PushNotificationSetup() {
+  const [state, setState] = useState<"loading" | "ready" | "enabled" | "unsupported" | "unconfigured">("loading");
+  const [sound, setSound] = useState<"off" | "beep" | "chime">("off");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const savedSound = localStorage.getItem("store-order-sound");
+    setSound(savedSound === "beep" || savedSound === "chime" ? savedSound : "off");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) { setState("unsupported"); return; }
+    fetch("/api/admin/push/key").then(async (r) => r.ok ? r.json() : null).then(async (data) => {
+      if (!data?.enabled || !data.publicKey) { setState("unconfigured"); return; }
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      const subscription = await registration.pushManager.getSubscription();
+      setState(subscription ? "enabled" : "ready");
+    }).catch(() => setState("ready"));
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "store:new-order-push") return;
+      try {
+        const mode = localStorage.getItem("store-order-sound");
+        if (mode !== "beep" && mode !== "chime") return;
+        const Audio = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Audio) return;
+        const context = new Audio();
+        const notes = mode === "chime" ? [660, 880] : [880];
+        notes.forEach((frequency, index) => {
+          const start = context.currentTime + index * 0.17; const oscillator = context.createOscillator(); const gain = context.createGain();
+          oscillator.frequency.value = frequency; gain.gain.setValueAtTime(0.14, start); gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
+          oscillator.connect(gain); gain.connect(context.destination); oscillator.start(start); oscillator.stop(start + 0.32);
+        });
+      } catch {}
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
+  const decodeKey = (base64: string) => Uint8Array.from(atob(base64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - base64.length % 4) % 4)), (c) => c.charCodeAt(0));
+  async function togglePush() {
+    setBusy(true);
+    try {
+      const keyResponse = await fetch("/api/admin/push/key"); const keyData = await keyResponse.json();
+      if (!keyData.enabled) { setState("unconfigured"); return; }
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      let subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        await fetch("/api/admin/push/subscribe", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }) });
+        await subscription.unsubscribe(); setState("ready"); toast.success("Order notifications turned off");
+      } else {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") throw new Error("Allow notifications in your phone or browser settings.");
+        subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(keyData.publicKey) });
+        const response = await fetch("/api/admin/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(subscription.toJSON()) });
+        if (!response.ok) throw new Error((await response.json()).error || "Could not enable order notifications");
+        setState("enabled"); toast.success("Order notifications enabled on this device");
+      }
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not update notifications"); }
+    finally { setBusy(false); }
+  }
+  return <div className="flex items-center gap-2">
+    {state === "unconfigured" ? <span className="hidden xl:inline text-xs text-amber-600">Push setup needed</span> : state === "unsupported" ? null : <Button size="sm" variant={state === "enabled" ? "flat" : "bordered"} isLoading={busy} onPress={togglePush} startContent={<FiBell size={14} />}>{state === "enabled" ? "Notifications on" : "Enable order alerts"}</Button>}
+    <label className="hidden sm:flex items-center gap-1.5 text-xs text-gray-500" title="Choose a sound when this admin dashboard is open">Sound<select aria-label="Order alert sound" value={sound} onChange={(e) => { const value = e.target.value as "off" | "beep" | "chime"; setSound(value); localStorage.setItem("store-order-sound", value); }} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs dark:bg-[#151522]"><option value="off">Off</option><option value="beep">Beep</option><option value="chime">Chime</option></select></label>
+  </div>;
+}
+
 function MarketingChatSettings({ config, save, saving }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean }) {
   const pixels = config.marketingPixels ?? {};
   const chat = config.chatConfig ?? {};

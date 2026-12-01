@@ -1,5 +1,6 @@
 "use client";
 import { ProductImage } from "./product-image";
+import { emitMeta } from "../lib/meta-events";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -245,6 +246,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
     const hit = old.find((i: CartItem) => i.id === key);
     const item: CartItem = { id: key, slug: p.slug, name: p.name, images: p.images, price, categoryId: p.categoryId, categoryIds: [...new Set([p.categoryId, ...(p.categoryLinks ?? []).map((link) => link.categoryId)])], qty: hit ? hit.qty + 1 : 1, variationId, sku };
     localStorage.setItem("epic-cart", JSON.stringify(hit ? old.map((i: CartItem) => i.id === key ? item : i) : [...old, item]));
+    emitMeta('AddToCart', { content_ids: [p.id], content_type: 'product', contents: [{ id: p.id, quantity: 1, item_price: price }], value: price, currency: 'BDT' });
     toast.success("কার্টে যোগ হয়েছে");
   }
 

@@ -8,6 +8,7 @@ import { internalApiUrl } from "../lib/internal-api";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  manifest: "/manifest.webmanifest",
   title: {
     default: "আমাদের স্টোর",
     template: "%s | আমাদের স্টোর",
@@ -60,6 +61,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="bn">
       <head>
+        <link rel="apple-touch-icon" href="/icon-192.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

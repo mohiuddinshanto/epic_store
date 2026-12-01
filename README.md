@@ -216,3 +216,36 @@ they never belong in a frontend env file.
 Add it to `api/server.ts` under `/api/...`. Because the API app is mounted at
 the root of `server.js`, the path is already the public path — the browser calls
 `/api/your-route` on the same origin.
+# Order alerts and Meta tracking setup
+
+The admin order alert is a web push subscription per admin device. Set the same
+VAPID keys on every production instance, deploy the new Prisma migration, then
+open `/admin` on each phone and sign in. In the admin header, choose **Enable
+order alerts** and allow notifications. For a home screen app, use the browser's
+**Add to Home Screen / Install app** action first; iOS requires an installed web
+app for push notifications (iOS/iPadOS 16.4 or later). The notification sound
+and vibration follow the phone's notification settings. **Dashboard sound** is
+an optional short tone when the admin page is open.
+
+Generate VAPID keys once with `npx web-push generate-vapid-keys` and configure:
+
+```env
+VAPID_PUBLIC_KEY=...
+VAPID_PRIVATE_KEY=...
+VAPID_SUBJECT=mailto:store@example.com
+```
+
+For Meta Conversions API, keep the access token server-side and configure:
+
+```env
+META_ACCESS_TOKEN=...
+# Optional while validating in Events Manager > Test Events
+META_TEST_EVENT_CODE=...
+```
+
+The Pixel ID remains in Admin → Pixels & Chat. Browser Pixel events and their
+server copies use matching event IDs; Purchase uses `Purchase_<order id>` and
+is sent only after the order has been created. Remove `META_TEST_EVENT_CODE`
+after validation. The test-event flow, real ad click (`fbc`), Diagnostics,
+deduplication and Event Match Quality still need to be checked in Meta Events
+Manager with the store's real Pixel and access token.

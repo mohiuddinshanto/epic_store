@@ -1,6 +1,7 @@
 "use client";
 
 import { ProductImage } from "./product-image";
+import { emitMeta } from "../lib/meta-events";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -618,6 +619,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
       "epic-cart",
       JSON.stringify(hit ? old.map((i: CartItem) => (i.id === key ? item : i)) : [...old, item])
     );
+    emitMeta('AddToCart', { content_ids: [p.id], content_type: 'product', contents: [{ id: p.id, quantity: 1, item_price: price }], value: price, currency: 'BDT' });
     toast.success("কার্টে যোগ হয়েছে");
   }
 
