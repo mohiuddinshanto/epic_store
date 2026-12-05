@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import express from "express";
@@ -16,6 +16,7 @@ import { checkIpCooldown, restrictStaffOrderView, staffCanAccessOrderItems } fro
 import { rateLimit } from "./lib/rate-limit.js";
 import { makeSessionToken, readSessionToken, requireAuth, requireRole, requireStaffArea, setSessionCookie, clearSessionCookie, SESSION_MAX_AGE_MS } from "./middleware/auth.js";
 import { decrypt, encrypt } from "./lib/crypto.js";
+import { decryptTrackingSecret, encryptTrackingSecret, maskTrackingSecret } from "./lib/tracking-crypto.js";
 import { uploadImage, deleteImage, getLocalProductsDirectory, imageContentType, isPersistentLocalStoragePath, listImages } from "./lib/storage.js";
 import { baseSkuForParts, generateVariationsForProduct, makeUniqueSku, replaceProductVariations } from "./lib/product-variations.js";
 import { resendStoredEmail, sendEmailVerification, sendNewOrderToOwner, sendOrderConfirmation, sendOrderStatusEmail, sendPasswordReset, sendTestMail } from "./lib/mailer.js";
@@ -262,6 +263,69 @@ app.get("/api/store/status", async (_req, res) => {
   });
   applyPublicCache(res);
   res.json(payload);
+});
+
+const trackingStatus = z.enum(["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]);
+const getTrackingSettings = () => prisma.trackingSetting.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
+const maskSecretInput = (value: string | undefined) => !value || value.includes("••••") ? undefined : value.trim();
+
+app.get("/api/settings/tracking/public", async (_req, res) => {
+  const s = await getTrackingSettings();
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    googleSiteVerification: s.googleSiteVerification,
+    fbDomainVerification: s.fbDomainVerification,
+    gtmEnabled: s.gtmEnabled,
+    gtmHeaderScript: s.gtmHeaderScript,
+    gtmDataLayerEnabled: s.gtmDataLayerEnabled,
+    advancedGtmEnabled: s.advancedGtmEnabled,
+    advancedGtmHeaderScript: s.advancedGtmHeaderScript,
+    advancedGtmScriptUrl: s.advancedGtmScriptUrl,
+    advancedGtmQueryParam: s.advancedGtmQueryParam,
+    advancedGtmBodyScript: s.advancedGtmBodyScript,
+    gaEnabled: s.gaEnabled,
+    gaMeasurementId: s.gaMeasurementId,
+    gaFirePurchaseFromAdmin: s.gaFirePurchaseFromAdmin,
+    metaEnabled: s.metaEnabled,
+    metaPixelId: s.metaPixelId,
+    metaFireBrowserEvents: s.metaFireBrowserEvents,
+    metaSendServerEvents: s.metaSendServerEvents,
+    metaFirePurchaseFromAdmin: s.metaFirePurchaseFromAdmin,
+    tiktokEnabled: s.tiktokEnabled,
+    tiktokPixelId: s.tiktokPixelId,
+    tiktokFireBrowserEvents: s.tiktokFireBrowserEvents,
+    tiktokFirePurchaseFromAdmin: s.tiktokFirePurchaseFromAdmin,
+    tiktokPurchaseStatuses: s.tiktokPurchaseStatuses,
+    tiktokSendServerEvents: s.tiktokSendServerEvents,
+    clarityEnabled: s.clarityEnabled,
+    clarityProjectId: s.clarityProjectId,
+  });
+});
+
+app.get("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async (_req, res) => {
+  const s = await getTrackingSettings();
+  res.json({ ...s, orderStatusOptions: trackingStatus.options, metaAccessToken: maskTrackingSecret(s.metaAccessTokenEncrypted), tiktokAccessToken: maskTrackingSecret(s.tiktokAccessTokenEncrypted), gaApiSecret: maskTrackingSecret(s.gaApiSecretEncrypted), metaAccessTokenEncrypted: undefined, tiktokAccessTokenEncrypted: undefined, gaApiSecretEncrypted: undefined });
+});
+
+app.put("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const schema = z.object({
+    googleSiteVerification: z.string().max(500).nullable().optional(), fbDomainVerification: z.string().max(500).nullable().optional(),
+    gtmEnabled: z.boolean().optional(), gtmHeaderScript: z.string().max(100000).nullable().optional(), gtmDataLayerEnabled: z.boolean().optional(),
+    advancedGtmEnabled: z.boolean().optional(), advancedGtmHeaderScript: z.string().max(100000).nullable().optional(), advancedGtmScriptUrl: z.string().max(4000).refine(v => !v || /^https:\/\//i.test(v)).nullable().optional(), advancedGtmQueryParam: z.string().max(500).nullable().optional(), advancedGtmBodyScript: z.string().max(100000).nullable().optional(),
+    gaEnabled: z.boolean().optional(), gaMeasurementId: z.string().max(100).refine(v => !v || /^G-[A-Z0-9]+$/i.test(v)).nullable().optional(), gaFirePurchaseFromAdmin: z.boolean().optional(), gaPurchaseStatuses: z.array(trackingStatus).max(6).optional(), gaApiSecret: z.string().max(1000).optional(),
+    metaEnabled: z.boolean().optional(), metaPixelId: z.string().max(100).refine(v => !v || /^\d{5,20}$/.test(v)).nullable().optional(), metaAccessToken: z.string().max(4000).optional(), metaTestEventCode: z.string().max(100).nullable().optional(), metaSendServerEvents: z.boolean().optional(), metaFireBrowserEvents: z.boolean().optional(), metaFirePurchaseFromAdmin: z.boolean().optional(), metaPurchaseStatuses: z.array(trackingStatus).max(6).optional(),
+    tiktokEnabled: z.boolean().optional(), tiktokPixelId: z.string().max(100).refine(v => !v || /^[A-Z0-9]{5,30}$/i.test(v)).nullable().optional(), tiktokAccessToken: z.string().max(4000).optional(), tiktokTestEventCode: z.string().max(100).nullable().optional(), tiktokSendServerEvents: z.boolean().optional(), tiktokFireBrowserEvents: z.boolean().optional(), tiktokFirePurchaseFromAdmin: z.boolean().optional(), tiktokPurchaseStatuses: z.array(trackingStatus).max(6).optional(),
+    clarityEnabled: z.boolean().optional(), clarityProjectId: z.string().max(100).refine(v => !v || /^[A-Z0-9]{4,32}$/i.test(v)).nullable().optional(),
+  }).strict().safeParse(req.body);
+  if (!schema.success) return res.status(400).json({ error: "Invalid tracking settings", details: schema.error.flatten() });
+  const { metaAccessToken, gaApiSecret, tiktokAccessToken, ...data } = schema.data;
+  const updateData: Record<string, unknown> = { ...data };
+  const metaToken = maskSecretInput(metaAccessToken), gaSecret = maskSecretInput(gaApiSecret), tiktokToken = maskSecretInput(tiktokAccessToken);
+  if (metaToken) updateData.metaAccessTokenEncrypted = encryptTrackingSecret(metaToken);
+  if (gaSecret) updateData.gaApiSecretEncrypted = encryptTrackingSecret(gaSecret);
+  if (tiktokToken) updateData.tiktokAccessTokenEncrypted = encryptTrackingSecret(tiktokToken);
+  const saved = await prisma.trackingSetting.upsert({ where: { id: 1 }, create: { id: 1, ...updateData } as Prisma.TrackingSettingUncheckedCreateInput, update: updateData });
+  res.json({ ...saved, orderStatusOptions: trackingStatus.options, metaAccessToken: maskTrackingSecret(saved.metaAccessTokenEncrypted), tiktokAccessToken: maskTrackingSecret(saved.tiktokAccessTokenEncrypted), gaApiSecret: maskTrackingSecret(saved.gaApiSecretEncrypted), metaAccessTokenEncrypted: undefined, tiktokAccessTokenEncrypted: undefined, gaApiSecretEncrypted: undefined });
 });
 
 app.get("/api/store/checkout-options", async (_req, res) => {
@@ -642,84 +706,100 @@ async function notifyAdminsOfOrder(orderId: string, total: number) {
 }
 
 const sha256 = (value: string) => createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
-function normalizePhone(value: string) {
-  const digits = value.replace(/\D/g, "");
-  return digits.startsWith("880") ? digits : digits.startsWith("0") ? `88${digits}` : digits;
-}
-async function sendMetaPurchase(args: { order: { id: string; totalAmount: unknown; orderItems: unknown; createdAt: Date; customerId: string | null }; details: Record<string, unknown>; request: express.Request; tracking: { fbp?: string; fbc?: string; sourceUrl?: string } }) {
-  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { marketingPixels: true } });
-  const pixels = (config?.marketingPixels ?? {}) as { metaPixelId?: string };
-  const token = process.env.META_ACCESS_TOKEN;
-  if (!pixels.metaPixelId || !/^\d{5,20}$/.test(pixels.metaPixelId) || !token) return;
-  const ua = args.request.get("user-agent") ?? "";
-  if (/bot|crawler|spider|facebookexternalhit/i.test(ua)) return;
-  const items = Array.isArray(args.order.orderItems) ? args.order.orderItems as Array<{ productId?: string; qty: number; price: number; name?: string }> : [];
-  const phone = normalizePhone(String(args.details.phone ?? ""));
-  const email = String(args.details.email ?? "").trim().toLowerCase();
-  const name = String(args.details.name ?? args.details.fullname ?? "").trim().toLowerCase();
-  const [firstName, ...lastName] = name.split(/\s+/).filter(Boolean);
-  const userData: Record<string, unknown> = { client_ip_address: args.request.ip, client_user_agent: ua };
-  if (phone) userData.ph = [sha256(phone)];
-  if (email) userData.em = [sha256(email)];
-  if (firstName) userData.fn = [sha256(firstName)];
-  if (lastName.length) userData.ln = [sha256(lastName.join(" "))];
-  const city = String(args.details.district ?? args.details.city ?? "").trim();
-  if (city) userData.ct = [sha256(city)];
-  userData.country = [sha256("bd")];
-  if (args.order.customerId) userData.external_id = [sha256(args.order.customerId)];
-  if (args.tracking.fbp) userData.fbp = args.tracking.fbp;
-  if (args.tracking.fbc) userData.fbc = args.tracking.fbc;
-  const eventId = `Purchase_${args.order.id}`;
-  const body = { data: [{ event_name: "Purchase", event_time: Math.floor(args.order.createdAt.getTime() / 1000), event_id: eventId, event_source_url: args.tracking.sourceUrl || `${args.request.get("origin") || ""}/order-success`, action_source: "website", user_data: userData, custom_data: { value: Number(args.order.totalAmount), currency: "BDT", content_type: "product", content_ids: items.map((i) => i.productId).filter(Boolean), contents: items.map((i) => ({ id: i.productId ?? i.name, quantity: i.qty, item_price: i.price })), num_items: items.reduce((n, i) => n + i.qty, 0), content_name: items.map((i) => i.name).filter(Boolean).join(", "), order_id: args.order.id } }], ...(process.env.META_TEST_EVENT_CODE ? { test_event_code: process.env.META_TEST_EVENT_CODE } : {}) };
-  try {
-    const response = await fetch(`https://graph.facebook.com/v27.0/${pixels.metaPixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!response.ok) console.error("Meta Conversions API rejected Purchase:", await response.text());
-  } catch (error) { console.error("Meta Conversions API request failed:", error); }
-}
 
-async function sendMetaInitiateCheckout(args: { order: { customerId: string | null }; details: Record<string, unknown>; request: express.Request; tracking: { fbp?: string; fbc?: string; checkoutEventId?: string; checkoutEventTime?: number; checkoutSourceUrl?: string; checkoutData?: Record<string, unknown> } }) {
-  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { marketingPixels: true } });
-  const pixelId = (config?.marketingPixels as { metaPixelId?: string } | null)?.metaPixelId;
-  const token = process.env.META_ACCESS_TOKEN;
-  if (!pixelId || !/^\d{5,20}$/.test(pixelId) || !token || !args.tracking.checkoutEventId || /bot|crawler|spider|facebookexternalhit/i.test(args.request.get("user-agent") ?? "")) return;
-  const phone = normalizePhone(String(args.details.phone ?? ""));
-  const email = String(args.details.email ?? "").trim().toLowerCase();
-  const name = String(args.details.name ?? args.details.fullname ?? "").trim().toLowerCase();
-  const [firstName, ...lastName] = name.split(/\s+/).filter(Boolean);
-  const userData: Record<string, unknown> = { client_ip_address: args.request.ip, client_user_agent: args.request.get("user-agent") ?? "" };
-  if (phone) userData.ph = [sha256(phone)];
-  if (email) userData.em = [sha256(email)];
-  if (firstName) userData.fn = [sha256(firstName)];
-  if (lastName.length) userData.ln = [sha256(lastName.join(" "))];
-  const city = String(args.details.district ?? args.details.city ?? "").trim();
-  if (city) userData.ct = [sha256(city)];
-  userData.country = [sha256("bd")];
-  if (args.order.customerId) userData.external_id = [sha256(args.order.customerId)];
-  if (args.tracking.fbp) userData.fbp = args.tracking.fbp;
-  if (args.tracking.fbc) userData.fbc = args.tracking.fbc;
-  const body = { data: [{ event_name: "InitiateCheckout", event_time: args.tracking.checkoutEventTime || Math.floor(Date.now() / 1000), event_id: args.tracking.checkoutEventId, event_source_url: args.tracking.checkoutSourceUrl || "", action_source: "website", user_data: userData, custom_data: args.tracking.checkoutData ?? {} }], ...(process.env.META_TEST_EVENT_CODE ? { test_event_code: process.env.META_TEST_EVENT_CODE } : {}) };
-  try {
-    const response = await fetch(`https://graph.facebook.com/v27.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!response.ok) console.error("Meta Conversions API rejected InitiateCheckout:", await response.text());
-  } catch (error) { console.error("Meta Conversions API InitiateCheckout failed:", error); }
+async function sendAdminTrackingPurchase(order: { id: string; ipAddress: string; customerId: string | null; status: string; shippingDetails: unknown; orderItems: unknown; totalAmount: unknown; createdAt: Date }, req: express.Request) {
+  const settings = await getTrackingSettings();
+  const details = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  const items = Array.isArray(order.orderItems) ? order.orderItems as Array<{ productId?: string; name?: string; qty?: number; price?: number }> : [];
+  const email = String(details.email ?? "").trim().toLowerCase();
+  const phone = String(details.phone ?? "").replace(/\D/g, "");
+  const eventId = `Purchase_${order.id}`;
+  const value = Number(order.totalAmount) || 0;
+  const claim = async (provider: string) => {
+    const where = { orderId_provider: { orderId: order.id, provider } };
+    const prior = await prisma.trackingPurchaseEvent.findUnique({ where });
+    if (prior?.status === "SENT" || prior?.status === "PROCESSING") return false;
+    if (prior) return (await prisma.trackingPurchaseEvent.updateMany({ where: { id: prior.id, status: "FAILED" }, data: { status: "PROCESSING" } })).count === 1;
+    else await prisma.trackingPurchaseEvent.create({ data: { orderId: order.id, provider, status: "PROCESSING" } });
+    return true;
+  };
+  const finish = (provider: string, status: "SENT" | "FAILED") => prisma.trackingPurchaseEvent.update({ where: { orderId_provider: { orderId: order.id, provider } }, data: { status } });
+  const transmit = async (provider: "META" | "GA4" | "TIKTOK", eventName: string, send: () => Promise<Response>) => {
+    if (!await claim(provider)) return;
+    try {
+      const response = await send();
+      let ok = response.ok;
+      if (ok && provider === "TIKTOK") { const result = await response.json().catch(() => null) as { code?: number } | null; ok = result?.code === 0; }
+      await finish(provider, ok ? "SENT" : "FAILED");
+      if (!ok) console.error(`tracking ${provider} Purchase rejected (${response.status})`);
+    }
+    catch { await finish(provider, "FAILED"); console.error(`tracking ${provider} Purchase request failed`); }
+  };
+  if (settings.metaEnabled && settings.metaSendServerEvents && settings.metaFirePurchaseFromAdmin && (settings.metaPurchaseStatuses as string[] | null)?.includes(order.status) && /^\d{5,20}$/.test(settings.metaPixelId ?? "") && settings.metaAccessTokenEncrypted) {
+    const token = decryptTrackingSecret(settings.metaAccessTokenEncrypted)!;
+    const userData: Record<string, unknown> = { client_ip_address: order.ipAddress, client_user_agent: req.get("user-agent") ?? "" };
+    if (email) userData.em = [sha256(email)]; if (phone) userData.ph = [sha256(phone)]; if (order.customerId) userData.external_id = [sha256(order.customerId)];
+    const customData = { value, currency: "BDT", content_type: "product", content_ids: items.map(x => x.productId).filter(Boolean), contents: items.map(x => ({ id: x.productId ?? x.name, quantity: x.qty ?? 1, item_price: x.price ?? 0 })), num_items: items.reduce((n, x) => n + (x.qty ?? 1), 0), order_id: order.id };
+    await transmit("META", "Purchase", () => fetch(`https://graph.facebook.com/v27.0/${settings.metaPixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: [{ event_name: "Purchase", event_time: Math.floor(order.createdAt.getTime() / 1000), event_id: eventId, event_source_url: `${req.protocol}://${req.get("host")}/order-success`, action_source: "website", user_data: userData, custom_data: customData }], ...(settings.metaTestEventCode ? { test_event_code: settings.metaTestEventCode } : {}) }) }));
+  }
+  if (settings.gaEnabled && settings.gaFirePurchaseFromAdmin && (settings.gaPurchaseStatuses as string[] | null)?.includes(order.status) && /^G-[A-Z0-9]+$/i.test(settings.gaMeasurementId ?? "") && settings.gaApiSecretEncrypted) {
+    const secret = decryptTrackingSecret(settings.gaApiSecretEncrypted)!;
+    await transmit("GA4", "purchase", () => fetch(`https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(settings.gaMeasurementId!)}&api_secret=${encodeURIComponent(secret)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: sha256(order.customerId || order.id).slice(0, 16) + ".1", events: [{ name: "purchase", params: { transaction_id: order.id, event_id: eventId, value, currency: "BDT", items: items.map(x => ({ item_id: x.productId ?? x.name, item_name: x.name, quantity: x.qty ?? 1, price: x.price ?? 0 })) } }] }) }));
+  }
+  if (settings.tiktokEnabled && settings.tiktokSendServerEvents && settings.tiktokFirePurchaseFromAdmin && (settings.tiktokPurchaseStatuses as string[] | null)?.includes(order.status) && /^[A-Z0-9]{5,30}$/i.test(settings.tiktokPixelId ?? "") && settings.tiktokAccessTokenEncrypted) {
+    const token = decryptTrackingSecret(settings.tiktokAccessTokenEncrypted)!;
+    const user: Record<string, unknown> = { ip: order.ipAddress, user_agent: req.get("user-agent") ?? "" };
+    if (email) user.email = sha256(email); if (phone) user.phone = sha256(phone); if (order.customerId) user.external_id = sha256(order.customerId);
+    await transmit("TIKTOK", "CompletePayment", () => fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Content-Type": "application/json", "Access-Token": token }, body: JSON.stringify({ event_source: "web", event_source_id: settings.tiktokPixelId, data: [{ event: "CompletePayment", event_id: eventId, event_time: Math.floor(order.createdAt.getTime() / 1000), user: { ...user, ip: order.ipAddress, user_agent: req.get("user-agent") ?? "" }, page: { url: `${req.protocol}://${req.get("host")}/order-success` }, properties: { value, currency: "BDT", content_type: "product", contents: items.map(x => ({ content_id: x.productId ?? x.name, content_name: x.name, quantity: x.qty ?? 1, price: x.price ?? 0 })) } }], ...(settings.tiktokTestEventCode ? { test_event_code: settings.tiktokTestEventCode } : {}) }) }));
+  }
 }
+const trackingBrowserEvent = z.object({ event_name: z.enum(["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]), event_id: z.string().min(1).max(191), event_source_url: z.string().url().max(2048), event_data: z.record(z.string(), z.unknown()).default({}), fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), email: z.string().email().max(320).optional(), phone: z.string().max(40).optional() });
 
-app.post("/api/meta/events", rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
-  const parsed = z.object({ event_name: z.enum(["PageView", "ViewContent", "AddToCart", "InitiateCheckout"]), event_id: z.string().uuid(), event_source_url: z.string().url().max(2048), event_data: z.record(z.string(), z.unknown()).default({}), fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional() }).safeParse(req.body);
+app.post("/api/tracking/meta-event", rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+  const parsed = trackingBrowserEvent.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid tracking event" });
-  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { marketingPixels: true } });
-  const pixelId = (config?.marketingPixels as { metaPixelId?: string } | null)?.metaPixelId;
-  const token = process.env.META_ACCESS_TOKEN;
-  if (!pixelId || !/^\d{5,20}$/.test(pixelId) || !token || /bot|crawler|spider|facebookexternalhit/i.test(req.get("user-agent") ?? "")) return res.json({ ok: true, server: false });
+  const s = await getTrackingSettings();
+  if (!s.metaEnabled || !s.metaSendServerEvents || !/^\d{5,20}$/.test(s.metaPixelId ?? "") || !s.metaAccessTokenEncrypted) return res.json({ ok: true, sent: false });
+  if (parsed.data.event_name === "Purchase" && s.metaFirePurchaseFromAdmin) return res.json({ ok: true, sent: false });
+  if (/bot|crawler|spider|facebookexternalhit/i.test(req.get("user-agent") ?? "")) return res.json({ ok: true, sent: false });
+  const token = decryptTrackingSecret(s.metaAccessTokenEncrypted)!;
   const userData: Record<string, unknown> = { client_ip_address: req.ip, client_user_agent: req.get("user-agent") ?? "" };
-  if (parsed.data.fbp) userData.fbp = parsed.data.fbp;
-  if (parsed.data.fbc) userData.fbc = parsed.data.fbc;
-  const body = { data: [{ event_name: parsed.data.event_name, event_time: Math.floor(Date.now() / 1000), event_id: parsed.data.event_id, event_source_url: parsed.data.event_source_url, action_source: "website", user_data: userData, ...(Object.keys(parsed.data.event_data).length ? { custom_data: { ...parsed.data.event_data, currency: "BDT" } } : {}) }], ...(process.env.META_TEST_EVENT_CODE ? { test_event_code: process.env.META_TEST_EVENT_CODE } : {}) };
+  if (parsed.data.email) userData.em = [sha256(parsed.data.email)]; if (parsed.data.phone) userData.ph = [sha256(parsed.data.phone.replace(/\D/g, ""))];
+  if (parsed.data.fbp) userData.fbp = parsed.data.fbp; if (parsed.data.fbc) userData.fbc = parsed.data.fbc;
+  const body = { data: [{ event_name: parsed.data.event_name, event_time: Math.floor(Date.now() / 1000), event_id: parsed.data.event_id, event_source_url: parsed.data.event_source_url, action_source: "website", user_data: userData, ...(Object.keys(parsed.data.event_data).length ? { custom_data: parsed.data.event_data } : {}) }], ...(s.metaTestEventCode ? { test_event_code: s.metaTestEventCode } : {}) };
   try {
-    const response = await fetch(`https://graph.facebook.com/v27.0/${pixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!response.ok) console.error("Meta Conversions API rejected event:", await response.text());
-    res.json({ ok: response.ok, server: true });
-  } catch (error) { console.error("Meta Conversions API request failed:", error); res.json({ ok: false, server: true }); }
+    const response = await fetch(`https://graph.facebook.com/v27.0/${s.metaPixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    res.json({ ok: response.ok, sent: true });
+  } catch { res.json({ ok: false, sent: true }); }
+});
+
+app.post("/api/tracking/ga4-event", rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+  const parsed = trackingBrowserEvent.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid tracking event" });
+  const s = await getTrackingSettings();
+  if (!s.gaEnabled || !/^G-[A-Z0-9]+$/i.test(s.gaMeasurementId ?? "") || !s.gaApiSecretEncrypted) return res.json({ ok: true, sent: false });
+  if (parsed.data.event_name === "Purchase" && s.gaFirePurchaseFromAdmin) return res.json({ ok: true, sent: false });
+  const secret = decryptTrackingSecret(s.gaApiSecretEncrypted)!;
+  const names: Record<string, string> = { PageView: "page_view", ViewContent: "view_item", AddToCart: "add_to_cart", InitiateCheckout: "begin_checkout", Purchase: "purchase" };
+  const cookie = req.get("cookie")?.match(/(?:^|;\s*)_ga=GA\d+\.\d+\.(\d+\.\d+)/)?.[1];
+  const clientId = cookie ?? `${parseInt(sha256(req.ip ?? "").slice(0, 8), 16)}.${parseInt(sha256(req.get("user-agent") ?? "").slice(0, 8), 16)}`;
+  const response = await fetch(`https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(s.gaMeasurementId)}&api_secret=${encodeURIComponent(secret)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: clientId, events: [{ name: names[parsed.data.event_name], params: { ...parsed.data.event_data, event_id: parsed.data.event_id } }] }) });
+  res.json({ ok: response.ok, sent: true });
+});
+
+app.post("/api/tracking/tiktok-event", rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+  const parsed = trackingBrowserEvent.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid tracking event" });
+  const s = await getTrackingSettings();
+  if (!s.tiktokEnabled || !s.tiktokSendServerEvents || !/^[A-Z0-9]{5,30}$/i.test(s.tiktokPixelId ?? "") || !s.tiktokAccessTokenEncrypted) return res.json({ ok: true, sent: false });
+  if (parsed.data.event_name === "Purchase" && s.tiktokFirePurchaseFromAdmin) return res.json({ ok: true, sent: false });
+  const token = decryptTrackingSecret(s.tiktokAccessTokenEncrypted)!;
+  const names: Record<string, string> = { PageView: "PageView", ViewContent: "ViewContent", AddToCart: "AddToCart", InitiateCheckout: "InitiateCheckout", Purchase: "CompletePayment" };
+  const user: Record<string, unknown> = { ip: req.ip, user_agent: req.get("user-agent") ?? "" };
+  if (parsed.data.email) user.email = sha256(parsed.data.email); if (parsed.data.phone) user.phone = sha256(parsed.data.phone.replace(/\D/g, ""));
+  const response = await fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Content-Type": "application/json", "Access-Token": token }, body: JSON.stringify({ event_source: "web", event_source_id: s.tiktokPixelId, data: [{ event: names[parsed.data.event_name], event_id: parsed.data.event_id, event_time: Math.floor(Date.now() / 1000), user, page: { url: parsed.data.event_source_url }, properties: parsed.data.event_data }], ...(s.tiktokTestEventCode ? { test_event_code: s.tiktokTestEventCode } : {}) }) });
+  const result = response.ok ? await response.json().catch(() => ({})) as { code?: number } : {};
+  res.json({ ok: response.ok && (!("code" in result) || result.code === 0), sent: true });
 });
 
 // Coupons Validation API
@@ -967,8 +1047,6 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   const customerEmail = String(shippingDetails.email ?? "").trim();
   const shipDetails = (parsed.data.shippingDetails as Record<string, unknown>) ?? {};
   void notifyAdminsOfOrder(order.id, totalAmount);
-  void sendMetaPurchase({ order, details: shipDetails, request: req, tracking: parsed.data.tracking ?? {} });
-  void sendMetaInitiateCheckout({ order, details: shipDetails, request: req, tracking: parsed.data.tracking ?? {} });
   sendNewOrderToOwner({
     orderId: order.id,
     customerName: String(shipDetails.name ?? shipDetails.fullname ?? ""),
@@ -1226,7 +1304,7 @@ app.patch("/api/admin/orders/:id", requireAuth, requireRole("ADMIN", "STAFF"), r
     })
     .safeParse(req.body);
   if (!data.success) return res.status(400).json({ error: "Invalid order update" });
-  const prior = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null }, select: { status: true, shippingDetails: true, orderItems: true } });
+  const prior = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
   if (!prior) return res.status(404).json({ error: "Order not found" });
   if (req.user && !staffCanAccessOrderItems(req.user, prior.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
   const updated = await prisma.order.update({ where: { id: String(req.params.id), deletedAt: null }, data: data.data });
@@ -1241,6 +1319,7 @@ app.patch("/api/admin/orders/:id", requireAuth, requireRole("ADMIN", "STAFF"), r
         status: data.data.status,
       }).catch((err) => console.error("order status mail failed:", err.message));
     }
+    void sendAdminTrackingPurchase(updated as typeof prior, req).catch(() => console.error("tracking Purchase dispatch failed"));
   }
   res.json(updated);
 });

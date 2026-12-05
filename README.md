@@ -1,4 +1,4 @@
-# Store — single-app eCommerce (Next.js + Express + Prisma)
+﻿# Store — single-app eCommerce (Next.js + Express + Prisma)
 
 Storefront, admin panel and JSON API live in **one Node.js process** on **one
 port**. There is no separate API URL, no CORS setup and no second hosting slot.
@@ -235,17 +235,9 @@ VAPID_PRIVATE_KEY=...
 VAPID_SUBJECT=mailto:store@example.com
 ```
 
-For Meta Conversions API, keep the access token server-side and configure:
-
-```env
-META_ACCESS_TOKEN=...
-# Optional while validating in Events Manager > Test Events
-META_TEST_EVENT_CODE=...
-```
-
-The Pixel ID remains in Admin → Pixels & Chat. Browser Pixel events and their
-server copies use matching event IDs; Purchase uses `Purchase_<order id>` and
-is sent only after the order has been created. Remove `META_TEST_EVENT_CODE`
-after validation. The test-event flow, real ad click (`fbc`), Diagnostics,
-deduplication and Event Match Quality still need to be checked in Meta Events
-Manager with the store's real Pixel and access token.
+Configure tracking IDs, scripts, access tokens, API secrets, and test event
+codes from **Admin → Pixels & Chat → Tracking Pixels & Integrations**. Secret
+values are encrypted in the database using `SETTINGS_ENC_KEY`; set a stable,
+private key of at least 32 characters in the server environment. Browser and
+server events share event IDs for provider deduplication. Use the provider test
+event buttons in the admin settings to confirm delivery.

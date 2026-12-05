@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Toaster } from "react-hot-toast";
-import { MarketingScripts, type MarketingPixels } from "../components/marketing-scripts";
+import { MarketingScripts, type PublicTrackingSettings } from "../components/marketing-scripts";
 import { StoreBottomNav } from "../components/store-bottom-nav";
 import { StoreTheme } from "../components/store-theme";
 import { internalApiUrl } from "../lib/internal-api";
@@ -30,7 +30,7 @@ function shade(hex: string, amt: number): string {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   let theme: ThemeSettings = {};
-  let pixels: MarketingPixels = {};
+  let tracking: PublicTrackingSettings | null = null;
   try {
     const response = await fetch(internalApiUrl("/api/store/status"), {
       cache: "no-store",
@@ -38,9 +38,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     });
     const config = (await response.json()).config ?? {};
     theme = (config.themeSettings ?? {}) as ThemeSettings;
-    pixels = (config.marketingPixels ?? {}) as MarketingPixels;
   } catch {
     /* The onboarding page remains usable before the API is available. */
+  }
+  try {
+    const response = await fetch(internalApiUrl("/api/settings/tracking/public"), { cache: "no-store", signal: AbortSignal.timeout(1_500) });
+    if (response.ok) tracking = await response.json() as PublicTrackingSettings;
+  } catch {
+    /* Tracking scripts are optional when the API is unavailable. */
   }
 
   const primary = /^#[0-9a-fA-F]{6}$/.test(theme.primaryColor ?? "") ? theme.primaryColor! : "#4f46e5";
@@ -61,6 +66,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="bn">
       <head>
+        {tracking?.googleSiteVerification ? <meta name="google-site-verification" content={tracking.googleSiteVerification} /> : null}
+        {tracking?.fbDomainVerification ? <meta name="facebook-domain-verification" content={tracking.fbDomainVerification} /> : null}
         <link rel="apple-touch-icon" href="/icon-192.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -74,7 +81,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <StoreTheme />
         {children}
         <StoreBottomNav />
-        <MarketingScripts pixels={pixels} />
+        <MarketingScripts settings={tracking} />
       </body>
     </html>
   );

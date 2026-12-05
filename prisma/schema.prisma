@@ -154,6 +154,54 @@ model StoreConfig {
   updatedAt DateTime @updatedAt
 }
 
+model TrackingSetting {
+  id Int @id @default(1)
+  googleSiteVerification String? @db.VarChar(500)
+  fbDomainVerification String? @db.VarChar(500)
+  gtmEnabled Boolean @default(false)
+  gtmHeaderScript String? @db.LongText
+  gtmDataLayerEnabled Boolean @default(false)
+  advancedGtmEnabled Boolean @default(false)
+  advancedGtmHeaderScript String? @db.LongText
+  advancedGtmScriptUrl String? @db.Text
+  advancedGtmQueryParam String? @db.VarChar(500)
+  advancedGtmBodyScript String? @db.LongText
+  gaEnabled Boolean @default(false)
+  gaMeasurementId String? @db.VarChar(100)
+  gaFirePurchaseFromAdmin Boolean @default(false)
+  gaPurchaseStatuses Json?
+  gaApiSecretEncrypted String? @db.Text
+  metaEnabled Boolean @default(false)
+  metaPixelId String? @db.VarChar(100)
+  metaAccessTokenEncrypted String? @db.Text
+  metaTestEventCode String? @db.VarChar(100)
+  metaSendServerEvents Boolean @default(false)
+  metaFireBrowserEvents Boolean @default(false)
+  metaFirePurchaseFromAdmin Boolean @default(false)
+  metaPurchaseStatuses Json?
+  tiktokEnabled Boolean @default(false)
+  tiktokPixelId String? @db.VarChar(100)
+  tiktokAccessTokenEncrypted String? @db.Text
+  tiktokTestEventCode String? @db.VarChar(100)
+  tiktokSendServerEvents Boolean @default(false)
+  tiktokFireBrowserEvents Boolean @default(false)
+  tiktokFirePurchaseFromAdmin Boolean @default(false)
+  tiktokPurchaseStatuses Json?
+  clarityEnabled Boolean @default(false)
+  clarityProjectId String? @db.VarChar(100)
+  updatedAt DateTime @updatedAt
+}
+
+model TrackingPurchaseEvent {
+  id String @id @default(uuid())
+  orderId String @db.VarChar(191)
+  provider String @db.VarChar(16)
+  status String @default("PROCESSING") @db.VarChar(16)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([orderId, provider])
+}
+
 model Category {
   id String @id @default(uuid())
   name String

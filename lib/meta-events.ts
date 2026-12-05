@@ -1,6 +1,6 @@
 "use client";
 
-export type MetaEvent = { name: string; id: string; data?: Record<string, unknown> };
+export type MetaEvent = { name: string; id: string; data?: Record<string, unknown>; serverUserData?: { email?: string; phone?: string } };
 
 export function trackMeta(name: string, data: Record<string, unknown> = {}, id?: string) {
   if (typeof window === "undefined") return;
@@ -9,9 +9,9 @@ export function trackMeta(name: string, data: Record<string, unknown> = {}, id?:
   else if (typeof window !== "undefined") window.setTimeout(() => { if (w.fbq) w.fbq("track", name, data, id ? { eventID: id } : undefined); }, 700);
 }
 
-export function emitMeta(name: string, data: Record<string, unknown> = {}) {
-  const id = crypto.randomUUID();
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<MetaEvent>("store:meta-event", { detail: { name, data, id } }));
+export function emitMeta(name: string, data: Record<string, unknown> = {}, eventId?: string, serverUserData?: { email?: string; phone?: string }) {
+  const id = eventId ?? crypto.randomUUID();
+  if (typeof window !== "undefined") queueMicrotask(() => window.dispatchEvent(new CustomEvent<MetaEvent>("store:meta-event", { detail: { name, data, id, serverUserData } })));
   return id;
 }
 
