@@ -3980,7 +3980,7 @@ function MarketingChatSettings({ config, save, saving }: { config: Config; save:
     if (provider === "ga" && w.gtag) w.gtag("event", "admin_pixel_test", { source: "store_admin" });
     else if (provider === "meta" && w.fbq) w.fbq("trackCustom", "AdminPixelTest", { source: "store_admin" });
     else if (provider === "tiktok" && w.ttq?.track) w.ttq.track("Contact", { description: "Store admin test event" });
-    else return toast.error("Pixel script not loaded. Save the ID, refresh this page, then try again.");
+    else return toast.error("Pixel code is not active here. Save its ID, refresh, and test on the public storefront. Check that the ID format is correct.");
     toast.success("Test event sent. Check the provider’s live test/events panel.");
   }
 
@@ -4013,9 +4013,10 @@ function MarketingChatSettings({ config, save, saving }: { config: Config; save:
           <Input label="TikTok Pixel ID" name="tiktokId" defaultValue={pixels.tiktokPixelId} placeholder="CXXXXXXXXXXXXXXX" description="TikTok Events Manager → Web Events → Pixel ID" />
           <Input label="Google Tag Manager (GTM) ID" name="gtmId" defaultValue={pixels.gtmId} placeholder="GTM-XXXXXX" />
         </div>
+        <p className="mt-3 text-xs text-gray-500 dark:text-slate-400">এখানে শুধু Pixel/Measurement ID দিন—কোনো script code বা access token নয়। Meta CAPI token ও Meta Test Events code সার্ভারের environment variables হিসেবে দিন: META_ACCESS_TOKEN এবং META_TEST_EVENT_CODE। এগুলো hosting panel-এর Environment Variables-এ বসবে; আসল token কখনো এই form বা public code-এ দেবেন না।</p>
         <div className="mt-4 rounded-xl bg-gray-50 dark:bg-white/5 p-4">
           <p className="text-sm font-semibold text-gray-800 dark:text-slate-200">Test tracking</p>
-          <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">Save the IDs and refresh this page first. Then send a test event and check the provider’s live events panel.</p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">ID সেভ করে পেজ refresh করুন। টেস্ট ইভেন্ট পাঠিয়ে GA4 DebugView, Meta Events Manager-এর Test Events, অথবা TikTok Events Manager-এ যাচাই করুন। Admin-এ script সক্রিয় না থাকলে public storefront-এ গিয়ে test করুন।</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="bordered" onPress={() => testPixel("ga")}>Test GA4</Button>
             <Button type="button" size="sm" variant="bordered" onPress={() => testPixel("meta")}>Test Meta</Button>
