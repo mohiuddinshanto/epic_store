@@ -231,7 +231,7 @@ model ProductImage {
 
 model MediaAsset {
   id String @id @default(uuid())
-  url String @unique @db.VarChar(1000)
+  url String @unique @db.VarChar(768)
   altText String? @db.VarChar(500)
   title String? @db.VarChar(500)
   description String? @db.Text

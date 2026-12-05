@@ -1,6 +1,6 @@
 CREATE TABLE `MediaAsset` (
     `id` VARCHAR(191) NOT NULL,
-    `url` VARCHAR(1000) NOT NULL,
+    `url` VARCHAR(768) NOT NULL,
     `altText` VARCHAR(500) NULL,
     `title` VARCHAR(500) NULL,
     `description` TEXT NULL,
