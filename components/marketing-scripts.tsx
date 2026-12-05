@@ -12,7 +12,7 @@ export type PublicTrackingSettings = {
   gaEnabled?: boolean; gaMeasurementId?: string | null;
   gaFirePurchaseFromAdmin?: boolean;
   metaEnabled?: boolean; metaPixelId?: string | null; metaFireBrowserEvents?: boolean; metaSendServerEvents?: boolean; metaFirePurchaseFromAdmin?: boolean;
-  tiktokEnabled?: boolean; tiktokPixelId?: string | null; tiktokFireBrowserEvents?: boolean; tiktokSendServerEvents?: boolean;
+  tiktokEnabled?: boolean; tiktokPixelId?: string | null; tiktokFireBrowserEvents?: boolean; tiktokSendServerEvents?: boolean; tiktokFirePurchaseFromAdmin?: boolean;
   clarityEnabled?: boolean; clarityProjectId?: string | null;
 };
 

@@ -777,13 +777,14 @@ app.post("/api/tracking/ga4-event", rateLimit({ windowMs: 60_000, max: 120 }), a
   const parsed = trackingBrowserEvent.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid tracking event" });
   const s = await getTrackingSettings();
-  if (!s.gaEnabled || !/^G-[A-Z0-9]+$/i.test(s.gaMeasurementId ?? "") || !s.gaApiSecretEncrypted) return res.json({ ok: true, sent: false });
+  const measurementId = s.gaMeasurementId ?? "";
+  if (!s.gaEnabled || !/^G-[A-Z0-9]+$/i.test(measurementId) || !s.gaApiSecretEncrypted) return res.json({ ok: true, sent: false });
   if (parsed.data.event_name === "Purchase" && s.gaFirePurchaseFromAdmin) return res.json({ ok: true, sent: false });
   const secret = decryptTrackingSecret(s.gaApiSecretEncrypted)!;
   const names: Record<string, string> = { PageView: "page_view", ViewContent: "view_item", AddToCart: "add_to_cart", InitiateCheckout: "begin_checkout", Purchase: "purchase" };
   const cookie = req.get("cookie")?.match(/(?:^|;\s*)_ga=GA\d+\.\d+\.(\d+\.\d+)/)?.[1];
   const clientId = cookie ?? `${parseInt(sha256(req.ip ?? "").slice(0, 8), 16)}.${parseInt(sha256(req.get("user-agent") ?? "").slice(0, 8), 16)}`;
-  const response = await fetch(`https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(s.gaMeasurementId)}&api_secret=${encodeURIComponent(secret)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: clientId, events: [{ name: names[parsed.data.event_name], params: { ...parsed.data.event_data, event_id: parsed.data.event_id } }] }) });
+  const response = await fetch(`https://www.google-analytics.com/mp/collect?measurement_id=${encodeURIComponent(measurementId)}&api_secret=${encodeURIComponent(secret)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: clientId, events: [{ name: names[parsed.data.event_name], params: { ...parsed.data.event_data, event_id: parsed.data.event_id } }] }) });
   res.json({ ok: response.ok, sent: true });
 });
 
