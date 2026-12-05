@@ -3971,6 +3971,19 @@ function MarketingChatSettings({ config, save, saving }: { config: Config; save:
   const chat = config.chatConfig ?? {};
   const [chatEnabled, setChatEnabled] = useState(chat.enabled !== false);
 
+  function testPixel(provider: "ga" | "meta" | "tiktok") {
+    const w = window as typeof window & {
+      gtag?: (...args: unknown[]) => void;
+      fbq?: (...args: unknown[]) => void;
+      ttq?: { track?: (name: string, data?: Record<string, unknown>) => void };
+    };
+    if (provider === "ga" && w.gtag) w.gtag("event", "admin_pixel_test", { source: "store_admin" });
+    else if (provider === "meta" && w.fbq) w.fbq("trackCustom", "AdminPixelTest", { source: "store_admin" });
+    else if (provider === "tiktok" && w.ttq?.track) w.ttq.track("Contact", { description: "Store admin test event" });
+    else return toast.error("Pixel script not loaded. Save the ID, refresh this page, then try again.");
+    toast.success("Test event sent. Check the provider’s live test/events panel.");
+  }
+
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -3995,10 +4008,20 @@ function MarketingChatSettings({ config, save, saving }: { config: Config; save:
       <form onSubmit={submit} className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Tracking Pixels</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Google Analytics ID" name="gaId" defaultValue={pixels.googleAnalyticsId} placeholder="G-XXXXXXXXXX" />
-          <Input label="Meta (Facebook) Pixel ID" name="metaId" defaultValue={pixels.metaPixelId} placeholder="1234567890" />
-          <Input label="TikTok Pixel ID" name="tiktokId" defaultValue={pixels.tiktokPixelId} />
+          <Input label="Google Analytics 4 Measurement ID" name="gaId" defaultValue={pixels.googleAnalyticsId} placeholder="G-XXXXXXXXXX" description="GA4 Admin → Data streams → Web stream details" />
+          <Input label="Meta (Facebook) Pixel ID" name="metaId" defaultValue={pixels.metaPixelId} placeholder="1234567890" description="Meta Events Manager → Data Sources → Pixel ID" />
+          <Input label="TikTok Pixel ID" name="tiktokId" defaultValue={pixels.tiktokPixelId} placeholder="CXXXXXXXXXXXXXXX" description="TikTok Events Manager → Web Events → Pixel ID" />
           <Input label="Google Tag Manager (GTM) ID" name="gtmId" defaultValue={pixels.gtmId} placeholder="GTM-XXXXXX" />
+        </div>
+        <div className="mt-4 rounded-xl bg-gray-50 dark:bg-white/5 p-4">
+          <p className="text-sm font-semibold text-gray-800 dark:text-slate-200">Test tracking</p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">Save the IDs and refresh this page first. Then send a test event and check the provider’s live events panel.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="bordered" onPress={() => testPixel("ga")}>Test GA4</Button>
+            <Button type="button" size="sm" variant="bordered" onPress={() => testPixel("meta")}>Test Meta</Button>
+            <Button type="button" size="sm" variant="bordered" onPress={() => testPixel("tiktok")}>Test TikTok</Button>
+          </div>
+          <p className="mt-2 text-xs text-gray-500 dark:text-slate-400">Page views and product, cart, checkout, and purchase events are sent to each enabled pixel.</p>
         </div>
         <div className="mt-5 pt-5 border-t border-gray-100 dark:border-white/8">
           <div className="flex items-center justify-between mb-4">

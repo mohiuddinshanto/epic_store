@@ -5,20 +5,38 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { emitMeta, trackMeta } from "../lib/meta-events";
 
-function MetaEventBridge({ enabled }: { enabled: boolean }) {
+function MetaEventBridge({ enabled, ga, meta, tiktok }: { enabled: boolean; ga: boolean; meta: boolean; tiktok: boolean }) {
   const pathname = usePathname();
   const lastPath = useRef<string | null>(null);
   useEffect(() => {
     if (!enabled) return;
-    const fbclid = new URLSearchParams(window.location.search).get("fbclid");
+    const fbclid = meta ? new URLSearchParams(window.location.search).get("fbclid") : null;
     if (fbclid && !document.cookie.split("; ").some((cookie) => cookie.startsWith("_fbc="))) {
       document.cookie = `_fbc=${encodeURIComponent(`fb.1.${Date.now()}.${fbclid}`)}; Max-Age=7776000; Path=/; SameSite=Lax`;
     }
     const onEvent = (event: Event) => {
       const detail = (event as CustomEvent<{ name: string; id: string; data?: Record<string, unknown> }>).detail;
       if (detail?.name) {
-        trackMeta(detail.name, detail.data ?? {}, detail.id);
-        if (detail.name !== "Purchase" && detail.name !== "InitiateCheckout") {
+        const data = detail.data ?? {};
+        if (meta) trackMeta(detail.name, data, detail.id);
+        const w = window as typeof window & {
+          gtag?: (...args: unknown[]) => void;
+          ttq?: { track?: (name: string, data?: Record<string, unknown>) => void; page?: () => void };
+        };
+        const gaEvents: Record<string, string> = { PageView: "page_view", ViewContent: "view_item", AddToCart: "add_to_cart", InitiateCheckout: "begin_checkout", Purchase: "purchase" };
+        const tiktokEvents: Record<string, string> = { ViewContent: "ViewContent", AddToCart: "AddToCart", InitiateCheckout: "InitiateCheckout", Purchase: "CompletePayment" };
+        if (ga && w.gtag) {
+          const items = Array.isArray(data.contents) ? data.contents.map((item) => {
+            const row = item as { id?: string; quantity?: number; item_price?: number };
+            return { item_id: row.id, quantity: row.quantity, price: row.item_price };
+          }) : undefined;
+          w.gtag("event", gaEvents[detail.name] ?? detail.name, { ...data, ...(items ? { items } : {}), event_id: detail.id });
+        }
+        if (tiktok && w.ttq) {
+          if (detail.name === "PageView") w.ttq.page?.();
+          else if (tiktokEvents[detail.name]) w.ttq.track?.(tiktokEvents[detail.name], data);
+        }
+        if (meta && detail.name !== "Purchase" && detail.name !== "InitiateCheckout") {
           const cookies = document.cookie.split("; ");
           const getCookie = (name: string) => cookies.find((cookie) => cookie.startsWith(`${name}=`))?.slice(name.length + 1);
           fetch("/api/meta/events", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify({ event_name: detail.name, event_id: detail.id, event_source_url: window.location.href, event_data: detail.data ?? {}, fbp: getCookie("_fbp"), fbc: getCookie("_fbc") }) }).catch(() => {});
@@ -27,7 +45,7 @@ function MetaEventBridge({ enabled }: { enabled: boolean }) {
     };
     window.addEventListener("store:meta-event", onEvent);
     return () => window.removeEventListener("store:meta-event", onEvent);
-  }, [enabled]);
+  }, [enabled, ga, meta, tiktok]);
   useEffect(() => {
     if (!enabled || !pathname || lastPath.current === pathname) return;
     lastPath.current = pathname;
@@ -65,6 +83,7 @@ export function MarketingScripts({ pixels }: { pixels?: MarketingPixels | null }
   const gtm = clean(pixels.gtmId, "gtmId");
   const meta = clean(pixels.metaPixelId, "metaPixelId");
   const tiktok = clean(pixels.tiktokPixelId, "tiktokPixelId");
+  const trackingEnabled = Boolean(meta || ga || tiktok);
 
   return (
     <>
@@ -86,10 +105,10 @@ export function MarketingScripts({ pixels }: { pixels?: MarketingPixels | null }
           {`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${meta}');`}
         </Script>
       ) : null}
-      <MetaEventBridge enabled={Boolean(meta)} />
+      <MetaEventBridge enabled={trackingEnabled} ga={Boolean(ga)} meta={Boolean(meta)} tiktok={Boolean(tiktok)} />
       {tiktok ? (
         <Script id="tiktok-pixel-init" strategy="afterInteractive">
-          {`!function(w,d,t){w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie"];ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js";ttq._i=ttq._i||{};ttq._i[e]=[];ttq._i[e]._u=r;ttq._t=ttq._t||{};ttq._t[e]=+new Date;ttq._o=ttq._o||{};ttq._o[e]=n||{};var o=d.createElement("script");o.type="text/javascript";o.async=!0;o.src=r+"?sdkid="+e+"&lib="+t;var a=d.getElementsByTagName("script")[0];a.parentNode.insertBefore(o,a)};ttq.load('${tiktok}');ttq.page();}(window,document,'ttq');`}
+          {`!function(w,d,t){w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie"];ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js";ttq._i=ttq._i||{};ttq._i[e]=[];ttq._i[e]._u=r;ttq._t=ttq._t||{};ttq._t[e]=+new Date;ttq._o=ttq._o||{};ttq._o[e]=n||{};var o=d.createElement("script");o.type="text/javascript";o.async=!0;o.src=r+"?sdkid="+e+"&lib="+t;var a=d.getElementsByTagName("script")[0];a.parentNode.insertBefore(o,a)};ttq.load('${tiktok}');}(window,document,'ttq');`}
         </Script>
       ) : null}
     </>
