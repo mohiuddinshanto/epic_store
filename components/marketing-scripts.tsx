@@ -1,17 +1,15 @@
+"use client";
+
 import Script from "next/script";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { trackMeta } from "../lib/meta-events";
+import { emitMeta, trackMeta } from "../lib/meta-events";
 
 function MetaEventBridge({ enabled }: { enabled: boolean }) {
   const pathname = usePathname();
   const lastPath = useRef<string | null>(null);
   useEffect(() => {
     if (!enabled) return;
-    const fbclid = new URLSearchParams(window.location.search).get("fbclid");
-    if (fbclid && !document.cookie.split("; ").some((cookie) => cookie.startsWith("_fbc="))) {
-      document.cookie = `_fbc=${encodeURIComponent(`fb.1.${Date.now()}.${fbclid}`)}; Max-Age=7776000; Path=/; SameSite=Lax`;
-    }
     const fbclid = new URLSearchParams(window.location.search).get("fbclid");
     if (fbclid && !document.cookie.split("; ").some((cookie) => cookie.startsWith("_fbc="))) {
       document.cookie = `_fbc=${encodeURIComponent(`fb.1.${Date.now()}.${fbclid}`)}; Max-Age=7776000; Path=/; SameSite=Lax`;
