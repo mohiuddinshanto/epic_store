@@ -4,13 +4,13 @@ import { Button } from "@heroui/react";
 import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { waNumber } from "../lib/wa";
 import { stripHtml } from "../lib/html";
 import { productUrl } from "../lib/product-url";
 import { dispatchCartUpdated } from "../lib/cart-events";
 import { getStoreStatus, type StoreStatusResult } from "../lib/store-status";
-import { useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { CarouselSlider } from "./carousel-slider";
 import { CatalogHome, type HomepageCategoriesSettings } from "./catalog-home";
@@ -340,6 +340,7 @@ export function Storefront({
   initialStatus?: StoreStatusResult;
 } = {}) {
   const pathname = usePathname();
+  const router = useRouter();
   const [products, setProducts] = useState<Product[]>(initialProducts ?? []);
   const [categories, setCategories] = useState<Category[]>(initialCategories ?? []);
   const [query, setQuery] = useState("");
@@ -662,6 +663,13 @@ export function Storefront({
     ? `https://wa.me/${waNumber(chatConfig.whatsapp.number)}?text=${encodeURIComponent(chatConfig.whatsapp.template ?? "Hello, I have an inquiry about your store.")}`
     : null;
 
+  function submitStoreSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = query.trim();
+    router.push(term ? `/shop?q=${encodeURIComponent(term)}` : "/shop");
+    setMobileNavOpen(false);
+  }
+
   return (
     <main>
       {/* Top Announcement Bar */}
@@ -724,16 +732,16 @@ export function Storefront({
         </div>
 
         <div className="nav-actions">
-          <label className="search" htmlFor="search-input">
+          <form className="search" role="search" onSubmit={submitStoreSearch}>
             <FiSearch />
             <input
-              id="search-input"
               aria-label="Search products"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search store…"
             />
-          </label>
+            <button type="submit" className="search-submit" aria-label="Search products"><FiSearch /></button>
+          </form>
 
           <Link href="/account" prefetch className="icon-btn" aria-label="Account">
             <FiUser />
@@ -750,7 +758,7 @@ export function Storefront({
       {mobileNavOpen && (
         <div className="mobile-menu">
           <div className="mobile-menu-inner">
-            <label className="search mobile-search">
+            <form className="search mobile-search" role="search" onSubmit={submitStoreSearch}>
               <FiSearch />
               <input
                 aria-label="Search products"
@@ -758,7 +766,8 @@ export function Storefront({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search store…"
               />
-            </label>
+              <button type="submit" className="search-submit" aria-label="Search products">খুঁজুন</button>
+            </form>
 
             <Link
               href="/shop"
