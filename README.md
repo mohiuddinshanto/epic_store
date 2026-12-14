@@ -190,10 +190,17 @@ Either add a `.env` file inside the app folder:
 DATABASE_URL="mysql://USER:PASSWORD@localhost:3306/DATABASE_NAME"
 PORT=3000
 APP_ENCRYPTION_KEY=<64 hex characters>
+SETTINGS_ENC_KEY=<64 hex characters>
 FRONTEND_URL=https://yourstore.com
+INTERNAL_API_URL=https://yourstore.com
 ```
 
-or set them in hPanel → **Node.js app → Environment variables**.
+or set them in hPanel → **Node.js app → Environment variables**. Set
+`INTERNAL_API_URL` to the full public origin of this same store (no trailing
+slash), for example `https://yourstore.com`. The server-rendered storefront uses
+this URL to load public tracking settings. If it is missing on Hostinger, the
+API can work when opened directly while the storefront page omits the Pixel
+scripts. Restart the Node.js app after adding or changing environment variables.
 
 ### 5. Build and migrate
 
