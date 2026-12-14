@@ -95,11 +95,69 @@ run `npm run build` first.
 | `DATABASE_URL`      | yes      | MySQL connection string used by Prisma                              |
 | `PORT`              | yes      | Port the single server binds to (Hostinger sets this for you)       |
 | `APP_ENCRYPTION_KEY`| yes      | AES-256-GCM key (≥ 32 chars) for stored gateway credentials         |
+| `SETTINGS_ENC_KEY` | yes      | Stable AES-256-GCM key (≥ 32 chars) for Meta/TikTok/GA tracking secrets |
 | `FRONTEND_URL`      | no       | CORS allow-list; only needed if the API is hosted separately        |
 | `INTERNAL_API_URL`  | no       | Absolute origin for server-side fetches; defaults to `127.0.0.1:$PORT` |
 | `HOST`              | no       | Bind address, defaults to `0.0.0.0`                                 |
 
 Generate an encryption key with `openssl rand -hex 32` (or `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`).
+
+### সহজে সেটআপ: সার্ভার, Facebook/Meta Pixel ও TikTok Pixel
+
+নিচের ধাপগুলো একবার production server-এ সম্পন্ন করুন। Hostinger-এ app-এর
+**Node.js → Environment variables** অংশে মানগুলো যোগ করে app restart দিন।
+
+#### ১. প্রয়োজনীয় environment variables যোগ করুন
+
+```dotenv
+DATABASE_URL=mysql://USER:PASSWORD@localhost:3306/DATABASE_NAME
+FRONTEND_URL=https://yourstore.com
+APP_ENCRYPTION_KEY=<নিজস্ব-গোপন-কমপক্ষে-৩২-অক্ষরের-key>
+SETTINGS_ENC_KEY=<নিজস্ব-গোপন-কমপক্ষে-৩২-অক্ষরের-key>
+```
+
+`DATABASE_URL` হবে Hostinger-এর MySQL connection string এবং `FRONTEND_URL` হবে
+আপনার live store-এর ঠিকানা। Hostinger সাধারণত `PORT` নিজে সেট করে; না করলে
+`PORT=3000` দিন। `APP_ENCRYPTION_KEY` ও `SETTINGS_ENC_KEY`-এর জন্য আলাদা,
+random key তৈরি করুন:
+
+```bash
+openssl rand -hex 32
+```
+
+প্রতিটি কমান্ড একবার চালিয়ে পাওয়া দুইটি আলাদা মান সংশ্লিষ্ট key-তে বসান।
+Key-গুলো `.env`/Hostinger environment variables-এ রাখুন; GitHub-এ commit,
+README-তে প্রকাশ বা কারও সঙ্গে শেয়ার করবেন না। `SETTINGS_ENC_KEY` সেট করে
+tracking token সংরক্ষণের পর এটি বদলাবেন না—এই key দিয়ে Meta, TikTok ও GA4-এর
+সংরক্ষিত secret খোলা হয়।
+
+#### ২. Pixel-টি Admin থেকে কনফিগার করুন
+
+Server restart-এর পর Admin-এ লগইন করে **Pixels & Chat → Tracking Pixels &
+Integrations** খুলুন। Facebook/Meta ও TikTok-এর tab আলাদা; প্রতিটি platform-এর
+নিজস্ব Pixel ID, API access token এবং browser/server event চালু করার switch আছে।
+
+এক সময়ে শুধু একটি platform চালাতে চাইলে:
+
+1. যে platform ব্যবহার করবেন তার tab-এ গিয়ে **Status** চালু করুন।
+2. সেই platform-এর Pixel ID দিন। Browser Pixel event চাইলে **Fire Browser
+   Events** চালু করুন; server Conversion API/Events API event চাইলে **Send
+   Events Through Our Server** চালু করে API token দিন।
+3. Save করুন। অন্য platform-এর tab-এ গিয়ে **Status** বন্ধ রেখে Save করুন।
+4. Access token server-এ `SETTINGS_ENC_KEY` দিয়ে encrypted অবস্থায় database-এ
+   থাকে; token environment variable-এ বসানোর দরকার নেই।
+
+Meta-র জন্য Pixel ID ও Meta Conversion API access token, আর TikTok-এর জন্য
+TikTok Pixel ID ও Events API access token সংশ্লিষ্ট platform-এর Events Manager
+থেকে নিতে হবে। Token না দিলে server-side event পাঠানো যাবে না; কেবল browser
+event চালু রাখলে browser Pixel ব্যবহার হবে। Test event যাচাই করতে platform-এর
+Test Event Code দিয়ে Save করে ওই tab-এর **Send ... Test Event** বোতাম চাপুন,
+তারপর সংশ্লিষ্ট Events Manager-এর test/debug events দেখুন। পরীক্ষা শেষে
+Test Event Code মুছে Save করুন।
+
+Meta এবং TikTok—দুটির Status একসঙ্গে চালু রাখলে দুটিতেই event পাঠানো হবে।
+যদি পর্যায়ক্রমে একটি করে ব্যবহার করতে চান, আগেরটির Status বন্ধ করে Save করার
+পর পরেরটির Status চালু করুন।
 
 ## Deploying to Hostinger
 
