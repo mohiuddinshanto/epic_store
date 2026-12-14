@@ -1,10 +1,13 @@
 import { prisma } from "./lib/prisma.js";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
+import { assertLocalDemoDatabase } from "./lib/local-demo.js";
 
 const EMAIL = "test.admin@tmp.local";
-const PASSWORD = "TempPass#123";
+const PASSWORD = randomBytes(18).toString("base64url");
 
 async function main() {
+  assertLocalDemoDatabase();
   const args = process.argv.slice(2);
   const remove = args.includes("--delete") || args.includes("-d");
 
@@ -23,7 +26,7 @@ async function main() {
   }
 
   if (existing) {
-    console.log(`Test admin already exists: ${EMAIL} / ${PASSWORD}`);
+    console.log(`Test admin already exists: ${EMAIL}`);
     console.log("Pass --delete to remove it.");
     await prisma.$disconnect();
     return;

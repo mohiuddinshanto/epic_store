@@ -10,6 +10,7 @@ import { RichContent } from "./rich-text";
 import { RelatedProducts } from "./related-products";
 import { waNumber } from "../lib/wa";
 import { emitMeta } from "../lib/meta-events";
+import { metaProductContent } from "../lib/meta-content";
 import {
   FiArrowLeft,
   FiCheckCircle,
@@ -164,7 +165,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   }, [slug]);
 
   useEffect(() => {
-    if (product) emitMeta("ViewContent", { content_ids: [product.id], content_type: "product", content_name: product.name, value: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price), currency: "BDT" });
+    if (product) emitMeta("ViewContent", { ...metaProductContent([{ id: product.id, quantity: 1, price: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price) }]), content_name: product.name, value: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price), currency: "BDT" });
   }, [product?.id]);
 
   useEffect(() => {
@@ -299,7 +300,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
         ];
 
     localStorage.setItem("epic-cart", JSON.stringify(updated));
-    emitMeta('AddToCart', { content_ids: [product.id], content_type: 'product', contents: [{ id: product.id, quantity: qty, item_price: finalPrice }], value: finalPrice * qty, currency: 'BDT' });
+    emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
 
     if (redirect) {
       window.location.href = "/checkout";

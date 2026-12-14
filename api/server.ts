@@ -739,7 +739,14 @@ async function sendAdminTrackingPurchase(order: { id: string; ipAddress: string;
     const token = decryptTrackingSecret(settings.metaAccessTokenEncrypted)!;
     const userData: Record<string, unknown> = { client_ip_address: order.ipAddress, client_user_agent: req.get("user-agent") ?? "" };
     if (email) userData.em = [sha256(email)]; if (phone) userData.ph = [sha256(phone)]; if (order.customerId) userData.external_id = [sha256(order.customerId)];
-    const customData = { value, currency: "BDT", content_type: "product", content_ids: items.map(x => x.productId).filter(Boolean), contents: items.map(x => ({ id: x.productId ?? x.name, quantity: x.qty ?? 1, item_price: x.price ?? 0 })), num_items: items.reduce((n, x) => n + (x.qty ?? 1), 0), order_id: order.id };
+    const metaContents = items.flatMap((item) => {
+      const id = typeof item.productId === "string" ? item.productId.trim() : "";
+      if (!id) return [];
+      const quantity = Number.isFinite(item.qty) && (item.qty ?? 0) > 0 ? Math.floor(item.qty!) : 1;
+      const itemPrice = Number.isFinite(item.price) && (item.price ?? -1) >= 0 ? item.price! : 0;
+      return [{ id, quantity, item_price: itemPrice }];
+    });
+    const customData = { value, currency: "BDT", content_type: "product", content_ids: metaContents.map(item => item.id), contents: metaContents, num_items: items.reduce((n, x) => n + (x.qty ?? 1), 0), order_id: order.id };
     await transmit("META", "Purchase", () => fetch(`https://graph.facebook.com/v27.0/${settings.metaPixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: [{ event_name: "Purchase", event_time: Math.floor(order.createdAt.getTime() / 1000), event_id: eventId, event_source_url: `${req.protocol}://${req.get("host")}/order-success`, action_source: "website", user_data: userData, custom_data: customData }], ...(settings.metaTestEventCode ? { test_event_code: settings.metaTestEventCode } : {}) }) }));
   }
   if (settings.gaEnabled && settings.gaFirePurchaseFromAdmin && (settings.gaPurchaseStatuses as string[] | null)?.includes(order.status) && /^G-[A-Z0-9]+$/i.test(settings.gaMeasurementId ?? "") && settings.gaApiSecretEncrypted) {
@@ -766,7 +773,38 @@ app.post("/api/tracking/meta-event", rateLimit({ windowMs: 60_000, max: 120 }), 
   const userData: Record<string, unknown> = { client_ip_address: req.ip, client_user_agent: req.get("user-agent") ?? "" };
   if (parsed.data.email) userData.em = [sha256(parsed.data.email)]; if (parsed.data.phone) userData.ph = [sha256(parsed.data.phone.replace(/\D/g, ""))];
   if (parsed.data.fbp) userData.fbp = parsed.data.fbp; if (parsed.data.fbc) userData.fbc = parsed.data.fbc;
-  const body = { data: [{ event_name: parsed.data.event_name, event_time: Math.floor(Date.now() / 1000), event_id: parsed.data.event_id, event_source_url: parsed.data.event_source_url, action_source: "website", user_data: userData, ...(Object.keys(parsed.data.event_data).length ? { custom_data: parsed.data.event_data } : {}) }], ...(s.metaTestEventCode ? { test_event_code: s.metaTestEventCode } : {}) };
+  const rawContents = Array.isArray(parsed.data.event_data.contents) ? parsed.data.event_data.contents : [];
+  const legacyContentId = parsed.data.event_data.content_id;
+  const rawIds = Array.isArray(parsed.data.event_data.content_ids)
+    ? parsed.data.event_data.content_ids
+    : typeof legacyContentId === "string"
+      ? [legacyContentId]
+      : Array.isArray(legacyContentId)
+        ? legacyContentId
+        : [];
+  const contents = rawContents.flatMap((raw, index) => {
+    const item = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    const rawId = item.id ?? item.content_id ?? rawIds[index];
+    const id = typeof rawId === "string" ? rawId.trim() : "";
+    if (!id) return [];
+    const quantity = typeof item.quantity === "number" && Number.isFinite(item.quantity) && item.quantity > 0 ? Math.floor(item.quantity) : 1;
+    const rawPrice = item.item_price ?? item.price;
+    const item_price = typeof rawPrice === "number" && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : 0;
+    return [{ id, quantity, item_price }];
+  });
+  if (!contents.length) {
+    for (const rawId of rawIds) {
+      const id = typeof rawId === "string" ? rawId.trim() : "";
+      if (id) contents.push({ id, quantity: 1, item_price: 0 });
+    }
+  }
+  const otherEventData = { ...parsed.data.event_data };
+  delete otherEventData.content_id;
+  const eventData = {
+    ...otherEventData,
+    ...(contents.length ? { content_type: "product", content_ids: contents.map(item => item.id), contents } : {}),
+  };
+  const body = { data: [{ event_name: parsed.data.event_name, event_time: Math.floor(Date.now() / 1000), event_id: parsed.data.event_id, event_source_url: parsed.data.event_source_url, action_source: "website", user_data: userData, ...(Object.keys(eventData).length ? { custom_data: eventData } : {}) }], ...(s.metaTestEventCode ? { test_event_code: s.metaTestEventCode } : {}) };
   try {
     const response = await fetch(`https://graph.facebook.com/v27.0/${s.metaPixelId}/events?access_token=${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     res.json({ ok: response.ok, sent: true });

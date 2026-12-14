@@ -1,4 +1,5 @@
 import { prisma } from "./lib/prisma.js";
+import { assertLocalDemoDatabase } from "./lib/local-demo.js";
 
 const catalog = [
   { category: "Fashion", categorySlug: "fashion", name: "Signature Linen Shirt", slug: "signature-linen-shirt", description: "Breathable premium linen with a relaxed, considered fit for every day.", price: 1890, salePrice: 1590, stock: 18, image: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=1000&q=85" },
@@ -10,6 +11,7 @@ const catalog = [
 ];
 
 async function main() {
+  assertLocalDemoDatabase();
   for (const item of catalog) {
     const category = await prisma.category.upsert({ where: { slug: item.categorySlug }, update: { name: item.category }, create: { name: item.category, slug: item.categorySlug } });
     const product = await prisma.product.upsert({ where: { slug: item.slug }, update: { name: item.name, description: item.description, price: item.price, salePrice: item.salePrice, stock: item.stock, images: [item.image], categoryId: category.id, isActive: true }, create: { name: item.name, slug: item.slug, description: item.description, price: item.price, salePrice: item.salePrice, stock: item.stock, images: [item.image], categoryId: category.id } });

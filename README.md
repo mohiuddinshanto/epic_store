@@ -59,7 +59,8 @@ does not change the customer dashboard after login.
    ```powershell
    npm install
    npm run prisma:deploy   # apply migrations (use prisma:migrate in dev to create new ones)
-   npm run seed            # optional demo catalogue
+   npm run demo:products   # optional local demo catalogue (localhost only)
+   npm run demo:admin      # optional local admin account (localhost only)
    ```
 
 3. Start everything on <http://localhost:3000>:
@@ -67,6 +68,12 @@ does not change the customer dashboard after login.
    ```powershell
    npm run dev
    ```
+
+Demo products and the demo admin account are written only to the database
+configured in your local `.env`; they are not files in the Git repository.
+`LOCAL_DEMO_MODE=true` must be set, and both commands refuse production mode
+and non-local database hosts. The demo admin credentials are printed by the
+command; change the password before using the account beyond local testing.
 
    Editing a file under `api/` restarts the API; edits inside `app/`,
    `components/` or `lib/` hot-reload through Next.js. Only one process runs.

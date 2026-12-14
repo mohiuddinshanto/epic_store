@@ -9,6 +9,7 @@ import toast from "react-hot-toast";
 import { waNumber } from "../lib/wa";
 import { stripHtml } from "../lib/html";
 import { productUrl } from "../lib/product-url";
+import { metaProductContent } from "../lib/meta-content";
 import { getStoreStatus, type StoreStatusResult } from "../lib/store-status";
 import {
   FiArrowLeft,
@@ -619,7 +620,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
       "epic-cart",
       JSON.stringify(hit ? old.map((i: CartItem) => (i.id === key ? item : i)) : [...old, item])
     );
-    emitMeta('AddToCart', { content_ids: [p.id], content_type: 'product', contents: [{ id: p.id, quantity: 1, item_price: price }], value: price, currency: 'BDT' });
+    emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, quantity: 1, price }]), value: price, currency: "BDT" });
     toast.success("কার্টে যোগ হয়েছে");
   }
 

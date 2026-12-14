@@ -6,6 +6,7 @@ import { FiCheckCircle, FiChevronRight, FiClock, FiCreditCard, FiMail, FiMapPin,
 import { SiteHeader } from "../../components/site-header";
 import { Skeleton } from "../../components/skeletons";
 import { emitMeta } from "../../lib/meta-events";
+import { metaProductContent } from "../../lib/meta-content";
 
 type OrderItem = {
   name?: string;
@@ -51,7 +52,7 @@ export default function OrderSuccessPage() {
         if (loaded.id && !sessionStorage.getItem(`epic-purchase-event:${loaded.id}`)) {
           sessionStorage.setItem(`epic-purchase-event:${loaded.id}`, "1");
           const items = loaded.orderItems ?? [];
-          emitMeta("Purchase", { value: Number(loaded.totalAmount ?? 0), currency: "BDT", content_type: "product", content_ids: items.map((item) => item.productId).filter(Boolean), contents: items.map((item) => ({ id: item.productId ?? item.name, quantity: item.qty ?? 1, item_price: item.price ?? 0 })), num_items: items.reduce((n, item) => n + (item.qty ?? 1), 0), content_name: items.map((item) => item.name).filter(Boolean).join(", "), order_id: loaded.id }, `Purchase_${loaded.id}`, { email: loaded.shippingDetails?.email, phone: loaded.shippingDetails?.phone });
+          emitMeta("Purchase", { ...metaProductContent(items.map((item) => ({ id: item.productId, quantity: item.qty ?? 1, price: item.price ?? 0 }))), value: Number(loaded.totalAmount ?? 0), currency: "BDT", num_items: items.reduce((n, item) => n + (item.qty ?? 1), 0), content_name: items.map((item) => item.name).filter(Boolean).join(", "), order_id: loaded.id }, `Purchase_${loaded.id}`, { email: loaded.shippingDetails?.email, phone: loaded.shippingDetails?.phone });
         }
       }
     } catch {
