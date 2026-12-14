@@ -237,7 +237,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
 
   const whatsapp = chatConfig?.whatsapp?.enabled && chatConfig.whatsapp.number ? `https://wa.me/${waNumber(chatConfig.whatsapp.number)}` : null;
 
-  function addToCart(p: Product, variation?: Variation) {
+  function addToCart(p: Product, variation?: Variation, trackAdd = true) {
     const price = variation
       ? Number(variation.salePrice && variation.salePrice < variation.price ? variation.salePrice : variation.price)
       : Number(p.salePrice && Number(p.salePrice) < Number(p.price) ? p.salePrice : p.price);
@@ -248,12 +248,12 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
     const hit = old.find((i: CartItem) => i.id === key);
     const item: CartItem = { id: key, slug: p.slug, name: p.name, images: p.images, price, categoryId: p.categoryId, categoryIds: [...new Set([p.categoryId, ...(p.categoryLinks ?? []).map((link) => link.categoryId)])], qty: hit ? hit.qty + 1 : 1, variationId, sku };
     localStorage.setItem("epic-cart", JSON.stringify(hit ? old.map((i: CartItem) => i.id === key ? item : i) : [...old, item]));
-    emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, sku: variation?.sku ?? p.sku, quantity: 1, price }]), value: price, currency: "BDT" });
+    if (trackAdd) emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, sku: variation?.sku ?? p.sku, quantity: 1, price }]), value: price, currency: "BDT" });
     toast.success("কার্টে যোগ হয়েছে");
   }
 
   function buyNowAction(p: Product, variation?: Variation) {
-    addToCart(p, variation);
+    addToCart(p, variation, false);
     window.location.href = "/checkout";
   }
 

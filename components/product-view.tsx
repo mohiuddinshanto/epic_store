@@ -300,7 +300,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
         ];
 
     localStorage.setItem("epic-cart", JSON.stringify(updated));
-    emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, sku: selectedVariation?.sku ?? product.sku, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
+    if (!redirect) emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, sku: selectedVariation?.sku ?? product.sku, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
 
     if (redirect) {
       window.location.href = "/checkout";

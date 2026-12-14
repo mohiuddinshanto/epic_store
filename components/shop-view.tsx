@@ -595,7 +595,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
   }, [categories, products]);
 
   // Cart actions
-  function addToCart(p: Product, variation?: Variation) {
+  function addToCart(p: Product, variation?: Variation, trackAdd = true) {
     const price = variation
       ? Number(variation.salePrice && variation.salePrice < variation.price ? variation.salePrice : variation.price)
       : Number(p.salePrice && Number(p.salePrice) < Number(p.price) ? p.salePrice : p.price);
@@ -621,12 +621,12 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
       "epic-cart",
       JSON.stringify(hit ? old.map((i: CartItem) => (i.id === key ? item : i)) : [...old, item])
     );
-    emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, sku: variation?.sku ?? p.sku, quantity: 1, price }]), value: price, currency: "BDT" });
+    if (trackAdd) emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, sku: variation?.sku ?? p.sku, quantity: 1, price }]), value: price, currency: "BDT" });
     toast.success("কার্টে যোগ হয়েছে");
   }
 
   function buyNowAction(p: Product, variation?: Variation) {
-    addToCart(p, variation);
+    addToCart(p, variation, false);
     window.location.href = "/checkout";
   }
 
