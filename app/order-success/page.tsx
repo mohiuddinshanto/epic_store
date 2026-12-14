@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FiCheckCircle, FiChevronRight, FiClock, FiCreditCard, FiMail, FiMapPin, FiPackage, FiPhone, FiUser } from "react-icons/fi";
-import { SiteHeader } from "../../components/site-header";
 import { Skeleton } from "../../components/skeletons";
 import { emitMeta } from "../../lib/meta-events";
 import { metaProductContent } from "../../lib/meta-content";
@@ -66,7 +65,6 @@ export default function OrderSuccessPage() {
   if (!ready) {
     return (
       <main className="order-success-page" aria-busy="true" aria-live="polite">
-        <SiteHeader />
         <section className="order-success-body">
           <div className="order-success-card">
             <div className="mx-auto h-14 w-14 animate-pulse rounded-full bg-slate-200" />
@@ -89,7 +87,6 @@ export default function OrderSuccessPage() {
 
   return (
     <main className="order-success-page">
-      <SiteHeader />
 
       <section className="order-success-body">
         <div className="order-success-card">

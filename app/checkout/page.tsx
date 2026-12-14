@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { CheckoutSkeleton } from "../../components/skeletons";
 import { emitMeta, readMetaCookies } from "../../lib/meta-events";
 import { metaProductContent } from "../../lib/meta-content";
+import { dispatchCartUpdated } from "../../lib/cart-events";
 import {
   FiArrowLeft,
   FiCheckCircle,
@@ -254,6 +255,7 @@ export default function CheckoutPage() {
       if (!response.ok) throw new Error(data.message ?? data.error ?? "Order creation failed");
 
       localStorage.removeItem("epic-cart");
+      dispatchCartUpdated();
       setCart([]);
       sessionStorage.setItem("epic-last-order", JSON.stringify(data));
       toast.success("অর্ডারটি সফলভাবে সম্পন্ন হয়েছে!");

@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { waNumber } from "../lib/wa";
 import { stripHtml } from "../lib/html";
 import { productUrl } from "../lib/product-url";
+import { dispatchCartUpdated } from "../lib/cart-events";
 import { getStoreStatus, type StoreStatusResult } from "../lib/store-status";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
@@ -343,6 +344,7 @@ export function Storefront({
   const [categories, setCategories] = useState<Category[]>(initialCategories ?? []);
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartLoaded, setCartLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [chatConfig, setChatConfig] = useState<ChatConfig | null>(initialStatus?.config?.chatConfig ?? null);
@@ -408,11 +410,14 @@ export function Storefront({
         setCart(JSON.parse(stored));
       } catch {}
     }
+    setCartLoaded(true);
   }, [hasInitial]);
 
   useEffect(() => {
+    if (!cartLoaded) return;
     localStorage.setItem("epic-cart", JSON.stringify(cart));
-  }, [cart]);
+    dispatchCartUpdated();
+  }, [cart, cartLoaded]);
 
   useEffect(() => {
     fetch(`${apiUrl}/api/wishlist`)

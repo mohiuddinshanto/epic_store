@@ -5,6 +5,7 @@ import { ProductImage } from "./product-image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { dispatchCartUpdated } from "../lib/cart-events";
 import { ProductDetailSkeleton } from "./skeletons";
 import { RichContent } from "./rich-text";
 import { RelatedProducts } from "./related-products";
@@ -317,12 +318,13 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
         ];
 
     localStorage.setItem("epic-cart", JSON.stringify(updated));
+    dispatchCartUpdated();
     if (!redirect) emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, sku: selectedVariation?.sku ?? product.sku, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
 
     if (redirect) {
       window.location.href = "/checkout";
     } else {
-      window.location.href = "/";
+      toast.success("কার্টে যোগ হয়েছে");
     }
   }
 

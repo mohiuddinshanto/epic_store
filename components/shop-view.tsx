@@ -9,6 +9,7 @@ import toast from "react-hot-toast";
 import { waNumber } from "../lib/wa";
 import { stripHtml } from "../lib/html";
 import { productUrl } from "../lib/product-url";
+import { dispatchCartUpdated } from "../lib/cart-events";
 import { metaProductContent } from "../lib/meta-content";
 import { getStoreStatus, type StoreStatusResult } from "../lib/store-status";
 import {
@@ -494,6 +495,10 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(SHOP_PAGE_SIZE);
 
+  useEffect(() => {
+    setSearchQuery(initialQuery);
+  }, [initialQuery]);
+
   // Extra config
   const [allowAddToCart, setAllowAddToCart] = useState(initialStatus?.config?.featureFlags?.addToCart !== false);
   const [chatConfig, setChatConfig] = useState<{ whatsapp?: { enabled?: boolean; number?: string } } | null>(initialStatus?.config?.chatConfig ?? null);
@@ -621,6 +626,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
       "epic-cart",
       JSON.stringify(hit ? old.map((i: CartItem) => (i.id === key ? item : i)) : [...old, item])
     );
+    dispatchCartUpdated();
     if (trackAdd) emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, sku: variation?.sku ?? p.sku, quantity: 1, price }]), value: price, currency: "BDT" });
     toast.success("কার্টে যোগ হয়েছে");
   }
