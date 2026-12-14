@@ -115,6 +115,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   const [comment, setComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
+  const lastViewContentKey = useRef<string | null>(null);
 
   const initialRef = useRef(initialProduct);
   initialRef.current = initialProduct;
@@ -165,10 +166,6 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   }, [slug]);
 
   useEffect(() => {
-    if (product) emitMeta("ViewContent", { ...metaProductContent([{ id: product.id, sku: product.sku, quantity: 1, price: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price) }]), content_name: product.name, value: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price), currency: "BDT" });
-  }, [product?.id]);
-
-  useEffect(() => {
     fetch(`${apiUrl}/api/wishlist`)
       .then((r) => (r.ok ? r.json() : []))
       .then((list: Array<{ productId: string }>) => setWishlisted(list.some((i) => i.productId === product?.id)))
@@ -177,6 +174,26 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
 
   const isVariable = product?.productType === "VARIABLE" && Array.isArray(product?.variations) && (product?.variations?.length ?? 0) > 0;
   const activeVariations = isVariable ? (product?.variations ?? []).filter((v) => v.status !== "disabled") : [];
+  const viewContentVariation = activeVariations.find((variation) => variation.id === selectedVariation?.id)
+    ?? activeVariations.find((variation) => variation.id === product?.defaultVariationId)
+    ?? activeVariations[0];
+
+  useEffect(() => {
+    if (!product) return;
+    const variation = activeVariations.find((item) => item.id === selectedVariation?.id) ?? viewContentVariation;
+    const key = `${product.id}:${variation?.id ?? "simple"}`;
+    if (lastViewContentKey.current === key) return;
+    lastViewContentKey.current = key;
+    const price = Number(variation?.salePrice && Number(variation.salePrice) < Number(variation.price)
+      ? variation.salePrice
+      : variation?.price ?? (product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price));
+    emitMeta("ViewContent", {
+      ...metaProductContent([{ id: product.id, sku: variation?.sku ?? product.sku, quantity: 1, price }]),
+      content_name: product.name,
+      value: price,
+      currency: "BDT",
+    });
+  }, [product, selectedVariation?.id, viewContentVariation?.id]);
 
   useEffect(() => {
     if (!isVariable) {

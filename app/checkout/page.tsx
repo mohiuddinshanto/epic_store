@@ -101,6 +101,7 @@ export default function CheckoutPage() {
   const [divisionValue, setDivisionValue] = useState("");
   const [checkoutSessionId, setCheckoutSessionId] = useState("");
   const abandonTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const checkoutEventSent = useRef(false);
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const shippingOptions = shippingConfig?.options ?? [];
@@ -110,8 +111,8 @@ export default function CheckoutPage() {
   const totalAmount = Math.max(0, subtotal - discountAmount + shipping);
 
   useEffect(() => {
-    if (!cart.length || !checkoutSessionId || sessionStorage.getItem(`epic-checkout-event:${checkoutSessionId}`)) return;
-    sessionStorage.setItem(`epic-checkout-event:${checkoutSessionId}`, "1");
+    if (!cart.length || !checkoutSessionId || checkoutEventSent.current) return;
+    checkoutEventSent.current = true;
     const checkoutEventId = emitMeta("InitiateCheckout", { ...metaProductContent(cart.map((item) => ({ id: item.id, sku: item.sku, quantity: item.qty, price: item.price }))), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: cart.reduce((sum, item) => sum + item.price * item.qty, 0), currency: "BDT" });
     sessionStorage.setItem(`epic-checkout-event-id:${checkoutSessionId}`, checkoutEventId);
     sessionStorage.setItem(`epic-checkout-event-time:${checkoutSessionId}`, String(Math.floor(Date.now() / 1000)));
