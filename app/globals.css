@@ -2509,7 +2509,7 @@ button[color="danger"]:not(:is([data-slot] *)):hover,
 @media (max-width: 767px) {
   .store-chat-widget--above-nav,
   .has-store-bottom-nav .chat-widget {
-    bottom: calc(144px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .store-chat-widget { right: 16px; }

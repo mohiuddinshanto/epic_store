@@ -3,20 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { FiArrowRight, FiGrid, FiHome, FiShoppingBag, FiUser } from "react-icons/fi";
+import { FiGrid, FiHome, FiShoppingBag, FiUser } from "react-icons/fi";
 import { getStoreStatus } from "../lib/store-status";
 
-const money = (value: number) => "৳ " + (Number(value) || 0).toLocaleString("en-BD");
-
-function readCart(): { count: number; total: number } {
+function readCartCount(): number {
   try {
-    const items = JSON.parse(localStorage.getItem("epic-cart") ?? "[]") as Array<{ qty?: number; price?: number }>;
-    return {
-      count: items.reduce((s, i) => s + (Number(i.qty) || 1), 0),
-      total: items.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0),
-    };
+    const items = JSON.parse(localStorage.getItem("epic-cart") ?? "[]") as Array<{ qty?: number }>;
+    return items.reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
   } catch {
-    return { count: 0, total: 0 };
+    return 0;
   }
 }
 
@@ -25,7 +20,6 @@ export function StoreBottomNav() {
   const [enabled, setEnabled] = useState(false);
   const [ready, setReady] = useState(false);
   const [count, setCount] = useState(0);
-  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -49,16 +43,16 @@ export function StoreBottomNav() {
 
   useEffect(() => {
     const update = () => {
-      const c = readCart();
-      setCount(c.count);
-      setTotal(c.total);
+      setCount(readCartCount());
     };
     update();
-    const id = window.setInterval(update, 1500);
     window.addEventListener("storage", update);
+    window.addEventListener("epic-cart-updated", update);
+    window.addEventListener("pageshow", update);
     return () => {
-      window.clearInterval(id);
       window.removeEventListener("storage", update);
+      window.removeEventListener("epic-cart-updated", update);
+      window.removeEventListener("pageshow", update);
     };
   }, []);
 
@@ -76,16 +70,6 @@ export function StoreBottomNav() {
 
   return (
     <>
-      {count > 0 && (
-        <Link
-          href="/checkout"
-          prefetch
-          className="fixed bottom-[76px] right-3 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-primary to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-500/30 active:scale-[0.98] md:hidden"
-        >
-          <FiShoppingBag size={14} /> ব্যাগ দেখুন · {money(total)}{" "}
-          <FiArrowRight size={14} />
-        </Link>
-      )}
       <nav
         className="store-bottom-nav fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-lg px-1 pt-1.5 shadow-[0_-8px_30px_rgba(15,23,42,0.08)] md:hidden"
         style={{ paddingBottom: "calc(4px + env(safe-area-inset-bottom, 0px))" }}
