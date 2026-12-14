@@ -270,7 +270,7 @@ export function AccountPanel() {
   const firstName = user.name.trim().split(/\s+/)[0] ?? "";
 
   return (
-    <main className="mx-auto max-w-[1400px] px-[6vw] py-10">
+    <main className="customer-account-dashboard mx-auto w-full max-w-[1400px] px-[6vw] py-10">
       <header className="mb-10 flex flex-wrap items-center justify-between gap-4">
         <Link href="/" className="brand">
           {user.name}
@@ -330,11 +330,11 @@ export function AccountPanel() {
         </div>
       </section>
 
-      <Tabs aria-label="Customer Dashboard" color="primary" variant="underlined" size="lg">
+      <Tabs className="customer-dashboard-tabs w-full min-w-0" aria-label="Customer Dashboard" color="primary" variant="underlined" size="lg">
         <Tab
           key="orders"
           title={
-            <span className="flex items-center gap-2">
+            <span className="customer-tab-title flex items-center gap-2">
               <FiPackage /> অর্ডার হিস্ট্রি
             </span>
           }
@@ -345,9 +345,9 @@ export function AccountPanel() {
                 {orders.map((order) => (
                   <div
                     key={order.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-white px-6 py-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-md"
+                    className="customer-order-card flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-white px-6 py-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-md"
                   >
-                    <div className="flex items-center gap-4">
+                    <div className="customer-order-main flex items-center gap-4">
                       <div className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-primary/10 to-cyan/10 text-primary">
                         <FiCalendar size={20} />
                       </div>
@@ -364,7 +364,7 @@ export function AccountPanel() {
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="customer-order-summary flex items-center gap-4">
                       <StatusChip status={order.status} />
                       <div className="font-display text-xl font-extrabold text-slate-900">
                         {money(order.totalAmount)}
@@ -394,7 +394,7 @@ export function AccountPanel() {
         <Tab
           key="wishlist"
           title={
-            <span className="flex items-center gap-2">
+            <span className="customer-tab-title flex items-center gap-2">
               <FiHeart /> সংরক্ষিত পণ্য
             </span>
           }
@@ -471,7 +471,7 @@ export function AccountPanel() {
         <Tab
           key="security"
           title={
-            <span className="flex items-center gap-2">
+            <span className="customer-tab-title flex items-center gap-2">
               <FiLock /> নিরাপত্তা
             </span>
           }
