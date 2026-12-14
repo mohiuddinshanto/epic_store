@@ -1,13 +1,16 @@
 export type MetaProductLine = {
   id?: string | null;
+  sku?: string | null;
   quantity?: number;
   price?: number;
 };
 
-/** Use the stable product ID for Meta catalog matching; SKU is optional and may change. */
+/** Prefer the catalog SKU when present; otherwise use the stable product ID. */
 export function metaProductContent(items: MetaProductLine[]) {
   const contents = items.flatMap((item) => {
-    const id = typeof item.id === "string" ? item.id.trim().split("__", 1)[0] : "";
+    const sku = typeof item.sku === "string" ? item.sku.trim() : "";
+    const productId = typeof item.id === "string" ? item.id.trim().split("__", 1)[0] : "";
+    const id = sku || productId;
     if (!id) return [];
     const quantity = Number.isFinite(item.quantity) && (item.quantity ?? 0) > 0 ? Math.floor(item.quantity!) : 1;
     const price = Number.isFinite(item.price) && (item.price ?? 0) >= 0 ? item.price! : 0;

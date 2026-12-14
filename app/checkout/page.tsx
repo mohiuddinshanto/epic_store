@@ -112,7 +112,7 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!cart.length || !checkoutSessionId || sessionStorage.getItem(`epic-checkout-event:${checkoutSessionId}`)) return;
     sessionStorage.setItem(`epic-checkout-event:${checkoutSessionId}`, "1");
-    const checkoutEventId = emitMeta("InitiateCheckout", { ...metaProductContent(cart.map((item) => ({ id: item.id, quantity: item.qty, price: item.price }))), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: cart.reduce((sum, item) => sum + item.price * item.qty, 0), currency: "BDT" });
+    const checkoutEventId = emitMeta("InitiateCheckout", { ...metaProductContent(cart.map((item) => ({ id: item.id, sku: item.sku, quantity: item.qty, price: item.price }))), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: cart.reduce((sum, item) => sum + item.price * item.qty, 0), currency: "BDT" });
     sessionStorage.setItem(`epic-checkout-event-id:${checkoutSessionId}`, checkoutEventId);
     sessionStorage.setItem(`epic-checkout-event-time:${checkoutSessionId}`, String(Math.floor(Date.now() / 1000)));
   }, [cart, checkoutSessionId]);
@@ -221,7 +221,7 @@ export default function CheckoutPage() {
             checkoutSourceUrl: window.location.href,
             checkoutEventId: sessionStorage.getItem(`epic-checkout-event-id:${checkoutSessionId}`),
             checkoutEventTime: Number(sessionStorage.getItem(`epic-checkout-event-time:${checkoutSessionId}`)) || undefined,
-            checkoutData: { ...metaProductContent(cart.map((item) => ({ id: item.id, quantity: item.qty, price: item.price }))), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: subtotal, currency: "BDT" },
+            checkoutData: { ...metaProductContent(cart.map((item) => ({ id: item.id, sku: item.sku, quantity: item.qty, price: item.price }))), num_items: cart.reduce((sum, item) => sum + item.qty, 0), value: subtotal, currency: "BDT" },
           },
           checkoutSessionId,
           paymentMethod: selectedMethod,

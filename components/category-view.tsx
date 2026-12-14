@@ -240,14 +240,14 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
     const price = variation
       ? Number(variation.salePrice && variation.salePrice < variation.price ? variation.salePrice : variation.price)
       : Number(p.salePrice && Number(p.salePrice) < Number(p.price) ? p.salePrice : p.price);
-    const sku = variation?.sku ?? p.slug;
+    const sku = variation?.sku ?? p.sku ?? undefined;
     const variationId = variation?.id;
     const old = JSON.parse(localStorage.getItem("epic-cart") ?? "[]");
     const key = variationId ? `${p.id}__${variationId}` : p.id;
     const hit = old.find((i: CartItem) => i.id === key);
     const item: CartItem = { id: key, slug: p.slug, name: p.name, images: p.images, price, categoryId: p.categoryId, categoryIds: [...new Set([p.categoryId, ...(p.categoryLinks ?? []).map((link) => link.categoryId)])], qty: hit ? hit.qty + 1 : 1, variationId, sku };
     localStorage.setItem("epic-cart", JSON.stringify(hit ? old.map((i: CartItem) => i.id === key ? item : i) : [...old, item]));
-    emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, quantity: 1, price }]), value: price, currency: "BDT" });
+    emitMeta("AddToCart", { ...metaProductContent([{ id: p.id, sku: variation?.sku ?? p.sku, quantity: 1, price }]), value: price, currency: "BDT" });
     toast.success("কার্টে যোগ হয়েছে");
   }
 

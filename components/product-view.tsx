@@ -165,7 +165,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   }, [slug]);
 
   useEffect(() => {
-    if (product) emitMeta("ViewContent", { ...metaProductContent([{ id: product.id, quantity: 1, price: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price) }]), content_name: product.name, value: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price), currency: "BDT" });
+    if (product) emitMeta("ViewContent", { ...metaProductContent([{ id: product.id, sku: product.sku, quantity: 1, price: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price) }]), content_name: product.name, value: Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price), currency: "BDT" });
   }, [product?.id]);
 
   useEffect(() => {
@@ -288,7 +288,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
           {
             id: product.id,
             variationId: isVariable && selectedVariation ? selectedVariation.id : undefined,
-            sku: isVariable && selectedVariation ? selectedVariation.sku ?? undefined : undefined,
+            sku: isVariable && selectedVariation ? selectedVariation.sku ?? product.sku ?? undefined : product.sku ?? undefined,
             slug: product.slug,
             name: isVariable && selectedVariation ? `${product.name} — ${selectedVariation.name}` : product.name,
             images: displayImages.length ? displayImages : product.images,
@@ -300,7 +300,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
         ];
 
     localStorage.setItem("epic-cart", JSON.stringify(updated));
-    emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
+    emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, sku: selectedVariation?.sku ?? product.sku, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
 
     if (redirect) {
       window.location.href = "/checkout";

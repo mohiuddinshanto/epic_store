@@ -710,7 +710,7 @@ const sha256 = (value: string) => createHash("sha256").update(value.trim().toLow
 async function sendAdminTrackingPurchase(order: { id: string; ipAddress: string; customerId: string | null; status: string; shippingDetails: unknown; orderItems: unknown; totalAmount: unknown; createdAt: Date }, req: express.Request) {
   const settings = await getTrackingSettings();
   const details = (order.shippingDetails ?? {}) as Record<string, unknown>;
-  const items = Array.isArray(order.orderItems) ? order.orderItems as Array<{ productId?: string; name?: string; qty?: number; price?: number }> : [];
+  const items = Array.isArray(order.orderItems) ? order.orderItems as Array<{ productId?: string; sku?: string; name?: string; qty?: number; price?: number }> : [];
   const email = String(details.email ?? "").trim().toLowerCase();
   const phone = String(details.phone ?? "").replace(/\D/g, "");
   const eventId = `Purchase_${order.id}`;
@@ -740,7 +740,9 @@ async function sendAdminTrackingPurchase(order: { id: string; ipAddress: string;
     const userData: Record<string, unknown> = { client_ip_address: order.ipAddress, client_user_agent: req.get("user-agent") ?? "" };
     if (email) userData.em = [sha256(email)]; if (phone) userData.ph = [sha256(phone)]; if (order.customerId) userData.external_id = [sha256(order.customerId)];
     const metaContents = items.flatMap((item) => {
-      const id = typeof item.productId === "string" ? item.productId.trim() : "";
+      const sku = typeof item.sku === "string" ? item.sku.trim() : "";
+      const productId = typeof item.productId === "string" ? item.productId.trim() : "";
+      const id = sku || productId;
       if (!id) return [];
       const quantity = Number.isFinite(item.qty) && (item.qty ?? 0) > 0 ? Math.floor(item.qty!) : 1;
       const itemPrice = Number.isFinite(item.price) && (item.price ?? -1) >= 0 ? item.price! : 0;

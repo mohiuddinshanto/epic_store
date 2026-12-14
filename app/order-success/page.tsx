@@ -14,6 +14,7 @@ type OrderItem = {
   price?: number;
   productId?: string;
   variationId?: string;
+  sku?: string;
 };
 
 type DeliveryDetails = {
@@ -52,7 +53,7 @@ export default function OrderSuccessPage() {
         if (loaded.id && !sessionStorage.getItem(`epic-purchase-event:${loaded.id}`)) {
           sessionStorage.setItem(`epic-purchase-event:${loaded.id}`, "1");
           const items = loaded.orderItems ?? [];
-          emitMeta("Purchase", { ...metaProductContent(items.map((item) => ({ id: item.productId, quantity: item.qty ?? 1, price: item.price ?? 0 }))), value: Number(loaded.totalAmount ?? 0), currency: "BDT", num_items: items.reduce((n, item) => n + (item.qty ?? 1), 0), content_name: items.map((item) => item.name).filter(Boolean).join(", "), order_id: loaded.id }, `Purchase_${loaded.id}`, { email: loaded.shippingDetails?.email, phone: loaded.shippingDetails?.phone });
+          emitMeta("Purchase", { ...metaProductContent(items.map((item) => ({ id: item.productId, sku: item.sku, quantity: item.qty ?? 1, price: item.price ?? 0 }))), value: Number(loaded.totalAmount ?? 0), currency: "BDT", num_items: items.reduce((n, item) => n + (item.qty ?? 1), 0), content_name: items.map((item) => item.name).filter(Boolean).join(", "), order_id: loaded.id }, `Purchase_${loaded.id}`, { email: loaded.shippingDetails?.email, phone: loaded.shippingDetails?.phone });
         }
       }
     } catch {
