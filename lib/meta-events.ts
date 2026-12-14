@@ -16,6 +16,9 @@ export function emitMeta(name: string, data: Record<string, unknown> = {}, event
 }
 
 export function readMetaCookies() {
-  const get = (key: string) => document.cookie.split("; ").find((c) => c.startsWith(`${key}=`))?.slice(key.length + 1) ?? "";
-  return { fbp: get("_fbp"), fbc: get("_fbc") };
+  const get = (key: string) => {
+    const value = document.cookie.split("; ").find((cookie) => cookie.startsWith(`${key}=`))?.slice(key.length + 1) ?? "";
+    try { return decodeURIComponent(value); } catch { return value; }
+  };
+  return { fbp: get("_fbp"), fbc: get("_fbc"), ttclid: get("ttclid"), ttp: get("_ttp") };
 }

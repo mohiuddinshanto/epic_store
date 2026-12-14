@@ -4,6 +4,7 @@ import Script from "next/script";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { emitMeta, trackMeta } from "../lib/meta-events";
+import { tiktokEventProperties } from "../lib/tiktok-content";
 
 export type PublicTrackingSettings = {
   googleSiteVerification?: string | null; fbDomainVerification?: string | null;
@@ -30,6 +31,10 @@ function EventBridge({ settings }: { settings: PublicTrackingSettings }) {
     if (!meta && !ga && !tiktok && !settings.metaSendServerEvents && !settings.tiktokSendServerEvents) return;
     const fbclid = meta ? new URLSearchParams(window.location.search).get("fbclid") : null;
     if (fbclid && !document.cookie.split("; ").some(cookie => cookie.startsWith("_fbc="))) document.cookie = `_fbc=${encodeURIComponent(`fb.1.${Date.now()}.${fbclid}`)}; Max-Age=7776000; Path=/; SameSite=Lax`;
+    const ttclid = new URLSearchParams(window.location.search).get("ttclid");
+    if (ttclid && !document.cookie.split("; ").some((cookie) => cookie.startsWith("ttclid="))) {
+      document.cookie = `ttclid=${encodeURIComponent(ttclid)}; Max-Age=7776000; Path=/; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
+    }
     const onEvent = (event: Event) => {
       const detail = (event as CustomEvent<{ name: string; id: string; data?: Record<string, unknown>; serverUserData?: { email?: string; phone?: string } }>).detail;
       if (!detail?.name) return;
@@ -42,10 +47,14 @@ function EventBridge({ settings }: { settings: PublicTrackingSettings }) {
         const items = Array.isArray(data.contents) ? data.contents.map(item => { const row = item as { id?: string; quantity?: number; item_price?: number }; return { item_id: row.id, quantity: row.quantity, price: row.item_price }; }) : undefined;
         w.gtag("event", gaNames[detail.name] ?? detail.name, { ...data, ...(items ? { items } : {}), event_id: detail.id });
       }
-      if (tiktok && w.ttq && ttNames[detail.name] && !(detail.name === "Purchase" && settings.tiktokFirePurchaseFromAdmin)) w.ttq.track?.(ttNames[detail.name], data, { event_id: detail.id });
+      if (tiktok && w.ttq && ttNames[detail.name] && !(detail.name === "Purchase" && settings.tiktokFirePurchaseFromAdmin)) w.ttq.track?.(ttNames[detail.name], tiktokEventProperties(data), { event_id: detail.id });
       const cookies = document.cookie.split("; ");
-      const getCookie = (name: string) => cookies.find(cookie => cookie.startsWith(`${name}=`))?.slice(name.length + 1);
-      const payload = { event_name: detail.name, event_id: detail.id, event_source_url: window.location.href, event_data: data, fbp: getCookie("_fbp"), fbc: getCookie("_fbc"), ...detail.serverUserData };
+      const getCookie = (name: string) => {
+        const value = cookies.find(cookie => cookie.startsWith(`${name}=`))?.slice(name.length + 1);
+        if (!value) return undefined;
+        try { return decodeURIComponent(value); } catch { return value; }
+      };
+      const payload = { event_name: detail.name, event_id: detail.id, event_source_url: window.location.href, event_data: data, fbp: getCookie("_fbp"), fbc: getCookie("_fbc"), ttclid: getCookie("ttclid"), ttp: getCookie("_ttp"), ...detail.serverUserData };
       if (settings.metaSendServerEvents) fetch("/api/tracking/meta-event", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify(payload) }).catch(() => {});
       if (settings.tiktokSendServerEvents) fetch("/api/tracking/tiktok-event", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true, body: JSON.stringify(payload) }).catch(() => {});
     };

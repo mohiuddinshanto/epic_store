@@ -17,6 +17,7 @@ import { rateLimit } from "./lib/rate-limit.js";
 import { makeSessionToken, readSessionToken, requireAuth, requireRole, requireStaffArea, setSessionCookie, clearSessionCookie, SESSION_MAX_AGE_MS } from "./middleware/auth.js";
 import { decrypt, encrypt } from "./lib/crypto.js";
 import { decryptTrackingSecret, encryptTrackingSecret, maskTrackingSecret } from "./lib/tracking-crypto.js";
+import { tiktokEventProperties } from "./lib/tiktok-content.js";
 import { uploadImage, deleteImage, getLocalProductsDirectory, imageContentType, isPersistentLocalStoragePath, listImages } from "./lib/storage.js";
 import { baseSkuForParts, generateVariationsForProduct, makeUniqueSku, replaceProductVariations } from "./lib/product-variations.js";
 import { resendStoredEmail, sendEmailVerification, sendNewOrderToOwner, sendOrderConfirmation, sendOrderStatusEmail, sendPasswordReset, sendTestMail } from "./lib/mailer.js";
@@ -757,12 +758,17 @@ async function sendAdminTrackingPurchase(order: { id: string; ipAddress: string;
   }
   if (settings.tiktokEnabled && settings.tiktokSendServerEvents && settings.tiktokFirePurchaseFromAdmin && (settings.tiktokPurchaseStatuses as string[] | null)?.includes(order.status) && /^[A-Z0-9]{5,30}$/i.test(settings.tiktokPixelId ?? "") && settings.tiktokAccessTokenEncrypted) {
     const token = decryptTrackingSecret(settings.tiktokAccessTokenEncrypted)!;
+    const storedTracking = details._tracking && typeof details._tracking === "object" ? details._tracking as Record<string, unknown> : {};
     const user: Record<string, unknown> = { ip: order.ipAddress, user_agent: req.get("user-agent") ?? "" };
     if (email) user.email = sha256(email); if (phone) user.phone = sha256(phone); if (order.customerId) user.external_id = sha256(order.customerId);
-    await transmit("TIKTOK", "CompletePayment", () => fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Content-Type": "application/json", "Access-Token": token }, body: JSON.stringify({ event_source: "web", event_source_id: settings.tiktokPixelId, data: [{ event: "CompletePayment", event_id: eventId, event_time: Math.floor(order.createdAt.getTime() / 1000), user: { ...user, ip: order.ipAddress, user_agent: req.get("user-agent") ?? "" }, page: { url: `${req.protocol}://${req.get("host")}/order-success` }, properties: { value, currency: "BDT", content_type: "product", contents: items.map(x => ({ content_id: x.productId ?? x.name, content_name: x.name, quantity: x.qty ?? 1, price: x.price ?? 0 })) } }], ...(settings.tiktokTestEventCode ? { test_event_code: settings.tiktokTestEventCode } : {}) }) }));
+    if (typeof storedTracking.ttclid === "string" && storedTracking.ttclid) user.ttclid = storedTracking.ttclid;
+    if (typeof storedTracking.ttp === "string" && storedTracking.ttp) user.ttp = storedTracking.ttp;
+    const tiktokContents = items.map((item) => ({ content_id: item.sku?.trim() || item.productId || "", content_name: item.name ?? "", quantity: item.qty ?? 1, price: item.price ?? 0 }));
+    const properties = tiktokEventProperties({ value, currency: "BDT", content_type: "product", content_ids: tiktokContents.map((item) => item.content_id), contents: tiktokContents });
+    await transmit("TIKTOK", "CompletePayment", () => fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Content-Type": "application/json", "Access-Token": token }, body: JSON.stringify({ event_source: "web", event_source_id: settings.tiktokPixelId, data: [{ event: "CompletePayment", event_id: eventId, event_time: Math.floor(order.createdAt.getTime() / 1000), user, page: { url: `${req.protocol}://${req.get("host")}/order-success` }, properties }], ...(settings.tiktokTestEventCode ? { test_event_code: settings.tiktokTestEventCode } : {}) }) }));
   }
 }
-const trackingBrowserEvent = z.object({ event_name: z.enum(["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]), event_id: z.string().min(1).max(191), event_source_url: z.string().url().max(2048), event_data: z.record(z.string(), z.unknown()).default({}), fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), email: z.string().email().max(320).optional(), phone: z.string().max(40).optional() });
+const trackingBrowserEvent = z.object({ event_name: z.enum(["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]), event_id: z.string().min(1).max(191), event_source_url: z.string().url().max(2048), event_data: z.record(z.string(), z.unknown()).default({}), fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), ttclid: z.string().max(1000).optional(), ttp: z.string().max(255).optional(), email: z.string().email().max(320).optional(), phone: z.string().max(40).optional() });
 
 app.post("/api/tracking/meta-event", rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
   const parsed = trackingBrowserEvent.safeParse(req.body);
@@ -837,8 +843,11 @@ app.post("/api/tracking/tiktok-event", rateLimit({ windowMs: 60_000, max: 120 })
   const token = decryptTrackingSecret(s.tiktokAccessTokenEncrypted)!;
   const names: Record<string, string> = { PageView: "PageView", ViewContent: "ViewContent", AddToCart: "AddToCart", InitiateCheckout: "InitiateCheckout", Purchase: "CompletePayment" };
   const user: Record<string, unknown> = { ip: req.ip, user_agent: req.get("user-agent") ?? "" };
+  if (parsed.data.ttclid) user.ttclid = parsed.data.ttclid;
+  if (parsed.data.ttp) user.ttp = parsed.data.ttp;
   if (parsed.data.email) user.email = sha256(parsed.data.email); if (parsed.data.phone) user.phone = sha256(parsed.data.phone.replace(/\D/g, ""));
-  const response = await fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Content-Type": "application/json", "Access-Token": token }, body: JSON.stringify({ event_source: "web", event_source_id: s.tiktokPixelId, data: [{ event: names[parsed.data.event_name], event_id: parsed.data.event_id, event_time: Math.floor(Date.now() / 1000), user, page: { url: parsed.data.event_source_url }, properties: parsed.data.event_data }], ...(s.tiktokTestEventCode ? { test_event_code: s.tiktokTestEventCode } : {}) }) });
+  const properties = tiktokEventProperties(parsed.data.event_data);
+  const response = await fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Content-Type": "application/json", "Access-Token": token }, body: JSON.stringify({ event_source: "web", event_source_id: s.tiktokPixelId, data: [{ event: names[parsed.data.event_name], event_id: parsed.data.event_id, event_time: Math.floor(Date.now() / 1000), user, page: { url: parsed.data.event_source_url }, properties }], ...(s.tiktokTestEventCode ? { test_event_code: s.tiktokTestEventCode } : {}) }) });
   const result = response.ok ? await response.json().catch(() => ({})) as { code?: number } : {};
   res.json({ ok: response.ok && (!("code" in result) || result.code === 0), sent: true });
 });
@@ -914,7 +923,7 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
     paymentMethod: z.string().min(2),
     couponId: z.string().optional(),
     checkoutSessionId: z.string().max(64).optional(),
-    tracking: z.object({ fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), sourceUrl: z.string().url().max(2048).optional(), checkoutSourceUrl: z.string().url().max(2048).optional(), checkoutEventId: z.string().uuid().optional(), checkoutEventTime: z.number().int().positive().optional(), checkoutData: z.record(z.string(), z.unknown()).optional() }).optional(),
+    tracking: z.object({ fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), ttclid: z.string().max(1000).optional(), ttp: z.string().max(255).optional(), sourceUrl: z.string().url().max(2048).optional(), checkoutSourceUrl: z.string().url().max(2048).optional(), checkoutEventId: z.string().uuid().optional(), checkoutEventTime: z.number().int().positive().optional(), checkoutData: z.record(z.string(), z.unknown()).optional() }).optional(),
     shippingDetails: z.record(z.string(), z.unknown()),
     orderItems: z
       .array(
@@ -955,6 +964,13 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   if (!methods.includes(parsed.data.paymentMethod)) return res.status(400).json({ error: "Selected payment method is unavailable." });
 
   const shippingDetails = parsed.data.shippingDetails as Record<string, unknown>;
+  const orderShippingDetails = { ...shippingDetails };
+  delete orderShippingDetails._tracking;
+  const tiktokAttribution = {
+    ...(parsed.data.tracking?.ttclid ? { ttclid: parsed.data.tracking.ttclid } : {}),
+    ...(parsed.data.tracking?.ttp ? { ttp: parsed.data.tracking.ttp } : {}),
+  };
+  if (Object.keys(tiktokAttribution).length) orderShippingDetails._tracking = tiktokAttribution;
   const savedForm = (storeConfig?.checkoutForm as Record<string, Record<string, unknown>> | null) ?? {};
   for (const [key, defaults] of Object.entries(defaultCheckoutForm)) {
     const field = { ...defaults, ...(savedForm[key] ?? {}) };
@@ -1068,7 +1084,7 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
           discountAmount: asMoney(discountCents),
           totalAmount: asMoney(Math.max(0, subtotalCents - discountCents + shippingCents)),
           couponId,
-          shippingDetails: shippingDetails as Prisma.InputJsonValue,
+          shippingDetails: orderShippingDetails as Prisma.InputJsonValue,
           orderItems: normalizedItems as Prisma.InputJsonValue,
           ipAddress,
           customerId,
