@@ -4,7 +4,7 @@ import cors from "cors";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import multer from "multer";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library.js";
 import type { Prisma } from "@prisma/client";

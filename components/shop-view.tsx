@@ -43,6 +43,7 @@ type Product = {
   name: string;
   price: string;
   salePrice: string | null;
+  sku?: string | null;
   description?: string;
   images: string[];
   productType?: string;
