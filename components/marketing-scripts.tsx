@@ -55,7 +55,8 @@ function EventBridge({ settings }: { settings: PublicTrackingSettings }) {
   useEffect(() => {
     if (!pathname || lastPath.current === pathname) return;
     lastPath.current = pathname;
-    if (pathname.startsWith("/admin") || pathname.startsWith("/onboarding")) return;
+    const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+    if (normalizedPath.startsWith("/admin") || normalizedPath.startsWith("/onboarding") || normalizedPath === "/checkout") return;
     emitMeta("PageView");
   }, [pathname]);
   return null;
