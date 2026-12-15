@@ -266,7 +266,7 @@ app.get("/api/store/status", async (_req, res) => {
   res.json(payload);
 });
 
-const trackingStatus = z.enum(["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]);
+const trackingStatus = z.enum(["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]);
 const getTrackingSettings = () => prisma.trackingSetting.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
 const maskSecretInput = (value: string | undefined) => !value || value.includes("••••") ? undefined : value.trim();
 
@@ -313,9 +313,9 @@ app.put("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async
     googleSiteVerification: z.string().max(500).nullable().optional(), fbDomainVerification: z.string().max(500).nullable().optional(),
     gtmEnabled: z.boolean().optional(), gtmHeaderScript: z.string().max(100000).nullable().optional(), gtmDataLayerEnabled: z.boolean().optional(),
     advancedGtmEnabled: z.boolean().optional(), advancedGtmHeaderScript: z.string().max(100000).nullable().optional(), advancedGtmScriptUrl: z.string().max(4000).refine(v => !v || /^https:\/\//i.test(v)).nullable().optional(), advancedGtmQueryParam: z.string().max(500).nullable().optional(), advancedGtmBodyScript: z.string().max(100000).nullable().optional(),
-    gaEnabled: z.boolean().optional(), gaMeasurementId: z.string().max(100).refine(v => !v || /^G-[A-Z0-9]+$/i.test(v)).nullable().optional(), gaFirePurchaseFromAdmin: z.boolean().optional(), gaPurchaseStatuses: z.array(trackingStatus).max(6).optional(), gaApiSecret: z.string().max(1000).optional(),
-    metaEnabled: z.boolean().optional(), metaPixelId: z.string().max(100).refine(v => !v || /^\d{5,20}$/.test(v)).nullable().optional(), metaAccessToken: z.string().max(4000).optional(), metaTestEventCode: z.string().max(100).nullable().optional(), metaSendServerEvents: z.boolean().optional(), metaFireBrowserEvents: z.boolean().optional(), metaFirePurchaseFromAdmin: z.boolean().optional(), metaPurchaseStatuses: z.array(trackingStatus).max(6).optional(),
-    tiktokEnabled: z.boolean().optional(), tiktokPixelId: z.string().max(100).refine(v => !v || /^[A-Z0-9]{5,30}$/i.test(v)).nullable().optional(), tiktokAccessToken: z.string().max(4000).optional(), tiktokTestEventCode: z.string().max(100).nullable().optional(), tiktokSendServerEvents: z.boolean().optional(), tiktokFireBrowserEvents: z.boolean().optional(), tiktokFirePurchaseFromAdmin: z.boolean().optional(), tiktokPurchaseStatuses: z.array(trackingStatus).max(6).optional(),
+    gaEnabled: z.boolean().optional(), gaMeasurementId: z.string().max(100).refine(v => !v || /^G-[A-Z0-9]+$/i.test(v)).nullable().optional(), gaFirePurchaseFromAdmin: z.boolean().optional(), gaPurchaseStatuses: z.array(trackingStatus).max(7).optional(), gaApiSecret: z.string().max(1000).optional(),
+    metaEnabled: z.boolean().optional(), metaPixelId: z.string().max(100).refine(v => !v || /^\d{5,20}$/.test(v)).nullable().optional(), metaAccessToken: z.string().max(4000).optional(), metaTestEventCode: z.string().max(100).nullable().optional(), metaSendServerEvents: z.boolean().optional(), metaFireBrowserEvents: z.boolean().optional(), metaFirePurchaseFromAdmin: z.boolean().optional(), metaPurchaseStatuses: z.array(trackingStatus).max(7).optional(),
+    tiktokEnabled: z.boolean().optional(), tiktokPixelId: z.string().max(100).refine(v => !v || /^[A-Z0-9]{5,30}$/i.test(v)).nullable().optional(), tiktokAccessToken: z.string().max(4000).optional(), tiktokTestEventCode: z.string().max(100).nullable().optional(), tiktokSendServerEvents: z.boolean().optional(), tiktokFireBrowserEvents: z.boolean().optional(), tiktokFirePurchaseFromAdmin: z.boolean().optional(), tiktokPurchaseStatuses: z.array(trackingStatus).max(7).optional(),
     clarityEnabled: z.boolean().optional(), clarityProjectId: z.string().max(100).refine(v => !v || /^[A-Z0-9]{4,32}$/i.test(v)).nullable().optional(),
   }).strict().safeParse(req.body);
   if (!schema.success) return res.status(400).json({ error: "Invalid tracking settings", details: schema.error.flatten() });
@@ -1144,16 +1144,19 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
   const now = new Date(); const today = new Date(now); today.setHours(0, 0, 0, 0);
   const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
   const from = new Date(today); from.setDate(from.getDate() - days + 1);
-  const [productCount, lowStock, customers, pendingReviews, statusGroups, paymentGroups, allRevenue, todayStats, yesterdayStats, pendingStats, codOutstanding, recentOrders, oldPending, deliveredUnpaid, confirmedUnsent, trendRows] = await Promise.all([
+  const requestedDate = typeof req.query.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : null;
+  const selectedStart = requestedDate ? new Date(`${requestedDate}T00:00:00+06:00`) : today;
+  const selectedEnd = new Date(selectedStart); selectedEnd.setDate(selectedEnd.getDate() + 1);
+  const [productCount, lowStock, customers, pendingReviews, statusGroups, paymentGroups, allRevenue, todayStats, yesterdayStats, pendingStats, codOutstanding, recentOrders, oldPending, deliveredUnpaid, confirmedUnsent, trendRows, selectedOrders, selectedCheckouts, paidOrders, priorDayOrders, priorDayTotals, selectedStatusGroups, selectedDateTotals, pendingRevenue] = await Promise.all([
     prisma.product.count(),
     prisma.product.findMany({ where: { manageStock: true, stock: { lte: 5 } }, select: { id: true, name: true, stock: true }, take: 20 }),
     prisma.user.count({ where: { role: "CUSTOMER" } }),
     prisma.review.count({ where: { isApproved: false } }),
-    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null }, _count: { _all: true } }),
+    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.groupBy({ by: ["paymentStatus"], where: { deletedAt: null, createdAt: { gte: from } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null }, _count: { _all: true }, _avg: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null }, _count: { _all: true }, _avg: { totalAmount: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: today } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: yesterday, lt: today } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: yesterday, lt: today }, status: { not: "CANCELLED" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, status: "PENDING" }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.findMany({ where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 100, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
@@ -1161,11 +1164,28 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
     prisma.order.findMany({ where: { deletedAt: null, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, orderBy: { createdAt: "desc" }, take: 20 }),
     prisma.order.findMany({ where: { deletedAt: null, status: "CONFIRMED", courierTrackingId: null }, orderBy: { createdAt: "desc" }, take: 20 }),
     prisma.$queryRaw<Array<{ day: Date; gross: unknown; paid: unknown }>>`SELECT DATE(createdAt) AS day, SUM(totalAmount) AS gross, SUM(CASE WHEN paymentStatus = 'PAID' THEN totalAmount ELSE 0 END) AS paid FROM \`Order\` WHERE deletedAt IS NULL AND createdAt >= ${from} GROUP BY DATE(createdAt) ORDER BY day ASC`,
+    prisma.order.findMany({ where: { deletedAt: null, createdAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { createdAt: "desc" }, take: 500, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
+    prisma.abandonedCheckout.findMany({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { updatedAt: "desc" }, take: 500 }),
+    prisma.order.aggregate({ where: { deletedAt: null, paymentStatus: "PAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.findMany({ where: { deletedAt: null, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 500, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, _sum: { totalAmount: true } }),
+    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true }, _avg: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, status: { in: ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED"] }, paymentStatus: "UNPAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
   ]);
   const visible = req.user?.role === "ADMIN" ? (orders: typeof recentOrders) => orders : (orders: typeof recentOrders) => orders.filter((order) => staffCanAccessOrderItems(req.user!, order.orderItems));
   const byPayment = Object.fromEntries(paymentGroups.map((g) => [g.paymentStatus, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
+  const visibleSelected = visible(selectedOrders);
+  const selectedStatusCounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, g._count._all]));
+  const selectedStatusAmounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, Number(g._sum.totalAmount ?? 0)]));
+  const allTimeStatusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
+  const priorDayStart = new Date(selectedStart); priorDayStart.setDate(priorDayStart.getDate() - 1);
+  const yesterdayNonCancelled = await prisma.order.count({ where: { deletedAt: null, createdAt: { gte: priorDayStart, lt: selectedStart }, status: { not: "CANCELLED" } } });
   res.json({ products: productCount, customers, pendingReviews, recentOrders: visible(recentOrders), lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
-    totalOrders: allRevenue._count._all, averageOrderValue: Number(allRevenue._avg.totalAmount ?? 0), today: { count: todayStats._count._all, gross: Number(todayStats._sum.totalAmount ?? 0) }, yesterday: { count: yesterdayStats._count._all, gross: Number(yesterdayStats._sum.totalAmount ?? 0) }, pending: { count: pendingStats._count._all, amount: Number(pendingStats._sum.totalAmount ?? 0) }, codOutstanding: { count: codOutstanding._count._all, amount: Number(codOutstanding._sum.totalAmount ?? 0) },
+    totalOrders: allRevenue._count._all, totalOrderAmount: Number(allRevenue._sum.totalAmount ?? 0), averageOrderValue: Number(allRevenue._avg.totalAmount ?? 0), today: { count: todayStats._count._all, gross: Number(todayStats._sum.totalAmount ?? 0) }, yesterday: { count: yesterdayStats._count._all, gross: Number(yesterdayStats._sum.totalAmount ?? 0) }, pending: { count: pendingStats._count._all, amount: Number(pendingStats._sum.totalAmount ?? 0) }, codOutstanding: { count: codOutstanding._count._all, amount: Number(codOutstanding._sum.totalAmount ?? 0) },
+    selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: visibleSelected, selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0), priorDayOrders: visible(priorDayOrders),
+    allTimeStatusCounts, pendingRevenue: { count: pendingRevenue._count._all, amount: Number(pendingRevenue._sum.totalAmount ?? 0) },
+    paidOrders: { count: paidOrders._count._all, amount: Number(paidOrders._sum.totalAmount ?? 0) },
     alerts: { oldPending: visible(oldPending), deliveredUnpaid: visible(deliveredUnpaid), confirmedUnsent: visible(confirmedUnsent) }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })) });
 });
 
@@ -1354,7 +1374,7 @@ app.delete("/api/admin/orders/:id", requireAuth, requireRole("ADMIN"), async (re
 app.patch("/api/admin/orders/:id", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
   const data = z
     .object({
-      status: z.enum(["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]).optional(),
+      status: z.enum(["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]).optional(),
       paymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]).optional(),
       courierName: z.string().max(100).nullable().optional(),
       courierTrackingId: z.string().max(200).nullable().optional(),

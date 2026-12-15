@@ -8,7 +8,7 @@ import { AdminSkeleton } from "./skeletons";
 import { RichTextEditor } from "./rich-text";
 import { TrackingSettingsTabs } from "./tracking-settings";
 import { productUrl } from "../lib/product-url";
-import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiCopy, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiImage, FiLayers, FiLoader, FiMail, FiMenu, FiPhone, FiPlus, FiPrinter, FiRefreshCw, FiSend, FiShuffle, FiStar, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
+import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiClock, FiCopy, FiDollarSign, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiImage, FiLayers, FiLoader, FiMail, FiMenu, FiPhone, FiPlus, FiShoppingCart, FiPauseCircle, FiPrinter, FiRefreshCw, FiSend, FiShuffle, FiStar, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
 
 const apiUrl = "";
 
@@ -284,6 +284,7 @@ const api = (path: string, _token?: string, init?: RequestInit) =>
 
 const STATUS_COLORS: Record<string, string> = {
   PENDING: "bg-amber/10 text-amber",
+  HOLD: "bg-violet-500/10 text-violet-500",
   CONFIRMED: "bg-primary/10 text-primary",
   IN_COURIER: "bg-indigo-500/10 text-indigo-500",
   SHIPPED: "bg-blue-500/10 text-blue-500",
@@ -295,6 +296,7 @@ const statusPill = (status: string) => STATUS_COLORS[status] ?? "bg-gray-100 dar
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "Pending",
+  HOLD: "Hold",
   CONFIRMED: "Confirmed",
   IN_COURIER: "In Courier",
   SHIPPED: "Shipped",
@@ -644,15 +646,17 @@ export function AdminPanel() {
 
 /* ==================== OVERVIEW ==================== */
 function AdminOverview({ token, onNavigate }: { token: string; onNavigate: (section: Section) => void }) {
-  const [data, setData] = useState<{ products: number; recentOrders: Order[]; customers: number; pendingReviews: number; lowStock: { id: string; name: string; stock: number }[]; statusCounts: Record<string, number>; payment: Record<string, { count: number; amount: number }>; totalOrders: number; averageOrderValue: number; today: { count: number; gross: number }; yesterday: { count: number; gross: number }; pending: { count: number; amount: number }; codOutstanding: { count: number; amount: number }; alerts: { oldPending: Order[]; deliveredUnpaid: Order[]; confirmedUnsent: Order[] }; salesTrend: { day: string; paid: number; gross: number }[] } | null>(null);
+  const [data, setData] = useState<{ products: number; recentOrders: Order[]; customers: number; pendingReviews: number; lowStock: { id: string; name: string; stock: number }[]; statusCounts: Record<string, number>; payment: Record<string, { count: number; amount: number }>; totalOrders: number; allTimeStatusCounts: Record<string, { count: number; amount: number }>; pendingRevenue: { count: number; amount: number }; selectedStatusAmounts: Record<string, number>; selectedDateTotal: { count: number; amount: number; average: number }; totalOrderAmount: number; averageOrderValue: number; today: { count: number; gross: number }; yesterday: { count: number; gross: number }; pending: { count: number; amount: number }; codOutstanding: { count: number; amount: number }; selectedDate: string; selectedOrders: Order[]; priorDayOrders: Order[]; priorDayAmount: number; selectedCheckouts: { sessionId: string; name?: string | null; phone?: string | null; email?: string | null; address?: string | null; items: { name: string; qty: number; price: number }[]; total: string; updatedAt: string }[]; selectedStatusCounts: Record<string, number>; yesterdayNonCancelled: number; paidOrders: { count: number; amount: number }; alerts: { oldPending: Order[]; deliveredUnpaid: Order[]; confirmedUnsent: Order[] }; salesTrend: { day: string; paid: number; gross: number }[] } | null>(null);
   const [range, setRange] = useState<7 | 30>(7);
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }));
+  const [activeMetric, setActiveMetric] = useState<string | null>(null);
   const [salesMode, setSalesMode] = useState<"paid" | "gross">("paid");
   const [sfBalance, setSfBalance] = useState<number | null>(null);
   const [sfBalanceVisible, setSfBalanceVisible] = useState(false);
   const [syncingSteadfast, setSyncingSteadfast] = useState(false);
 
   const load = () => {
-    api(`/api/admin/dashboard?days=${range}`, token)
+    api(`/api/admin/dashboard?days=${range}&date=${selectedDate}`, token)
       .then((r) => r.json())
       .then(setData)
       .catch(() => {});
@@ -660,7 +664,7 @@ function AdminOverview({ token, onNavigate }: { token: string; onNavigate: (sect
 
   useEffect(() => {
     load();
-  }, [token, range]);
+  }, [token, range, selectedDate]);
 
   async function updateOrderStatus(id: string, status: string, paymentStatus: string) {
     try {
@@ -702,8 +706,8 @@ function AdminOverview({ token, onNavigate }: { token: string; onNavigate: (sect
   const todayOrders = { length: data?.today.count ?? 0 }; const todaySales = data?.today.gross ?? 0;
   const yesterdayOrders = { length: data?.yesterday.count ?? 0 }; const yesterdaySales = data?.yesterday.gross ?? 0;
   const pctChange = (a: number, b: number) => b ? `${a >= b ? "+" : ""}${Math.round((a - b) / b * 100)}%` : a ? "New" : "0%";
-  const statuses = ["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
-  const statusCount = (s: string) => data?.statusCounts?.[s] ?? 0;
+  const statuses = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
+  const statusCount = (s: string) => data?.selectedStatusCounts?.[s] ?? 0;
   const alertOrders = [...(data?.alerts.oldPending ?? []), ...(data?.alerts.deliveredUnpaid ?? []), ...(data?.alerts.confirmedUnsent ?? [])];
   const lowStock = data?.lowStock ?? [];
   const daily = data?.salesTrend.map((row) => ({ label: new Date(row.day).toLocaleDateString(undefined, { month: "short", day: "numeric" }), value: salesMode === "paid" ? row.paid : row.gross })) ?? [];
@@ -712,20 +716,49 @@ function AdminOverview({ token, onNavigate }: { token: string; onNavigate: (sect
   orders.forEach((o) => { (o.orderItems ?? []).forEach((item) => productsSold[item.name] = (productsSold[item.name] ?? 0) + item.qty); const name = o.shippingDetails?.name || "Guest"; const c = customerStats[o.customerId || name] ?? { name, count: 0, total: 0 }; c.count++; c.total += Number(o.totalAmount); customerStats[o.customerId || name] = c; });
   const hotProducts = Object.entries(productsSold).sort((a,b) => b[1]-a[1]).slice(0, 5);
   const repeatCustomers = Object.values(customerStats).filter((c) => c.count > 1).sort((a,b) => b.count-a.count).slice(0, 5);
-  const kpis = [
-    ["আজকের অর্ডার", `${todayOrders.length}`, `গতকাল ${yesterdayOrders.length}`], ["আজকের সেলস", money(todaySales), `গতকালের তুলনায় ${pctChange(todaySales, yesterdaySales)}`],
-    ["Pending অর্ডার", `${pendingOrders.count}টি`, money(pendingOrders.amount)], ["Avg Order Value", money(data?.averageOrderValue ?? 0), "সব অর্ডার"],
-    ["Paid Revenue", money(paidRevenue), `${range} দিনের মধ্যে`], ["Unpaid Revenue", money(unpaidRevenue), `${range} দিনের মধ্যে`],
+  const selectedOrders = data?.selectedOrders ?? [];
+  const selectedCheckouts = data?.selectedCheckouts ?? [];
+  const selectedDateCards = [
+    { key: "INCOMPLETE", label: "Incomplete Checkout", count: selectedCheckouts.length, amount: selectedCheckouts.reduce((sum, c) => sum + Number(c.total), 0), icon: <FiPhone size={20} />, tone: "text-rose-600 bg-rose-100", accent: "border-t-rose-500" },
+    { key: "YESTERDAY", label: "Previous Day Orders", count: data?.yesterdayNonCancelled ?? 0, amount: data?.priorDayAmount ?? 0, icon: <FiShoppingCart size={20} />, tone: "text-sky-700 bg-sky-100", accent: "border-t-sky-600" },
+    ...["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].map((key) => ({ key, label: STATUS_LABEL[key] ?? key, count: data?.selectedStatusCounts[key] ?? 0, amount: data?.selectedStatusAmounts[key] ?? 0, icon: key === "IN_COURIER" ? <FiTruck size={20} /> : key === "DELIVERED" ? <FiCheck size={20} /> : key === "CANCELLED" ? <FiX size={20} /> : <FiClock size={20} />, tone: STATUS_COLORS[key] ?? "text-slate-700 bg-slate-100", accent: key === "CANCELLED" ? "border-t-rose-500" : "border-t-amber-500" })),
+    { key: "SELECTED_TOTAL", label: "Selected Date Orders", count: data?.selectedDateTotal.count ?? 0, amount: data?.selectedDateTotal.amount ?? 0, icon: <FiLayers size={20} />, tone: "text-slate-700 bg-slate-100", accent: "border-t-slate-700" },
   ];
+  const processingStatuses = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED"];
+  const processingCount = processingStatuses.reduce((sum, key) => sum + (data?.allTimeStatusCounts[key]?.count ?? 0), 0);
+  const processingAmount = processingStatuses.reduce((sum, key) => sum + (data?.allTimeStatusCounts[key]?.amount ?? 0), 0);
+  const allTimeCards = [
+    { key: "TOTAL", label: "Total Orders", count: data?.totalOrders ?? 0, amount: data?.totalOrderAmount ?? 0, icon: <FiLayers size={20} />, tone: "text-blue-800 bg-blue-100", accent: "border-t-blue-800" },
+    { key: "SALES", label: "Gross Order Value", count: data?.totalOrderAmount ?? 0, amount: null, valueKind: "money" as const, icon: <FiDollarSign size={20} />, tone: "text-teal-700 bg-teal-100", accent: "border-t-teal-600" },
+    { key: "AVERAGE", label: "Average Order Value", count: data?.averageOrderValue ?? 0, amount: null, valueKind: "money" as const, icon: <FiLayers size={20} />, tone: "text-violet-700 bg-violet-100", accent: "border-t-violet-600" },
+    { key: "COMPLETED", label: "Completed Orders", count: data?.allTimeStatusCounts.DELIVERED?.count ?? 0, amount: data?.allTimeStatusCounts.DELIVERED?.amount ?? 0, icon: <FiCheck size={20} />, tone: "text-emerald-700 bg-emerald-100", accent: "border-t-emerald-600" },
+    { key: "PROCESSING", label: "Processing Orders", count: processingCount, amount: processingAmount, icon: <FiClock size={20} />, tone: "text-amber-700 bg-amber-100", accent: "border-t-amber-600" },
+    { key: "OTHER", label: "Cancelled Orders", count: data?.allTimeStatusCounts.CANCELLED?.count ?? 0, amount: data?.allTimeStatusCounts.CANCELLED?.amount ?? 0, icon: <FiX size={20} />, tone: "text-rose-700 bg-rose-100", accent: "border-t-rose-600" },
+    { key: "PAID", label: "Paid Orders", count: data?.paidOrders.count ?? 0, amount: data?.paidOrders.amount ?? 0, icon: <FiDollarSign size={20} />, tone: "text-emerald-700 bg-emerald-100", accent: "border-t-emerald-600" },
+    { key: "PENDING_REVENUE", label: "Pending Revenue", count: data?.pendingRevenue.count ?? 0, amount: data?.pendingRevenue.amount ?? 0, icon: <FiClock size={20} />, tone: "text-orange-700 bg-orange-100", accent: "border-t-orange-600" },
+    { key: "PRODUCTS", label: "Products", count: data?.products ?? 0, amount: null, icon: <FiBox size={20} />, tone: "text-primary bg-primary/10", accent: "border-t-purple-600" },
+  ];
+  const dashboardCards = [...selectedDateCards, ...allTimeCards];
+  const activeCard = dashboardCards.find((card) => card.key === activeMetric);
+  const metricOrders = activeMetric === "YESTERDAY" ? data?.priorDayOrders ?? [] : activeMetric === "PROCESSING" ? selectedOrders.filter(o => processingStatuses.includes(o.status)) : activeMetric === "COMPLETED" ? selectedOrders.filter(o => o.status === "DELIVERED") : activeMetric === "OTHER" ? selectedOrders.filter(o => o.status === "CANCELLED") : activeMetric === "PENDING_REVENUE" ? selectedOrders.filter(o => processingStatuses.includes(o.status) && o.paymentStatus === "UNPAID") : activeMetric === "PAID" ? selectedOrders.filter(o => o.paymentStatus === "PAID") : activeMetric === "TOTAL" || activeMetric === "SELECTED_TOTAL" || activeMetric === "SALES" || activeMetric === "AVERAGE" ? selectedOrders : activeMetric && !["PRODUCTS", "INCOMPLETE"].includes(activeMetric) ? selectedOrders.filter(o => o.status === activeMetric) : [];
+  const renderCards = (cards: typeof dashboardCards, columns: string) => <div className={`grid gap-4 ${columns}`}>{cards.map((card) => <button key={card.key} type="button" onClick={() => setActiveMetric(activeMetric === card.key ? null : card.key)} className={`group relative flex min-h-[166px] w-full flex-col items-stretch overflow-hidden rounded-2xl border border-gray-100 border-t-[3px] bg-white p-4 !text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:border-white/8 dark:bg-[#151522] ${card.accent} ${activeMetric === card.key ? "ring-2 ring-primary/20" : ""}`}><span aria-hidden="true" className={`absolute -bottom-7 -right-6 h-20 w-20 rounded-full opacity-40 ${card.tone.split(" ").at(-1)}`} /><div className="relative flex min-h-[82px] w-full items-start justify-between gap-3 text-left"><div className="min-w-0"><span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">{card.label}</span><strong className="mt-2 block text-3xl font-bold tracking-tight text-slate-950 dark:text-white">{card.key === "SALES" || card.key === "AVERAGE" ? money(card.count) : card.count.toLocaleString()}</strong></div><span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${card.tone}`}>{card.icon}</span></div><div className="relative mt-auto flex min-h-8 w-full items-center justify-between gap-3 border-t border-gray-100 pt-3 text-left dark:border-white/8"><span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{card.amount !== null ? money(card.amount) : card.key === "SALES" ? "All-time order value" : card.key === "AVERAGE" ? "Per order - all time" : card.key === "PRODUCTS" ? "In catalog" : ""}</span><span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-slate-700 transition group-hover:text-primary dark:text-slate-200">{activeMetric === card.key ? "Close list" : "View list"}<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4" stroke="currentColor" strokeWidth="1.8"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span></div></button>)}</div>;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-gray-900 dark:text-white">Store overview</h2><p className="text-xs text-gray-400">Live store performance and action items</p></div><div className="flex gap-2">{[["Add Product","products"],["Create Order","orders"],["Add Coupon","coupons"]].map(([label, target])=><Button key={label} size="sm" variant="flat" onPress={()=>onNavigate(target as Section)}>{label}</Button>)}<Button size="sm" variant="flat" onPress={syncSteadfastFromOverview} isLoading={syncingSteadfast}><FiRefreshCw className={syncingSteadfast ? "animate-spin" : ""} /> Sync Steadfast</Button></div></div>
-      <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">{kpis.map(([label,value,sub])=><div key={label} className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4"><p className="text-xs text-gray-400">{label}</p><p className="mt-1 text-xl font-bold text-gray-900 dark:text-white">{value}</p><p className="mt-1 text-[11px] text-gray-400">{sub}</p></div>)}</div>
+      <section className="rounded-2xl border border-gray-100 dark:border-white/6 bg-gradient-to-br from-white to-slate-50 dark:from-white/5 dark:to-white/[0.02] p-4 sm:p-5">
+        <div className="space-y-6">
+          <section><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-bold text-gray-900 dark:text-white">Selected date</h3><p className="text-sm font-medium text-slate-600 dark:text-slate-300">{data?.selectedDateTotal.count ?? 0} orders | {money(data?.selectedDateTotal.amount ?? 0)} total order value</p><p className="text-xs text-slate-600 dark:text-slate-400">Status cards below add up to the selected date total. The previous-day and incomplete-checkout cards are separate.</p></div><label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Date <input type="date" value={selectedDate} onChange={(e) => { setSelectedDate(e.target.value); setActiveMetric(null); }} className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm dark:border-white/10 dark:bg-[#151522] dark:text-white" /></label></div>{renderCards(selectedDateCards, "grid-cols-1 auto-rows-fr sm:grid-cols-2 xl:grid-cols-5")}</section>
+          <section><div className="mb-4"><h3 className="font-bold text-gray-900 dark:text-white">All time</h3><p className="text-sm text-slate-600 dark:text-slate-400">Processing + completed + cancelled = total orders. Paid is a payment status, so it overlaps this breakdown.</p></div>{renderCards(allTimeCards, "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3")}</section>
+        </div>
+        {activeMetric && activeCard && <div className="mt-4 overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-white/8 dark:bg-[#11111a]"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 dark:border-white/8"><div><h4 className="text-sm font-bold text-gray-900 dark:text-white">{activeCard.label}</h4><p className="text-sm text-slate-600 dark:text-slate-400">{["TOTAL", "SALES", "AVERAGE", "PROCESSING", "COMPLETED", "OTHER", "PAID", "PENDING_REVENUE", "PRODUCTS"].includes(activeMetric) ? `All-time metric; this list is filtered to ${selectedDate}.` : `Date: ${selectedDate}`}</p></div><button type="button" onClick={() => setActiveMetric(null)} className="rounded-lg px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-white/8">Close</button></div>
+          {activeMetric === "INCOMPLETE" ? selectedCheckouts.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{selectedCheckouts.map((checkout) => <div key={checkout.sessionId} className="grid gap-2 px-4 py-3 text-xs sm:grid-cols-4"><div><p className="font-semibold text-gray-800 dark:text-white">{checkout.name || "Guest"}</p><p className="text-gray-400">{checkout.phone || checkout.email || "No contact details"}</p></div><p className="text-gray-500">{checkout.address || "No address provided"}</p><p className="text-gray-500">{(checkout.items || []).map(item => `${item.name} x ${item.qty}`).join(", ")}</p><p className="font-bold text-gray-800 dark:text-white">BDT {Number(checkout.total).toLocaleString("en-BD")}<span className="ml-2 font-normal text-gray-400">{new Date(checkout.updatedAt).toLocaleTimeString()}</span></p></div>)}</div> : <p className="px-4 py-6 text-center text-xs text-gray-400">No unfinished checkout on this date. Checkout details appear here after the customer starts entering them.</p> : metricOrders.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-gray-50 text-[10px] uppercase text-gray-400 dark:bg-white/5"><tr>{["Order", "Customer", "Products", "Date", "Total", "Status"].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 dark:divide-white/6">{metricOrders.map(order => <tr key={order.id}><td className="px-4 py-3 font-mono font-bold text-primary">#{order.id.slice(0, 8)}</td><td className="px-4 py-3"><b className="block text-gray-800 dark:text-white">{order.shippingDetails?.name || "Guest"}</b><span className="text-gray-400">{order.shippingDetails?.phone}</span></td><td className="max-w-56 px-4 py-3 text-gray-500">{(order.orderItems || []).map(item => `${item.name} x ${item.qty}`).join(", ")}</td><td className="whitespace-nowrap px-4 py-3 text-gray-500">{new Date(order.createdAt).toLocaleString()}</td><td className="px-4 py-3 font-bold">{money(order.totalAmount)}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusPill(order.status)}`}>{STATUS_LABEL[order.status] || order.status}{order.paymentStatus === "PAID" ? " - Paid" : ""}</span></td></tr>)}</tbody></table></div> : <p className="px-4 py-6 text-center text-xs text-gray-400">No matching orders for this date.</p>}
+        </div>}
+      </section>
       <div className="grid sm:grid-cols-2 gap-3"><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4"><p className="text-xs text-gray-400">Delivered COD outstanding</p><p className="mt-1 text-xl font-bold">{money(data?.codOutstanding.amount ?? 0)}</p><p className="text-[11px] text-gray-400">{data?.codOutstanding.count ?? 0} delivered unpaid orders</p></div><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4 flex items-center justify-between"><div><p className="text-xs text-gray-400">Steadfast balance</p><p className="mt-1 text-xl font-bold">{sfBalance === null ? "—" : sfBalanceVisible ? money(sfBalance) : "৳ •••"}</p></div><div className="flex items-center gap-1"><Button size="sm" variant="flat" onPress={loadSfBalance}>Refresh</Button><Button isIconOnly size="sm" variant="light" aria-label={sfBalanceVisible ? "Hide Steadfast balance" : "Show Steadfast balance"} title={sfBalanceVisible ? "Hide balance" : "Show balance"} onPress={()=>setSfBalanceVisible((visible)=>!visible)} className="min-w-9 text-gray-600 dark:text-slate-300"><span className="flex items-center justify-center">{sfBalanceVisible ? <FiEyeOff size={16} strokeWidth={2.5} /> : <FiEye size={16} strokeWidth={2.5} />}</span></Button></div></div></div>
       <div className="grid xl:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><div className="flex flex-wrap justify-between items-center gap-2 mb-4"><h3 className="font-bold text-gray-900 dark:text-white">{salesMode === "paid" ? "Paid sales trend" : "All orders (Gross)"}</h3><div className="flex gap-1">{([7,30] as const).map(n=><Button key={n} size="sm" variant={range===n?"solid":"light"} onPress={()=>setRange(n)}>{n} days</Button>)}{(["paid","gross"] as const).map(m=><Button key={m} size="sm" variant={salesMode===m?"flat":"light"} onPress={()=>setSalesMode(m)}>{m === "paid" ? "Paid" : "All orders (Gross)"}</Button>)}</div></div><div className="flex h-36 items-end gap-1">{daily.map((d,i)=><div key={i} title={`${d.label}: ${money(d.value)}`} className={`flex-1 rounded-t ${d.value ? "bg-primary/70 hover:bg-primary" : "bg-gray-200 dark:bg-white/10"}`} style={{height:`${Math.max(3,d.value/maxDaily*100)}%`}} />)}</div><div className="mt-2 flex justify-between text-[10px] text-gray-400"><span>{daily[0]?.label}</span><span>{daily.at(-1)?.label}</span></div>{!daily.some((d)=>d.value>0)&&<p className="text-center text-xs text-gray-400 mt-2">এই সময়ে কোনো {salesMode === "paid" ? "paid sale" : "order"} নেই</p>}</div>
-        <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><h3 className="font-bold text-gray-900 dark:text-white mb-4">Order status breakdown</h3><div className="space-y-3">{statuses.map(s=>{const n=statusCount(s);return <div key={s}><div className="flex justify-between text-xs mb-1"><span>{STATUS_LABEL[s]??s}</span><span>{n} · {orders.length?Math.round(n/orders.length*100):0}%</span></div><div className="h-2 rounded-full bg-gray-100 dark:bg-white/8"><div className={`h-full rounded-full ${STATUS_COLORS[s]??"bg-primary"}`} style={{width:`${orders.length?n/orders.length*100:0}%`}} /></div></div>})}</div></div>
+        <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><h3 className="font-bold text-gray-900 dark:text-white mb-4">Order status breakdown</h3><div className="space-y-3">{statuses.map(s=>{const n=statusCount(s);return <div key={s}><div className="flex justify-between text-xs mb-1"><span>{STATUS_LABEL[s]??s}</span><span>{n} · {data?.selectedDateTotal.count?Math.round(n/data.selectedDateTotal.count*100):0}%</span></div><div className="h-2 rounded-full bg-gray-100 dark:bg-white/8"><div className={`h-full rounded-full ${STATUS_COLORS[s]??"bg-primary"}`} style={{width:`${data?.selectedDateTotal.count?n/data.selectedDateTotal.count*100:0}%`}} /></div></div>})}</div></div>
       </div>
       <div className="grid xl:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><h3 className="font-bold mb-3">Alerts · {alertOrders.length + lowStock.length}</h3>{lowStock.slice(0,4).map(p=><p key={p.id} className="text-xs py-1 text-amber-600">{p.stock===0?"Out of stock":"Low stock"}: {p.name} ({p.stock})</p>)}{alertOrders.slice(0,6).map(o=><p key={o.id} className="text-xs py-1 text-gray-500">#{o.id.slice(0,6)} · {o.status==="DELIVERED"?"Delivered, unpaid":o.status==="CONFIRMED"?"Confirmed, not sent":"Pending over 2 days"}</p>)}{!alertOrders.length&&!lowStock.length&&<p className="text-xs text-gray-400">No alerts</p>}<p className="text-xs text-gray-400 mt-2">Total orders: {data?.totalOrders ?? 0} · Customers: {data?.customers ?? 0}</p></div>
@@ -782,7 +815,7 @@ function AdminOverview({ token, onNavigate }: { token: string; onNavigate: (sect
                           onChange={(e) => updateOrderStatus(order.id, e.target.value, order.paymentStatus)}
                           className="w-32"
                         >
-                          {["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].map((s) => (
+                          {["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].map((s) => (
                             <SelectItem key={s}>{STATUS_LABEL[s] ?? s}</SelectItem>
                           ))}
                         </Select>
@@ -2985,7 +3018,7 @@ function AdminOrders({ token, config, isAdmin }: { token: string; config: Config
     } else toast.error("Sent করা যায়নি");
   }
 
-  const columns = ["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
+  const columns = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
   const columnColor: Record<string, string> = {
     PENDING: "text-amber border-amber/30 bg-amber/5",
     CONFIRMED: "text-primary border-primary/30 bg-primary/5",

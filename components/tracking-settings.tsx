@@ -22,8 +22,8 @@ const groups = [
     { name: "Microsoft Clarity", fields: ["clarityEnabled", "clarityProjectId"] },
   ] },
 ];
-const statuses = ["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
-const statusLabels: Record<string, string> = { PENDING: "Pending", CONFIRMED: "Confirmed", IN_COURIER: "In Courier", SHIPPED: "Shipped", DELIVERED: "Delivered", CANCELLED: "Canceled" };
+const statuses = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
+const statusLabels: Record<string, string> = { PENDING: "Pending", HOLD: "Hold", CONFIRMED: "Confirmed", IN_COURIER: "In Courier", SHIPPED: "Shipped", DELIVERED: "Delivered", CANCELLED: "Canceled" };
 const labels: Record<string, string> = {
   googleSiteVerification: "Google Site Verification", fbDomainVerification: "FB Domain Verification meta-tag",
   gtmEnabled: "Status", gtmHeaderScript: "GTM Header Script", gtmDataLayerEnabled: "Enable Data Layer",

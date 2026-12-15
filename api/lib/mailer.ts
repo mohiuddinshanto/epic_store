@@ -127,6 +127,7 @@ function orderBox(orderId: string, detailsBlock: string) {
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   PENDING: "Pending",
+  HOLD: "Hold",
   CONFIRMED: "Confirmed",
   IN_COURIER: "In Courier",
   SHIPPED: "Shipped",
@@ -135,6 +136,7 @@ export const ORDER_STATUS_LABELS: Record<string, string> = {
 };
 
 export const ORDER_STATUS_MESSAGES: Record<string, string> = {
+  HOLD: "Your order is on hold as requested. We will dispatch it on the agreed date.",
   PENDING: "Great news — we received your order! It is now pending confirmation and our team will reach out soon.",
   CONFIRMED: "Your order is confirmed! Our team has verified it and we are preparing everything for you.",
   IN_COURIER: "Your order has been handed over to the courier. It is now on the way to you!",
@@ -143,7 +145,7 @@ export const ORDER_STATUS_MESSAGES: Record<string, string> = {
   CANCELLED: "Your order has been cancelled. Refunds (if any) are processed within a few days.",
 };
 
-const JOURNEY = ["PENDING", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED"];
+const JOURNEY = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED"];
 
 function journey(st: string, primary: string) {
   const idx = JOURNEY.indexOf(st);
@@ -151,16 +153,17 @@ function journey(st: string, primary: string) {
   return `
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 6px;">
       <tr>
-        <td width="20%" style="padding-right:3px;height:6px;border-radius:3px;background-color:${steps[0]};"></td>
-        <td width="20%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[1]};"></td>
-        <td width="20%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[2]};"></td>
-        <td width="20%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[3]};"></td>
-        <td width="20%" style="padding-left:3px;height:6px;border-radius:3px;background-color:${steps[4]};"></td>
+        <td width="16.66%" style="padding-right:3px;height:6px;border-radius:3px;background-color:${steps[0]};"></td>
+        <td width="16.66%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[1]};"></td>
+        <td width="16.66%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[2]};"></td>
+        <td width="16.66%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[3]};"></td>
+        <td width="16.66%" style="padding:0 3px;height:6px;border-radius:3px;background-color:${steps[4]};"></td>
+        <td width="16.66%" style="padding-left:3px;height:6px;border-radius:3px;background-color:${steps[5]};"></td>
       </tr>
     </table>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px;">
       <tr>
-        ${JOURNEY.map((s, i) => `<td align="center" width="20%" style="font-size:9px;letter-spacing:.4px;color:${i <= idx ? "#334155" : "#cbd5e1"};text-transform:uppercase;font-weight:${i <= idx ? "700" : "500"};">${ORDER_STATUS_LABELS[s] ?? s}</td>`).join("")}
+        ${JOURNEY.map((s, i) => `<td align="center" width="16.66%" style="font-size:9px;letter-spacing:.4px;color:${i <= idx ? "#334155" : "#cbd5e1"};text-transform:uppercase;font-weight:${i <= idx ? "700" : "500"};">${ORDER_STATUS_LABELS[s] ?? s}</td>`).join("")}
       </tr>
     </table>`;
 }
