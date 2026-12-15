@@ -940,7 +940,7 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   if (!parsed.success) return res.status(400).json({ error: "Invalid order payload", issues: parsed.error.flatten() });
 
   class OrderRequestError extends Error {
-    constructor(public status: number, message: string) { super(message); }
+    constructor(public status: number, message: string, public code?: string, public productId?: string) { super(message); }
   }
 
   const token = readSessionToken(req);
@@ -999,7 +999,8 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
 
       for (const item of requestedItems.values()) {
         const product = await tx.product.findUnique({ where: { id: item.productId }, include: { categoryLinks: { select: { categoryId: true } } } });
-        if (!product || !product.isActive) throw new OrderRequestError(404, "One or more products are unavailable.");
+        if (!product) throw new OrderRequestError(404, `A product in your cart was removed or no longer exists. It has been removed from your cart.`, "PRODUCT_REMOVED", item.productId);
+        if (!product.isActive) throw new OrderRequestError(409, `${product.name} is currently inactive and cannot be ordered.`, "PRODUCT_INACTIVE", product.id);
 
         let unitPrice: number;
         let name = product.name;
@@ -1007,15 +1008,13 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
         if (product.productType === "VARIABLE") {
           if (!item.variationId) throw new OrderRequestError(400, `Choose an option for ${product.name}.`);
           const variation = await tx.productVariation.findFirst({ where: { id: item.variationId, productId: product.id, status: "active" } });
-          if (!variation) throw new OrderRequestError(400, `The selected option for ${product.name} is unavailable.`);
+          if (!variation) throw new OrderRequestError(409, `The selected size or option for ${product.name} is no longer available. Please choose another option.`);
           unitPrice = variation.salePrice !== null && Number(variation.salePrice) < Number(variation.price) ? cents(variation.salePrice) : cents(variation.price);
           name = `${product.name} (${variation.name})`;
           sku = variation.sku ?? sku;
           if (variation.manageStock) {
             const updated = await tx.productVariation.updateMany({ where: { id: variation.id, productId: product.id, status: "active", stock: { gte: item.qty } }, data: { stock: { decrement: item.qty } } });
             if (updated.count !== 1) throw new OrderRequestError(409, `${name} is out of stock.`);
-          } else if (variation.stock <= 0) {
-            throw new OrderRequestError(409, `${name} is out of stock.`);
           }
         } else {
           if (item.variationId) throw new OrderRequestError(400, `The selected option for ${product.name} is invalid.`);
@@ -1023,8 +1022,6 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
           if (product.manageStock) {
             const updated = await tx.product.updateMany({ where: { id: product.id, isActive: true, stock: { gte: item.qty } }, data: { stock: { decrement: item.qty } } });
             if (updated.count !== 1) throw new OrderRequestError(409, `${product.name} is out of stock.`);
-          } else if (product.stock <= 0) {
-            throw new OrderRequestError(409, `${product.name} is out of stock.`);
           }
         }
 
@@ -1092,7 +1089,7 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
       });
     });
   } catch (error) {
-    if (error instanceof OrderRequestError) return res.status(error.status).json({ error: error.message });
+    if (error instanceof OrderRequestError) return res.status(error.status).json({ error: error.message, code: error.code, productId: error.productId });
     throw error;
   }
 
@@ -1179,14 +1176,43 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
   const selectedStatusCounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, g._count._all]));
   const selectedStatusAmounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, Number(g._sum.totalAmount ?? 0)]));
   const allTimeStatusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
+  const incompleteCheckout = await prisma.abandonedCheckout.aggregate({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { total: true } });
   const priorDayStart = new Date(selectedStart); priorDayStart.setDate(priorDayStart.getDate() - 1);
   const yesterdayNonCancelled = await prisma.order.count({ where: { deletedAt: null, createdAt: { gte: priorDayStart, lt: selectedStart }, status: { not: "CANCELLED" } } });
   res.json({ products: productCount, customers, pendingReviews, recentOrders: visible(recentOrders), lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
     totalOrders: allRevenue._count._all, totalOrderAmount: Number(allRevenue._sum.totalAmount ?? 0), averageOrderValue: Number(allRevenue._avg.totalAmount ?? 0), today: { count: todayStats._count._all, gross: Number(todayStats._sum.totalAmount ?? 0) }, yesterday: { count: yesterdayStats._count._all, gross: Number(yesterdayStats._sum.totalAmount ?? 0) }, pending: { count: pendingStats._count._all, amount: Number(pendingStats._sum.totalAmount ?? 0) }, codOutstanding: { count: codOutstanding._count._all, amount: Number(codOutstanding._sum.totalAmount ?? 0) },
     selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: visibleSelected, selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0), priorDayOrders: visible(priorDayOrders),
-    allTimeStatusCounts, pendingRevenue: { count: pendingRevenue._count._all, amount: Number(pendingRevenue._sum.totalAmount ?? 0) },
+    allTimeStatusCounts, incompleteCheckout: { count: incompleteCheckout._count._all, amount: Number(incompleteCheckout._sum.total ?? 0) }, pendingRevenue: { count: pendingRevenue._count._all, amount: Number(pendingRevenue._sum.totalAmount ?? 0) },
     paidOrders: { count: paidOrders._count._all, amount: Number(paidOrders._sum.totalAmount ?? 0) },
     alerts: { oldPending: visible(oldPending), deliveredUnpaid: visible(deliveredUnpaid), confirmedUnsent: visible(confirmedUnsent) }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })) });
+});
+
+app.get("/api/admin/dashboard/list", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const metric = typeof req.query.metric === "string" ? req.query.metric : "";
+  const date = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+06:00`) : null;
+  const from = date(req.query.from), toDate = date(req.query.to), to = toDate ? new Date(toDate.getTime() + 86400000) : null;
+  if (metric === "INCOMPLETE") {
+    const where = { convertedAt: null, ...(from || to ? { updatedAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}) };
+    const [aggregate, items] = await Promise.all([prisma.abandonedCheckout.aggregate({ where, _count: { _all: true }, _sum: { total: true } }), prisma.abandonedCheckout.findMany({ where, orderBy: { updatedAt: "desc" } })]);
+    return res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.total ?? 0), checkouts: items });
+  }
+  if (metric === "PRODUCTS") {
+    const [aggregate, products] = await Promise.all([
+      prisma.product.aggregate({ _count: { _all: true }, _sum: { price: true } }),
+      prisma.product.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, price: true, stock: true, isActive: true } }),
+    ]);
+    return res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.price ?? 0), products });
+  }
+  const known = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED", "YESTERDAY", "SELECTED_TOTAL", "TOTAL", "PAID", "ALL_CANCELLED"];
+  if (!known.includes(metric)) return res.status(400).json({ error: "Invalid dashboard metric" });
+  const where: Prisma.OrderWhereInput = { deletedAt: null, ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}) };
+  if (["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].includes(metric)) where.status = metric as Prisma.OrderWhereInput["status"];
+  if (metric === "PAID") where.paymentStatus = "PAID";
+  if (metric === "ALL_CANCELLED") where.status = "CANCELLED";
+  if (metric === "YESTERDAY") where.status = { not: "CANCELLED" };
+  const [aggregate, rows] = await Promise.all([prisma.order.aggregate({ where, _count: { _all: true }, _sum: { totalAmount: true } }), prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } })]);
+  const items = req.user?.role === "ADMIN" ? rows : rows.filter((order) => staffCanAccessOrderItems(req.user!, order.orderItems));
+  res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.totalAmount ?? 0), items });
 });
 
 app.get("/api/admin/products", requireAuth, requireRole("ADMIN", "STAFF"), async (_req, res) => {

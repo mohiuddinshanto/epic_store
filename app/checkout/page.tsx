@@ -252,7 +252,18 @@ export default function CheckoutPage() {
       });
 
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message ?? data.error ?? "Order creation failed");
+      if (!response.ok) {
+        if (data.code === "PRODUCT_REMOVED" && typeof data.productId === "string") {
+          const staleId = data.productId;
+          const cleanCart = cart.filter((item) => item.id !== staleId && item.id.split("__")[0] !== staleId);
+          localStorage.setItem("epic-cart", JSON.stringify(cleanCart));
+          dispatchCartUpdated();
+          setCart(cleanCart);
+          toast.error(data.error ?? "A removed product was cleared from your cart.");
+          return;
+        }
+        throw new Error(data.message ?? data.error ?? "Order creation failed");
+      }
 
       localStorage.removeItem("epic-cart");
       dispatchCartUpdated();
