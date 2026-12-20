@@ -1,0 +1,173 @@
+import "dotenv/config";
+import mysql from "mysql2/promise";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { exportDatabaseSql } from "./lib/backup-sql.mjs";
+import { discoverLocalFiles, parseDatabaseMediaReferences, safeStorageSummary } from "./lib/backup-files.mjs";
+import { createZipArchive, verifyBackupArchive } from "./lib/backup-archive.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+
+function option(name) {
+  const index = args.indexOf(name);
+  if (index >= 0) return args[index + 1];
+  const withEquals = args.find((arg) => arg.startsWith(`${name}=`));
+  return withEquals?.slice(name.length + 1);
+}
+
+function usage() {
+  throw new Error("Usage: node scripts/create-backup.mjs --confirm-db=<database> --out <folder> [--database=<database>]");
+}
+
+const outOption = option("--out");
+if (!outOption) usage();
+const configuredUrl = new URL(process.env.DATABASE_URL ?? "");
+const databaseOverride = option("--database");
+if (databaseOverride) {
+  if (!/^[A-Za-z0-9_]+$/.test(databaseOverride)) throw new Error("Invalid database name");
+  configuredUrl.pathname = `/${databaseOverride}`;
+}
+const target = requireConfirmedDatabase(configuredUrl.toString(), args);
+const outDir = resolve(outOption);
+const allowOverride = process.env.BACKUP_OUTPUT_ALLOW_IN_TREE === "1";
+if (!allowOverride && (outDir === ROOT || outDir.startsWith(`${ROOT}${sep}`))) {
+  const rel = outDir.slice(ROOT.length).toLowerCase();
+  if (!rel.startsWith(`${sep}backups`.toLowerCase())) throw new Error("Backup output inside the repository is allowed only under the gitignored backups/ directory");
+}
+
+const controller = new AbortController();
+let activeConnection;
+let interrupted = false;
+const onSignal = (signalName) => {
+  if (interrupted) return;
+  interrupted = true;
+  controller.abort();
+  activeConnection?.destroy();
+  console.error(`[backup] interrupted by ${signalName}; cleaning partial output`);
+};
+process.once("SIGINT", () => onSignal("SIGINT"));
+process.once("SIGTERM", () => onSignal("SIGTERM"));
+
+const createdAt = new Date().toISOString();
+const compactStamp = createdAt.replace(/[-:]/g, "").replace(/\.\d{3}/, "").replace("T", "-").replace("Z", "Z");
+const stem = `backup-${target.database}-${compactStamp}-${randomUUID().slice(0, 8)}`;
+const finalPath = join(outDir, `${stem}.zip`);
+const partialPath = join(outDir, `.${stem}.zip.partial`);
+const failedPath = join(outDir, `${stem}.failed.json`);
+let workspace;
+let archivePath;
+let tableCounts = {};
+let storageManifest = null;
+let peakRssBytes = process.memoryUsage().rss;
+const baseRssBytes = peakRssBytes;
+const memoryTimer = setInterval(() => { peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss); }, 100);
+memoryTimer.unref();
+
+try {
+  await mkdir(outDir, { recursive: true, mode: 0o700 });
+  workspace = await mkdtemp(join(tmpdir(), "store-backup-"));
+  activeConnection = await mysql.createConnection({
+    host: decodeURIComponent(target.url.hostname),
+    port: Number(target.url.port || 3306),
+    user: decodeURIComponent(target.url.username),
+    password: decodeURIComponent(target.url.password),
+    database: target.database,
+    charset: "utf8mb4",
+    timezone: "Z",
+    dateStrings: true,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+    typeCast(field, next) {
+      if (field.type === "JSON") return field.string();
+      return next();
+    },
+  });
+
+  const [unsupported] = await activeConnection.query("SELECT TABLE_NAME AS tableName, TABLE_TYPE AS tableType FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE <> 'BASE TABLE'");
+  if (unsupported.length) throw new Error("Target schema contains views or non-base objects not supported by the Phase 1 exporter; refusing to skip them");
+
+  const sqlPath = join(workspace, "database.sql");
+  const databaseReferences = new Set();
+  let storageRow = null;
+  const databaseInfo = await exportDatabaseSql(activeConnection, target.database, sqlPath, {
+    batchSize: 500,
+    onRow(tableName, row) {
+      if (tableName.toLowerCase() === "storeconfig") storageRow = row;
+      parseDatabaseMediaReferences(row, databaseReferences);
+    },
+  });
+  tableCounts = databaseInfo.tableCounts;
+  const sqlStat = await stat(sqlPath);
+  databaseInfo.fileSize = sqlStat.size;
+
+  const filesResult = await discoverLocalFiles({ storageRow, databaseReferences });
+  storageManifest = filesResult.storageManifest;
+  const storageBuffer = Buffer.from(`${JSON.stringify(storageManifest, null, 2)}\n`, "utf8");
+  if (storageManifest.warnings.length) throw new Error(`Backup is incomplete: ${storageManifest.warnings.length} local or remote storage warning(s)`);
+  if (controller.signal.aborted) throw new Error("Backup interrupted");
+
+  const packageInfo = JSON.parse(await (await import("node:fs/promises")).readFile(join(ROOT, "package.json"), "utf8"));
+  await createZipArchive({
+    partialPath,
+    finalPath,
+    databasePath: sqlPath,
+    databaseInfo,
+    storageManifest,
+    files: filesResult.files,
+    appVersion: packageInfo.version ?? "unversioned",
+    createdAt,
+    host: target.host,
+    databaseName: target.database,
+    signal: controller.signal,
+  });
+  if (controller.signal.aborted) throw new Error("Backup interrupted");
+  await rename(partialPath, finalPath);
+  archivePath = finalPath;
+
+  const verification = await verifyBackupArchive(finalPath);
+  if (verification.status !== "VERIFIED") throw new Error("Archive verification did not return VERIFIED");
+  const archiveStat = await stat(finalPath);
+  const result = {
+    status: "SUCCESS",
+    database: target.database,
+    host: target.host,
+    archive: finalPath,
+    archiveBytes: archiveStat.size,
+    databaseSqlBytes: databaseInfo.fileSize,
+    tableCounts,
+    totalRows: databaseInfo.totalRows,
+    files: { count: storageManifest.fileCount, bytes: storageManifest.totalBytes, warnings: storageManifest.warnings.length, skippedTempFiles: storageManifest.skipped.tempFiles, skippedSymlinks: storageManifest.skipped.symlinks },
+    verifiedEntries: verification.archiveEntries,
+    baseRssMiB: Number((baseRssBytes / 1024 / 1024).toFixed(1)),
+    peakRssMiB: Number((peakRssBytes / 1024 / 1024).toFixed(1)),
+    peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1024 / 1024).toFixed(1)),
+  };
+  console.log(JSON.stringify(result, null, 2));
+} catch (error) {
+  if (archivePath) await rm(archivePath, { force: true }).catch(() => {});
+  await rm(partialPath, { force: true }).catch(() => {});
+  const report = {
+    status: "FAILED",
+    database: target.database,
+    host: target.host,
+    failedAt: new Date().toISOString(),
+    reason: interrupted ? "interrupted" : error instanceof Error ? error.message : "unknown failure",
+    tableCounts,
+    storageWarnings: storageManifest?.warnings ?? [],
+    partialArchiveRemoved: true,
+  };
+  try { await writeFile(failedPath, `${JSON.stringify(report, null, 2)}\n`, { flag: "wx", mode: 0o600 }); } catch {}
+  console.error(JSON.stringify(report, null, 2));
+  process.exitCode = 1;
+} finally {
+  clearInterval(memoryTimer);
+  if (activeConnection) await activeConnection.end().catch(() => {});
+  if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => {});
+  if (interrupted) process.exitCode = 130;
+}
