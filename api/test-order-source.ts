@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { displayOrderSourceMedium, normalizeOrderSource, orderSourceColumns, orderSourceFromStored } from "./order-source";
+import { orderNameSearchTokens, orderPhoneLastFourToken, orderSearchTokens } from "./order-search";
 
 const cases = [
   ["fbclid only", { currentTouch: { clickIdType: "fbclid" as const, clickIdValue: "fb.1.test" } }, "Facebook", "Facebook"],
@@ -45,5 +46,8 @@ const columns = orderSourceColumns(normalizeOrderSource(cases[10][1]));
 assert.deepEqual(columns, { source: "Instagram", medium: "paid_social", campaign: "winter", adContent: "carousel-1", placement: "feed", clickIdType: null });
 assert.equal(orderSourceFromStored({ source: null }, fbclid)?.source, "Facebook", "legacy JSON remains a fallback before backfill");
 assert.equal(orderSourceFromStored({ source: "Google", medium: "Paid", campaign: null }, fbclid)?.source, "Google", "columns take precedence after backfill");
+assert.ok(orderNameSearchTokens("Mohiuddin Shanto").includes("n:hiu"), "name middle trigrams are indexed");
+assert.equal(orderPhoneLastFourToken("+880 1712-345678"), "p:5678");
+assert.ok(orderSearchTokens("Mohiuddin Shanto", "01712345678").includes("p:5678"));
 
 console.log(`Passed ${cases.length + 6} order source normalization cases.`);

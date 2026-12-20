@@ -75,6 +75,10 @@ function StatusChip({ status }: { status: string }) {
 export function AccountPanel() {
   const [user, setUser] = useState<User | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderCount, setOrderCount] = useState(0);
+  const [orderPage, setOrderPage] = useState(1);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
   const [checking, setChecking] = useState(true);
   const [showForgot, setShowForgot] = useState(false);
@@ -121,19 +125,38 @@ export function AccountPanel() {
     setUser(result.user);
 
     const [history, wishRes] = await Promise.all([
-      request("/api/account/orders"),
+      request("/api/account/orders?page=1"),
       request("/api/wishlist"),
     ]);
 
     if (history.ok) {
       const data = await history.json();
-      if (Array.isArray(data)) setOrders(data);
+      if (Array.isArray(data.items)) {
+        setOrders(data.items);
+        setOrderCount(Number(data.total ?? data.items.length));
+        setOrderPage(1);
+        setOrdersHasMore(Boolean(data.hasMore));
+      }
     }
 
     if (wishRes.ok) {
       const wishData = await wishRes.json();
       if (Array.isArray(wishData)) setWishlist(wishData);
     }
+  }
+
+  async function loadMoreOrders() {
+    if (!ordersHasMore || loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const nextPage = orderPage + 1;
+      const response = await request(`/api/account/orders?page=${nextPage}`);
+      if (!response.ok) return;
+      const result = await response.json();
+      setOrders((current) => [...current, ...(Array.isArray(result.items) ? result.items : [])]);
+      setOrderPage(nextPage);
+      setOrdersHasMore(Boolean(result.hasMore));
+    } finally { setLoadingMoreOrders(false); }
   }
 
   async function removeFromWishlist(productId: string) {
@@ -168,6 +191,8 @@ export function AccountPanel() {
     fetch(apiUrl + "/api/auth/sign-out", { method: "POST" }).catch(() => {});
     setUser(null);
     setOrders([]);
+    setOrderCount(0);
+    setOrdersHasMore(false);
     setWishlist([]);
     toast.success("সাইন আউট হয়েছে");
   }
@@ -319,7 +344,7 @@ export function AccountPanel() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <div className="rounded-2xl border border-slate-100 bg-slate-50 px-5 py-3 text-center">
-              <div className="font-display text-2xl font-extrabold text-slate-900">{orders.length}</div>
+              <div className="font-display text-2xl font-extrabold text-slate-900">{orderCount}</div>
               <div className="text-xs uppercase tracking-widest text-slate-400">অর্ডার</div>
             </div>
             <div className="rounded-2xl border border-slate-100 bg-slate-50 px-5 py-3 text-center">
@@ -372,6 +397,7 @@ export function AccountPanel() {
                     </div>
                   </div>
                 ))}
+                {ordersHasMore && <Button onPress={loadMoreOrders} isLoading={loadingMoreOrders} variant="bordered" className="mx-auto">Load more orders</Button>}
               </div>
             ) : (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-8 py-16 text-center">

@@ -31,6 +31,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "migrate:deploy": "node scripts/migrate-deploy.mjs",
     "backfill:order-attribution": "node scripts/backfill-order-attribution.mjs",
+    "benchmark:order-scale:test": "node scripts/run-order-scale-benchmark.mjs",
     "db:backup": "node scripts/backup-db.mjs",
     "smoke": "node scripts/smoke.mjs",
     "prisma:studio": "prisma studio",

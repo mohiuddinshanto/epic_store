@@ -1,0 +1,16 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { config as loadEnv } from "dotenv";
+
+loadEnv();
+const url = new URL(process.env.DATABASE_URL ?? "");
+if (!url.protocol.startsWith("mysql")) throw new Error("Expected MySQL DATABASE_URL");
+const mainName = decodeURIComponent(url.pathname.slice(1));
+const testName = `${mainName}_test`;
+if (!testName.endsWith("_test")) throw new Error("Refusing benchmark without a _test database name");
+url.pathname = `/${testName}`;
+const tsx = resolve("node_modules", "tsx", "dist", "cli.mjs");
+const script = resolve("scripts", "benchmark-order-scale.ts");
+const result = spawnSync(process.execPath, [tsx, script, ...process.argv.slice(2)], { env: { ...process.env, DATABASE_URL: url.toString() }, stdio: "inherit" });
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;
