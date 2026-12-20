@@ -8,7 +8,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import { exportDatabaseSql } from "./lib/backup-sql.mjs";
-import { discoverLocalFiles, parseDatabaseMediaReferences, safeStorageSummary } from "./lib/backup-files.mjs";
+import { discoverLocalFiles, parseDatabaseMediaReferences } from "./lib/backup-files.mjs";
 import { createZipArchive, verifyBackupArchive } from "./lib/backup-archive.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,6 +55,7 @@ process.once("SIGINT", () => onSignal("SIGINT"));
 process.once("SIGTERM", () => onSignal("SIGTERM"));
 
 const createdAt = new Date().toISOString();
+const startedAtMonotonic = process.hrtime.bigint();
 const compactStamp = createdAt.replace(/[-:]/g, "").replace(/\.\d{3}/, "").replace("T", "-").replace("Z", "Z");
 const stem = `backup-${target.database}-${compactStamp}-${randomUUID().slice(0, 8)}`;
 const finalPath = join(outDir, `${stem}.zip`);
@@ -66,6 +67,8 @@ let tableCounts = {};
 let storageManifest = null;
 let peakRssBytes = process.memoryUsage().rss;
 const baseRssBytes = peakRssBytes;
+const stageRss = { startMiB: Number((baseRssBytes / 1024 / 1024).toFixed(1)) };
+const markStage = (name) => { peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss); stageRss[name] = Number((process.memoryUsage().rss / 1024 / 1024).toFixed(1)); };
 const memoryTimer = setInterval(() => { peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss); }, 100);
 memoryTimer.unref();
 
@@ -96,18 +99,20 @@ try {
   const databaseReferences = new Set();
   let storageRow = null;
   const databaseInfo = await exportDatabaseSql(activeConnection, target.database, sqlPath, {
-    batchSize: 500,
+    batchSize: 50,
     onRow(tableName, row) {
-      if (tableName.toLowerCase() === "storeconfig") storageRow = row;
+      if (tableName.toLowerCase() === "storeconfig" && row.id === "store-config-singleton") storageRow = row;
       parseDatabaseMediaReferences(row, databaseReferences);
     },
   });
+  markStage("afterDatabaseExportMiB");
   tableCounts = databaseInfo.tableCounts;
   const sqlStat = await stat(sqlPath);
   databaseInfo.fileSize = sqlStat.size;
 
   const filesResult = await discoverLocalFiles({ storageRow, databaseReferences });
   storageManifest = filesResult.storageManifest;
+  markStage("afterFileScanMiB");
   const storageBuffer = Buffer.from(`${JSON.stringify(storageManifest, null, 2)}\n`, "utf8");
   if (storageManifest.warnings.length) throw new Error(`Backup is incomplete: ${storageManifest.warnings.length} local or remote storage warning(s)`);
   if (controller.signal.aborted) throw new Error("Backup interrupted");
@@ -126,11 +131,13 @@ try {
     databaseName: target.database,
     signal: controller.signal,
   });
+  markStage("afterArchiveWriteMiB");
   if (controller.signal.aborted) throw new Error("Backup interrupted");
   await rename(partialPath, finalPath);
   archivePath = finalPath;
 
   const verification = await verifyBackupArchive(finalPath);
+  markStage("afterVerifyMiB");
   if (verification.status !== "VERIFIED") throw new Error("Archive verification did not return VERIFIED");
   const archiveStat = await stat(finalPath);
   const result = {
@@ -143,10 +150,13 @@ try {
     tableCounts,
     totalRows: databaseInfo.totalRows,
     files: { count: storageManifest.fileCount, bytes: storageManifest.totalBytes, warnings: storageManifest.warnings.length, skippedTempFiles: storageManifest.skipped.tempFiles, skippedSymlinks: storageManifest.skipped.symlinks },
+    candidateMediaReferences: databaseReferences.size,
     verifiedEntries: verification.archiveEntries,
+    durationMs: Number((process.hrtime.bigint() - startedAtMonotonic) / 1_000_000n),
     baseRssMiB: Number((baseRssBytes / 1024 / 1024).toFixed(1)),
     peakRssMiB: Number((peakRssBytes / 1024 / 1024).toFixed(1)),
     peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1024 / 1024).toFixed(1)),
+    stageRss,
   };
   console.log(JSON.stringify(result, null, 2));
 } catch (error) {

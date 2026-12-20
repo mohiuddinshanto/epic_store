@@ -105,9 +105,11 @@ export async function exportDatabaseSql(connection, database, outputPath, { batc
       const [[countRow]] = await connection.query(`SELECT COUNT(*) AS rowCount FROM ${quoteId(tableName)}`);
       const expected = Number(countRow.rowCount);
       if (!Number.isSafeInteger(expected) || expected < 0) throw new Error(`Invalid row count for ${tableName}`);
+      await emit(`-- BACKUP_TABLE_COUNT ${Buffer.from(tableName, "utf8").toString("base64url")} ${expected}\n`);
       const columnsSql = metadata.columns.map((column) => quoteId(column.name)).join(", ");
       let cursor = null;
       let exported = 0;
+      let batchCounter = 0;
       while (true) {
         const where = cursor === null ? "" : ` WHERE ${metadata.keys.map((key, index) => {
           const equal = metadata.keys.slice(0, index).map((prior) => `${quoteId(prior)} = ?`);
@@ -143,6 +145,8 @@ export async function exportDatabaseSql(connection, database, outputPath, { batc
           cursor = metadata.keys.map((key) => row[key]);
         }
         await flushInsert();
+        batchCounter += 1;
+        if (batchCounter % 20 === 0 && typeof global.gc === "function") global.gc();
       }
       if (exported !== expected) throw new Error(`Snapshot row count mismatch for ${tableName}: selected ${expected}, exported ${exported}`);
       tableCounts[tableName] = { source: expected, exported };
@@ -161,8 +165,10 @@ export async function exportDatabaseSql(connection, database, outputPath, { batc
 }
 
 export function countInsertRowsFromSqlLine(line) {
+  const marker = /^-- BACKUP_TABLE_COUNT ([A-Za-z0-9_-]+) (\d+)$/.exec(line);
+  if (marker) return { table: Buffer.from(marker[1], "base64url").toString("utf8"), count: 0, declared: true, expected: Number(marker[2]) };
   if (!/^INSERT INTO `/.test(line)) return null;
   const match = /^INSERT INTO `((?:``|[^`])+)`/.exec(line);
   if (!match) throw new Error("Malformed INSERT table name in SQL dump");
-  return { table: match[1].replaceAll("``", "`"), count: tupleCount(line) };
+  return { table: match[1].replaceAll("``", "`"), count: tupleCount(line), declared: false };
 }

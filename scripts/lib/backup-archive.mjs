@@ -1,6 +1,6 @@
-import archiver from "archiver";
+import yazl from "yazl";
 import yauzl from "yauzl";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { finished } from "node:stream/promises";
@@ -35,7 +35,7 @@ async function readEntry(zip, entry) {
   return zip.openReadStreamPromise(entry);
 }
 
-async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024 * 1024, sqlCounts = null } = {}) {
+async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024 * 1024, sqlCounts = null, declaredCounts = null } = {}) {
   const stream = await readEntry(zip, entry);
   const hash = createHash("sha256");
   let crc = 0;
@@ -61,13 +61,31 @@ async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024
         const line = lineBuffer.slice(0, newline).replace(/\r$/, "");
         lineBuffer = lineBuffer.slice(newline + 1);
         const parsed = countInsertRowsFromSqlLine(line);
-        if (parsed) insertCounts.set(parsed.table, (insertCounts.get(parsed.table) ?? 0) + parsed.count);
+        if (parsed) {
+          if (parsed.declared) {
+            if (insertCounts.has(parsed.table)) throw new Error(`Duplicate row count declaration for ${parsed.table}`);
+            insertCounts.set(parsed.table, 0);
+            declaredCounts.set(parsed.table, parsed.expected);
+          } else {
+            if (!insertCounts.has(parsed.table)) throw new Error(`INSERT has no table count declaration for ${parsed.table}`);
+            insertCounts.set(parsed.table, insertCounts.get(parsed.table) + parsed.count);
+          }
+        }
       }
     }
   }
   if (insertCounts && lineBuffer.trim()) {
     const parsed = countInsertRowsFromSqlLine(lineBuffer.trim());
-    if (parsed) insertCounts.set(parsed.table, (insertCounts.get(parsed.table) ?? 0) + parsed.count);
+    if (parsed) {
+      if (parsed.declared) {
+        if (insertCounts.has(parsed.table)) throw new Error(`Duplicate row count declaration for ${parsed.table}`);
+        insertCounts.set(parsed.table, 0);
+        declaredCounts.set(parsed.table, parsed.expected);
+      } else {
+        if (!insertCounts.has(parsed.table)) throw new Error(`INSERT has no table count declaration for ${parsed.table}`);
+        insertCounts.set(parsed.table, insertCounts.get(parsed.table) + parsed.count);
+      }
+    }
   }
   const sha256 = hash.digest("hex");
   if (bytes !== entry.uncompressedSize) throw new Error(`Uncompressed size mismatch for ${entry.fileName}`);
@@ -75,7 +93,7 @@ async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024
   return { size: bytes, sha256, data: keep ? Buffer.concat(collected) : null };
 }
 
-function assertManifestCounts(manifest, checksums, actualEntries, insertCounts) {
+function assertManifestCounts(manifest, checksums, actualEntries, insertCounts, declaredCounts) {
   if (manifest?.formatVersion !== 1) throw new Error("Unsupported backup manifest version");
   if (!manifest.database || !manifest.database.tableCounts || !manifest.storage) throw new Error("Backup manifest is missing required database or storage metadata");
   const expectedNames = new Set(Object.keys(checksums.entries ?? {}));
@@ -95,7 +113,7 @@ function assertManifestCounts(manifest, checksums, actualEntries, insertCounts) 
   if (Object.keys(expectedCounts).length !== insertCounts.size) throw new Error("SQL dump table count set does not match manifest");
   for (const [table, counts] of Object.entries(expectedCounts)) {
     const dumped = insertCounts.get(table) ?? 0;
-    if (counts.source !== counts.exported || dumped !== counts.exported) throw new Error(`Database row count mismatch for ${table}: snapshot=${counts.source}, exported=${counts.exported}, SQL=${dumped}`);
+    if (counts.source !== counts.exported || dumped !== counts.exported || declaredCounts.get(table) !== counts.source) throw new Error(`Database row count mismatch for ${table}: snapshot=${counts.source}, exported=${counts.exported}, SQL=${dumped}`);
   }
 
   const fileEntries = [...actualEntries.keys()].filter((name) => name.startsWith("storage/local/"));
@@ -109,6 +127,7 @@ export async function verifyBackupArchive(path) {
   const entries = new Map();
   const actualEntries = new Map();
   const insertCounts = new Map();
+  const declaredCounts = new Map();
   let entryCount = 0;
   try {
     for await (const entry of zip.eachEntry()) {
@@ -119,7 +138,7 @@ export async function verifyBackupArchive(path) {
       if (entry.isEncrypted()) throw new Error("Encrypted ZIP entries are not supported in Phase 1");
       if (!entry.canDecodeFileData()) throw new Error(`Unsupported compression method for ${entry.fileName}`);
       const keep = entry.fileName === "manifest.json" || entry.fileName === "checksums/sha256.json" || entry.fileName === "configuration/storage-manifest.json";
-      const detail = await consumeEntry(zip, entry, { keep, sqlCounts: entry.fileName === "database/database.sql" ? insertCounts : null });
+      const detail = await consumeEntry(zip, entry, { keep, sqlCounts: entry.fileName === "database/database.sql" ? insertCounts : null, declaredCounts });
       entries.set(entry.fileName, detail.data);
       actualEntries.set(entry.fileName, { size: detail.size, sha256: detail.sha256 });
     }
@@ -136,7 +155,7 @@ export async function verifyBackupArchive(path) {
     checksums = JSON.parse(entries.get("checksums/sha256.json").toString("utf8"));
     storageManifest = JSON.parse(entries.get("configuration/storage-manifest.json").toString("utf8"));
   } catch { throw new Error("Archive manifest or checksum index is invalid JSON"); }
-  assertManifestCounts(manifest, checksums, actualEntries, insertCounts);
+  assertManifestCounts(manifest, checksums, actualEntries, insertCounts, declaredCounts);
   if (storageManifest.fileCount !== manifest.storage.fileCount || storageManifest.totalBytes !== manifest.storage.totalBytes) throw new Error("Storage manifest counts do not match backup manifest");
   if (manifest.database.totalRows !== Object.values(manifest.database.tableCounts).reduce((sum, counts) => sum + counts.exported, 0)) throw new Error("Database total row count does not match table counts");
   return {
@@ -154,23 +173,20 @@ export async function verifyBackupArchive(path) {
 
 export async function createZipArchive({ partialPath, finalPath, databasePath, databaseInfo, storageManifest, files, appVersion, createdAt, host, databaseName, signal }) {
   const output = createWriteStream(partialPath, { flags: "wx", mode: 0o600 });
-  const archive = archiver("zip", { zlib: { level: 6 }, forceZip64: true });
+  const archive = new yazl.ZipFile();
   const completion = finished(output);
-  const archiveErrors = new Promise((_, reject) => {
-    archive.on("warning", reject);
-    archive.on("error", reject);
-  });
+  const archiveOutputCompletion = finished(archive.outputStream);
   const abort = () => {
     const error = new Error("Backup interrupted");
-    archive.destroy(error);
+    archive.outputStream.destroy(error);
     output.destroy(error);
   };
   signal?.addEventListener("abort", abort, { once: true });
-  archive.pipe(output);
-  archive.file(databasePath, { name: "database/database.sql" });
+  archive.outputStream.pipe(output);
+  archive.addFile(databasePath, "database/database.sql", { compress: true, compressionLevel: 6, mode: 0o600 });
   const storageBuffer = Buffer.from(`${JSON.stringify(storageManifest, null, 2)}\n`, "utf8");
-  archive.append(storageBuffer, { name: "configuration/storage-manifest.json" });
-  for (const file of files) archive.append(createReadStream(file.path), { name: file.archivePath, date: new Date(file.modifiedAt), mode: 0o644 });
+  archive.addBuffer(storageBuffer, "configuration/storage-manifest.json", { compress: true, compressionLevel: 6, mode: 0o600 });
+  for (const file of files) archive.addFile(file.path, file.archivePath, { compress: true, compressionLevel: 6, mtime: new Date(file.modifiedAt), mode: 0o600 });
 
   const payloadEntries = {
     "database/database.sql": { size: databaseInfo.fileSize, sha256: databaseInfo.sha256 },
@@ -188,15 +204,15 @@ export async function createZipArchive({ partialPath, finalPath, databasePath, d
   const manifestBuffer = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   payloadEntries["manifest.json"] = { size: manifestBuffer.length, sha256: createHash("sha256").update(manifestBuffer).digest("hex") };
   const checksumsBuffer = Buffer.from(`${JSON.stringify({ algorithm: "SHA-256", entries: payloadEntries }, null, 2)}\n`, "utf8");
-  archive.append(manifestBuffer, { name: "manifest.json" });
-  archive.append(checksumsBuffer, { name: "checksums/sha256.json" });
+  archive.addBuffer(manifestBuffer, "manifest.json", { compress: true, compressionLevel: 6, mode: 0o600 });
+  archive.addBuffer(checksumsBuffer, "checksums/sha256.json", { compress: true, compressionLevel: 6, mode: 0o600 });
 
   try {
     if (signal?.aborted) abort();
-    const finishing = archive.finalize();
-    await Promise.race([Promise.all([finishing, completion]), archiveErrors]);
+    archive.end({ forceZip64Format: true });
+    await Promise.all([archiveOutputCompletion, completion]);
   } catch (error) {
-    archive.destroy();
+    archive.outputStream.destroy();
     output.destroy();
     throw error;
   } finally {
