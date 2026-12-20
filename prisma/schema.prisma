@@ -433,6 +433,7 @@ model Order {
   updatedAt         DateTime             @updatedAt
   statusHistory     OrderStatusHistory[]
   searchTokens      OrderSearchToken[]
+  orderCategories   OrderCategory[]
 
   @@index([deletedAt, createdAt])
   @@index([createdAt])
@@ -442,6 +443,12 @@ model Order {
   @@index([customerPhone])
   @@index([customerName])
   @@index([courierTrackingId])
+  @@index([deletedAt, status, createdAt])
+  @@index([deletedAt, paymentStatus, createdAt])
+  @@index([deletedAt, status, paymentMethod, paymentStatus])
+  @@index([deletedAt, createdAt, id])
+  @@index([deletedAt, customerPhone, createdAt])
+  @@index([deletedAt, source, createdAt])
 }
 
 model OrderSearchToken {
@@ -452,6 +459,15 @@ model OrderSearchToken {
 
   @@unique([orderId, token])
   @@index([token, orderId])
+}
+
+model OrderCategory {
+  orderId    String
+  categoryId String @db.VarChar(191)
+  order      Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, categoryId])
+  @@index([categoryId, orderId])
 }
 
 model OrderStatusHistory {

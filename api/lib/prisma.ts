@@ -27,7 +27,14 @@ function withPoolParams(rawUrl: string | undefined): string | undefined {
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 const pooledUrl = withPoolParams(process.env.DATABASE_URL);
 
-export const prisma =
-  globalForPrisma.prisma ?? new PrismaClient(pooledUrl ? { datasources: { db: { url: pooledUrl } } } : undefined);
+export const prisma = globalForPrisma.prisma ?? new PrismaClient({
+  ...(pooledUrl ? { datasources: { db: { url: pooledUrl } } } : {}),
+  log: process.env.ORDER_SCALE_QUERY_PROFILE === "1" ? [{ emit: "event", level: "query" as const }] : [],
+});
+
+if (process.env.ORDER_SCALE_QUERY_PROFILE === "1" && !globalForPrisma.prisma) {
+  const profileClient = prisma as unknown as { $on: (event: "query", listener: (event: { duration: number; query: string }) => void) => void };
+  profileClient.$on("query", (event) => console.log(`[db-query ${event.duration}ms] ${event.query}`));
+}
 
 globalForPrisma.prisma = prisma;

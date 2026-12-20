@@ -32,7 +32,7 @@ function withOrderSource<T extends { shippingDetails: unknown; source?: string |
 }
 function visibleOrderWhere(user?: { role?: string; allowedCategories?: unknown }): Prisma.OrderWhereInput {
   const ids = user?.role === "STAFF" && Array.isArray(user.allowedCategories) ? user.allowedCategories.filter((id): id is string => typeof id === "string") : [];
-  return ids.length ? { OR: ids.map((categoryId) => ({ orderItems: { array_contains: [{ categoryId }] } })) } : {};
+  return ids.length ? { orderCategories: { some: { categoryId: { in: ids } } } } : {};
 }
 const slugFromName = (value: string) =>
   value.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/(^-|-$)/g, "");
@@ -1218,6 +1218,8 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
       });
       const searchTokens = orderSearchTokens(String(orderShippingDetails.name ?? ""), String(orderShippingDetails.phone ?? ""));
       if (searchTokens.length) await tx.orderSearchToken.createMany({ data: searchTokens.map((token) => ({ orderId: createdOrder.id, token })) });
+      const categoryIds = [...new Set(normalizedItems.map((item) => typeof item.categoryId === "string" ? item.categoryId : null).filter((id): id is string => Boolean(id)))];
+      if (categoryIds.length) await tx.orderCategory.createMany({ data: categoryIds.map((categoryId) => ({ orderId: createdOrder.id, categoryId })) });
       await tx.orderStatusHistory.create({ data: { orderId: createdOrder.id, toStatus: createdOrder.status, paymentStatus: createdOrder.paymentStatus } });
       return createdOrder;
     });
@@ -1294,74 +1296,83 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
   const dhakaTomorrow = new Date(dhakaToday.getTime() + 86400000);
   const twoDaysAgo = new Date(dhakaToday.getTime() - 2 * 86400000);
   const scopedCategories = req.user?.role === "STAFF" && Array.isArray(req.user.allowedCategories) ? req.user.allowedCategories.filter((id): id is string => typeof id === "string") : [];
-  const dashboardScope: Prisma.OrderWhereInput = scopedCategories.length ? { OR: scopedCategories.map((categoryId) => ({ orderItems: { array_contains: [{ categoryId }] } })) } : {};
-  const rawCategoryFilter = scopedCategories.length ? Prisma.sql` AND (${Prisma.join(scopedCategories.map((categoryId) => Prisma.sql`JSON_CONTAINS(o.orderItems, JSON_OBJECT('categoryId', ${categoryId}))`), " OR ")})` : Prisma.empty;
-  const [productCount, lowStock, customers, pendingReviews, statusGroups] = await Promise.all([
+  const dashboardScope: Prisma.OrderWhereInput = scopedCategories.length ? { orderCategories: { some: { categoryId: { in: scopedCategories } } } } : {};
+  const rawCategoryFilter = scopedCategories.length ? Prisma.sql` AND EXISTS (SELECT 1 FROM OrderCategory oc WHERE oc.orderId = o.id AND oc.categoryId IN (${Prisma.join(scopedCategories)}))` : Prisma.empty;
+  const [productCount, lowStock, customers, pendingReviews, summaryRows] = await Promise.all([
     prisma.product.count({ where: { deletedAt: null } }),
     prisma.product.findMany({ where: { deletedAt: null, manageStock: true, stock: { lte: 5 } }, select: { id: true, name: true, stock: true }, take: 20 }),
     prisma.user.count({ where: { role: "CUSTOMER" } }),
     prisma.review.count({ where: { isApproved: false } }),
-    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null, ...dashboardScope }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.$queryRaw<Array<{ status: string; count: bigint; amount: unknown; paidCount: bigint; paidAmount: unknown; codCount: bigint; codAmount: unknown; pendingRevenueCount: bigint; pendingRevenueAmount: unknown }>>`SELECT o.status, COUNT(*) AS count, SUM(o.totalAmount) AS amount, SUM(o.paymentStatus = 'PAID') AS paidCount, SUM(CASE WHEN o.paymentStatus = 'PAID' THEN o.totalAmount ELSE 0 END) AS paidAmount, SUM(o.status = 'DELIVERED' AND o.paymentMethod = 'COD' AND o.paymentStatus <> 'PAID') AS codCount, SUM(CASE WHEN o.status = 'DELIVERED' AND o.paymentMethod = 'COD' AND o.paymentStatus <> 'PAID' THEN o.totalAmount ELSE 0 END) AS codAmount, SUM(o.status IN ('PENDING','HOLD','CONFIRMED','IN_COURIER','SHIPPED') AND o.paymentStatus = 'UNPAID') AS pendingRevenueCount, SUM(CASE WHEN o.status IN ('PENDING','HOLD','CONFIRMED','IN_COURIER','SHIPPED') AND o.paymentStatus = 'UNPAID' THEN o.totalAmount ELSE 0 END) AS pendingRevenueAmount FROM \`Order\` o WHERE o.deletedAt IS NULL${rawCategoryFilter} GROUP BY o.status`,
   ]);
-  const [paymentGroups, allRevenue, todayStats, yesterdayStats, pendingStats] = await Promise.all([
+  const [paymentGroups, todayStats, yesterdayStats] = await Promise.all([
     prisma.order.groupBy({ by: ["paymentStatus"], where: { deletedAt: null, ...dashboardScope, createdAt: { gte: from } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope }, _count: { _all: true }, _avg: { totalAmount: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: today } }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: yesterday, lt: today }, status: { not: "CANCELLED" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "PENDING" }, _count: { _all: true }, _sum: { totalAmount: true } }),
   ]);
-  const [codOutstanding, recentOrders, oldPending, deliveredUnpaid, confirmedUnsent] = await Promise.all([
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
+  const [recentOrders, oldPending, deliveredUnpaid, confirmedUnsent] = await Promise.all([
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true } }),
     prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, status: "PENDING", createdAt: { lt: new Date(Date.now() - 2 * 86400000) } }, orderBy: { createdAt: "asc" }, take: 20 }),
     prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, orderBy: { createdAt: "desc" }, take: 20 }),
     prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, status: "CONFIRMED", courierTrackingId: null }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
-  const [trendRows, selectedOrders, selectedCheckouts, paidOrders, priorDayOrders] = await Promise.all([
+  const [trendRows, selectedOrders, selectedCheckouts] = await Promise.all([
     prisma.$queryRaw<Array<{ day: Date; gross: unknown; paid: unknown }>>`SELECT DATE(DATE_ADD(o.createdAt, INTERVAL 6 HOUR)) AS day, SUM(o.totalAmount) AS gross, SUM(CASE WHEN o.paymentStatus = 'PAID' THEN o.totalAmount ELSE 0 END) AS paid FROM \`Order\` o WHERE o.deletedAt IS NULL AND o.createdAt >= ${selectedStart} AND o.createdAt < ${selectedEnd}${rawCategoryFilter} GROUP BY DATE(DATE_ADD(o.createdAt, INTERVAL 6 HOUR)) ORDER BY day ASC`,
-    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true, source: true, medium: true, campaign: true, adContent: true, placement: true, clickIdType: true } }),
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true, source: true, medium: true, campaign: true, adContent: true, placement: true, clickIdType: true } }),
     prisma.abandonedCheckout.findMany({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { updatedAt: "desc" }, take: 100 }),
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, paymentStatus: "PAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
   ]);
-  const [priorDayTotals, selectedStatusGroups, selectedDateTotals, pendingRevenue, hotProductRows] = await Promise.all([
+  const [priorDayTotals, selectedStatusGroups, selectedDateTotals] = await Promise.all([
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, _sum: { totalAmount: true } }),
     prisma.order.groupBy({ by: ["status"], where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true }, _avg: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: { in: ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED"] }, paymentStatus: "UNPAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.$queryRaw<Array<{ name: string; qty: unknown }>>`WITH RECURSIVE item_index (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM item_index WHERE n < 49) SELECT JSON_UNQUOTE(JSON_EXTRACT(o.orderItems, CONCAT('$[', item_index.n, '].name'))) AS name, SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(o.orderItems, CONCAT('$[', item_index.n, '].qty'))) AS UNSIGNED)) AS qty FROM \`Order\` o JOIN item_index ON item_index.n < JSON_LENGTH(o.orderItems) WHERE o.deletedAt IS NULL AND o.status <> 'CANCELLED' AND o.createdAt >= ${new Date(today.getTime() - 29 * 86400000)} AND o.createdAt < ${new Date(today.getTime() + 86400000)}${rawCategoryFilter} GROUP BY name ORDER BY qty DESC LIMIT 5`,
   ]);
-  const repeatCustomerRows = await prisma.$queryRaw<Array<{ name: string; phone: string; count: bigint }>>`SELECT MAX(o.customerName) AS name, o.customerPhone AS phone, COUNT(*) AS count FROM \`Order\` o WHERE o.deletedAt IS NULL AND o.status <> 'CANCELLED' AND o.customerPhone IS NOT NULL AND o.createdAt >= ${new Date(today.getTime() - 29 * 86400000)} AND o.createdAt < ${new Date(today.getTime() + 86400000)}${rawCategoryFilter} GROUP BY o.customerPhone HAVING COUNT(*) > 1 ORDER BY count DESC LIMIT 5`;
-  const visible = req.user?.role === "ADMIN" ? (orders: typeof recentOrders) => orders : (orders: typeof recentOrders) => orders.filter((order) => staffCanAccessOrderItems(req.user!, order.orderItems));
   const byPayment = Object.fromEntries(paymentGroups.map((g) => [g.paymentStatus, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
-  const visibleSelected = visible(selectedOrders);
+  const statusGroups = summaryRows.map((row) => ({ status: row.status, _count: { _all: Number(row.count) }, _sum: { totalAmount: Number(row.amount ?? 0) } }));
+  const sumField = (field: "count" | "amount" | "paidCount" | "paidAmount" | "codCount" | "codAmount" | "pendingRevenueCount" | "pendingRevenueAmount") => summaryRows.reduce((total, row) => total + Number(row[field] ?? 0), 0);
+  const allRevenue = { _count: { _all: sumField("count") }, _sum: { totalAmount: sumField("amount") }, _avg: { totalAmount: sumField("amount") / Math.max(1, sumField("count")) } };
+  const pendingSummary = summaryRows.find((row) => row.status === "PENDING");
+  const pendingStats = { _count: { _all: Number(pendingSummary?.count ?? 0) }, _sum: { totalAmount: Number(pendingSummary?.amount ?? 0) } };
+  const codOutstanding = { _count: { _all: sumField("codCount") }, _sum: { totalAmount: sumField("codAmount") } };
+  const paidOrders = { _count: { _all: sumField("paidCount") }, _sum: { totalAmount: sumField("paidAmount") } };
+  const pendingRevenue = { _count: { _all: sumField("pendingRevenueCount") }, _sum: { totalAmount: sumField("pendingRevenueAmount") } };
   const selectedStatusCounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, g._count._all]));
   const selectedStatusAmounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, Number(g._sum.totalAmount ?? 0)]));
   const allTimeStatusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
-  const [incompleteCheckout, todoPending, todoConfirmed, todoHold, todoCod] = await Promise.all([
+  const [incompleteCheckout, todoConfirmed, todoHold] = await Promise.all([
     prisma.abandonedCheckout.aggregate({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { total: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "PENDING" }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "CONFIRMED", courierTrackingId: null }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "HOLD", followUpAt: { not: null, lt: dhakaTomorrow } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
   ]);
+  const todoPending = pendingStats, todoCod = codOutstanding;
   const [todoOldPending, todoIncomplete] = await Promise.all([
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "PENDING", createdAt: { lt: twoDaysAgo } }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.abandonedCheckout.aggregate({ where: { convertedAt: null, updatedAt: { gte: dhakaToday, lt: dhakaTomorrow } }, _count: { _all: true }, _sum: { total: true } }),
   ]);
   const priorDayStart = new Date(selectedStart); priorDayStart.setDate(priorDayStart.getDate() - 1);
   const yesterdayNonCancelled = await prisma.order.count({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: priorDayStart, lt: selectedStart }, status: { not: "CANCELLED" } } });
-  const dashboard = { products: productCount, customers, pendingReviews, recentOrders: visible(recentOrders).map(withOrderSource), lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
+  const dashboard = { products: productCount, customers, pendingReviews, recentOrders, lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
     totalOrders: allRevenue._count._all, totalOrderAmount: Number(allRevenue._sum.totalAmount ?? 0), averageOrderValue: Number(allRevenue._avg.totalAmount ?? 0), today: { count: todayStats._count._all, gross: Number(todayStats._sum.totalAmount ?? 0) }, yesterday: { count: yesterdayStats._count._all, gross: Number(yesterdayStats._sum.totalAmount ?? 0) }, pending: { count: pendingStats._count._all, amount: Number(pendingStats._sum.totalAmount ?? 0) }, codOutstanding: { count: codOutstanding._count._all, amount: Number(codOutstanding._sum.totalAmount ?? 0) },
-    selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: visibleSelected.map(withOrderSource), selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0), priorDayOrders: visible(priorDayOrders),
+    selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: selectedOrders.map(withOrderSource), selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0),
     allTimeStatusCounts, incompleteCheckout: { count: incompleteCheckout._count._all, amount: Number(incompleteCheckout._sum.total ?? 0) }, pendingRevenue: { count: pendingRevenue._count._all, amount: Number(pendingRevenue._sum.totalAmount ?? 0) },
     paidOrders: { count: paidOrders._count._all, amount: Number(paidOrders._sum.totalAmount ?? 0) },
     todayTodo: { pending: { count: todoPending._count._all, amount: Number(todoPending._sum.totalAmount ?? 0) }, confirmed: { count: todoConfirmed._count._all, amount: Number(todoConfirmed._sum.totalAmount ?? 0) }, hold: { count: todoHold._count._all, amount: Number(todoHold._sum.totalAmount ?? 0) }, cod: { count: todoCod._count._all, amount: Number(todoCod._sum.totalAmount ?? 0) }, oldPending: { count: todoOldPending._count._all, amount: Number(todoOldPending._sum.totalAmount ?? 0) }, incomplete: { count: todoIncomplete._count._all, amount: Number(todoIncomplete._sum.total ?? 0) } },
-    alerts: { oldPending: visible(oldPending), deliveredUnpaid: visible(deliveredUnpaid), confirmedUnsent: visible(confirmedUnsent) }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })), hotProducts: hotProductRows.map((row) => [row.name, Number(row.qty)] as [string, number]), repeatCustomers: repeatCustomerRows.map((row) => ({ name: row.name ?? "Guest", count: Number(row.count) })) };
+    alerts: { oldPending, deliveredUnpaid, confirmedUnsent }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })), hotProducts: [], repeatCustomers: [] };
   for (const [key, entry] of dashboardAggregateCache) if (entry.expiresAt <= Date.now()) dashboardAggregateCache.delete(key);
   while (dashboardAggregateCache.size >= 200) dashboardAggregateCache.delete(dashboardAggregateCache.keys().next().value!);
   dashboardAggregateCache.set(cacheKey, { value: dashboard, expiresAt: Date.now() + 30_000 });
   res.json(dashboard);
+});
+
+app.get("/api/admin/dashboard/insights", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const today = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) + "T00:00:00+06:00");
+  const from = new Date(today.getTime() - 29 * 86400000);
+  const scopedCategories = req.user?.role === "STAFF" && Array.isArray(req.user.allowedCategories) ? req.user.allowedCategories.filter((id): id is string => typeof id === "string") : [];
+  const rawCategoryFilter = scopedCategories.length ? Prisma.sql` AND EXISTS (SELECT 1 FROM OrderCategory oc WHERE oc.orderId = o.id AND oc.categoryId IN (${Prisma.join(scopedCategories)}))` : Prisma.empty;
+  const [hotProducts, repeatCustomers] = await Promise.all([
+    prisma.$queryRaw<Array<{ name: string; qty: unknown }>>`WITH RECURSIVE item_index (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM item_index WHERE n < 49) SELECT JSON_UNQUOTE(JSON_EXTRACT(o.orderItems, CONCAT('$[', item_index.n, '].name'))) AS name, SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(o.orderItems, CONCAT('$[', item_index.n, '].qty'))) AS UNSIGNED)) AS qty FROM \`Order\` o JOIN item_index ON item_index.n < JSON_LENGTH(o.orderItems) WHERE o.deletedAt IS NULL AND o.status <> 'CANCELLED' AND o.createdAt >= ${from} AND o.createdAt < ${new Date(today.getTime() + 86400000)}${rawCategoryFilter} GROUP BY name ORDER BY qty DESC LIMIT 5`,
+    prisma.$queryRaw<Array<{ name: string; phone: string; count: bigint }>>`SELECT MAX(o.customerName) AS name, o.customerPhone AS phone, COUNT(*) AS count FROM \`Order\` o WHERE o.deletedAt IS NULL AND o.status <> 'CANCELLED' AND o.customerPhone IS NOT NULL AND o.createdAt >= ${from} AND o.createdAt < ${new Date(today.getTime() + 86400000)}${rawCategoryFilter} GROUP BY o.customerPhone HAVING COUNT(*) > 1 ORDER BY count DESC LIMIT 5`,
+  ]);
+  res.json({ hotProducts: hotProducts.map((row) => [row.name, Number(row.qty)]), repeatCustomers: repeatCustomers.map((row) => ({ name: row.name ?? "Guest", count: Number(row.count) })) });
 });
 
 app.get("/api/admin/dashboard/list", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
@@ -1660,20 +1671,27 @@ app.get("/api/admin/orders", requireAuth, requireRole("ADMIN", "STAFF"), require
   const { q, status, paid, source, from, to, page, limit } = query.data;
   const nameTokens = q ? orderNameSearchTokens(q) : [];
   const phoneToken = q ? orderPhoneLastFourToken(q) : undefined;
+  const [nameCandidateIds, phoneCandidateIds] = await Promise.all([
+    nameTokens.length ? prisma.$queryRaw<Array<{ orderId: string }>>`SELECT ost.orderId FROM OrderSearchToken ost INNER JOIN \`Order\` o ON o.id = ost.orderId WHERE o.deletedAt IS NULL AND ost.token IN (${Prisma.join(nameTokens)}) GROUP BY ost.orderId HAVING COUNT(DISTINCT ost.token) = ${nameTokens.length}` : Promise.resolve([] as Array<{ orderId: string }>),
+    phoneToken ? prisma.$queryRaw<Array<{ orderId: string }>>`SELECT ost.orderId FROM OrderSearchToken ost INNER JOIN \`Order\` o ON o.id = ost.orderId WHERE o.deletedAt IS NULL AND ost.token = ${phoneToken} GROUP BY ost.orderId` : Promise.resolve([] as Array<{ orderId: string }>),
+  ]);
+  const searchCandidateIds = [...new Set([...nameCandidateIds, ...phoneCandidateIds].map((row) => row.orderId))];
   const dateFilter: Prisma.DateTimeFilter = {};
   if (from) dateFilter.gte = new Date(`${from}T00:00:00+06:00`);
   if (to) dateFilter.lt = new Date(new Date(`${to}T00:00:00+06:00`).getTime() + 86400000);
-  const baseWhere: Prisma.OrderWhereInput = {
+  const summaryWhere: Prisma.OrderWhereInput = {
     deletedAt: null,
     AND: [visibleOrderWhere(req.user)],
     ...(source ? { source } : {}),
     ...(from || to ? { createdAt: dateFilter } : {}),
+  };
+  const baseWhere: Prisma.OrderWhereInput = {
+    ...summaryWhere,
     ...(q ? { OR: [
       { id: { startsWith: q } },
       { customerName: { startsWith: q } },
       { customerPhone: { startsWith: q } },
-      ...(nameTokens.length ? [{ AND: nameTokens.map((token) => ({ searchTokens: { some: { token } } })) }] : []),
-      ...(phoneToken ? [{ searchTokens: { some: { token: phoneToken } } }] : []),
+      ...(searchCandidateIds.length ? [{ id: { in: searchCandidateIds } }] : []),
     ] } : {}),
   };
   const where: Prisma.OrderWhereInput = { ...baseWhere, ...(status ? { status: status === "IN_COURIER" ? { in: ["IN_COURIER", "SHIPPED"] } : status } : {}), ...(paid ? { paymentStatus: paid === "true" ? "PAID" : { not: "PAID" } } : {}) };
@@ -1682,9 +1700,9 @@ app.get("/api/admin/orders", requireAuth, requireRole("ADMIN", "STAFF"), require
   const [total, items, statusRows, paidCount, todayCount] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
-    prisma.order.groupBy({ by: ["status"], where: baseWhere, _count: { _all: true } }),
-    prisma.order.count({ where: { ...baseWhere, paymentStatus: "PAID" } }),
-    prisma.order.count({ where: { ...baseWhere, createdAt: { gte: bdTodayStart, lt: new Date(bdTodayStart.getTime() + 86400000) } } }),
+    prisma.order.groupBy({ by: ["status"], where: summaryWhere, _count: { _all: true } }),
+    prisma.order.count({ where: { ...summaryWhere, paymentStatus: "PAID" } }),
+    prisma.order.count({ where: { ...summaryWhere, createdAt: { gte: bdTodayStart, lt: new Date(bdTodayStart.getTime() + 86400000) } } }),
   ]);
   const phoneSet = [...new Set(items.map((order) => order.customerPhone).filter((phone): phone is string => Boolean(phone)))];
   const riskTargets = items.filter((order) => order.customerPhone).map((order) => Prisma.sql`SELECT ${order.id} AS orderId, ${order.customerPhone} AS phone, ${order.createdAt} AS beforeAt`);
