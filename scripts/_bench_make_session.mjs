@@ -1,0 +1,12 @@
+﻿import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import 'dotenv/config';
+import { requireConfirmedDatabase } from './lib/db-confirmation.mjs';
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv, ['_bench']);
+const p = new PrismaClient();
+const admin = await p.user.findFirst({ where: { role: 'ADMIN' }, select: { id: true, email: true } });
+if (!admin) throw new Error('no admin');
+const token = 'bench_' + randomUUID().replace(/-/g,'');
+await p.session.create({ data: { token, userId: admin.id, expiresAt: new Date(Date.now() + 3600000) } });
+console.log(JSON.stringify({ token, admin: admin.email }));
+await p.$disconnect();

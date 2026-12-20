@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { config as loadEnv } from "dotenv";
 import mysql from "mysql2/promise";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 loadEnv();
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
@@ -12,6 +13,7 @@ const mainDatabase = decodeURIComponent(url.pathname.slice(1));
 const database = target === "test" ? `${mainDatabase}_test` : mainDatabase;
 if (target === "test" && !database.endsWith("_test")) throw new Error("Test database must end with _test");
 url.pathname = `/${database}`;
+requireConfirmedDatabase(url.toString(), process.argv, target === "test" ? ["_test"] : []);
 const db = await mysql.createConnection({
   host: decodeURIComponent(url.hostname), port: Number(url.port || 3306),
   user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),

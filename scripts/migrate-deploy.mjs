@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { config as loadEnv } from "dotenv";
 import mysql from "mysql2/promise";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 loadEnv();
 
@@ -110,6 +111,7 @@ function verifyTableReferences(migrations, existingTables) {
 
 async function main() {
   const target = parseDatabaseUrl(process.env.DATABASE_URL);
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv);
   console.log(`[migrate] target ${target.user}@${target.host}:${target.port}/${target.database}`);
 
   const connection = await mysql.createConnection({

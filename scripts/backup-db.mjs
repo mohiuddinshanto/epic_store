@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { config as loadEnv } from "dotenv";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 loadEnv();
 
@@ -21,6 +22,7 @@ function parseDatabaseUrl(rawUrl) {
 }
 
 const target = parseDatabaseUrl(process.env.DATABASE_URL);
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv);
 const outDir = resolve(process.env.BACKUP_DIR || "backups");
 mkdirSync(outDir, { recursive: true });
 

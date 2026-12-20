@@ -1,5 +1,8 @@
 import { prisma } from "./lib/prisma.js";
 import { assertLocalDemoDatabase } from "./lib/local-demo.js";
+import { requireConfirmedDatabase } from "../scripts/lib/db-confirmation.mjs";
+
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv, ["_bench", "_test"]);
 
 const catalog = [
   { category: "Fashion", categorySlug: "fashion", name: "Signature Linen Shirt", slug: "signature-linen-shirt", description: "Breathable premium linen with a relaxed, considered fit for every day.", price: 1890, salePrice: 1590, stock: 18, image: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=1000&q=85" },

@@ -1,0 +1,43 @@
+﻿import 'dotenv/config';
+process.env.DATABASE_URL='mysql://root@127.0.0.1:3306/store_db_bench';
+import { requireConfirmedDatabase } from './lib/db-confirmation.mjs';
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv, ['_bench']);
+process.env.NODE_ENV='test';
+const { default: app } = await import('../api/server.ts');
+import { PrismaClient } from '@prisma/client';
+const p = new PrismaClient();
+const admin = await p.user.findFirst({ where: { role: 'ADMIN' }, select: { id: true } });
+const token = 'bench_' + crypto.randomUUID().replace(/-/g,'');
+await p.session.create({ data: { token, userId: admin.id, expiresAt: new Date(Date.now() + 3600000) } });
+const server = app.listen(0);
+await new Promise(r=>server.once('listening',r));
+const port = server.address().port;
+const base = `http://127.0.0.1:${port}`;
+const h = { Authorization: `Bearer ${token}` };
+async function hit(name, url){
+  const t=performance.now(); const res=await fetch(base+url,{headers:h}); const body=await res.text();
+  const ms=+(performance.now()-t).toFixed(1);
+  let size=body.length; let ok=res.status;
+  let extra={};
+  try{ const j=JSON.parse(body); if(Array.isArray(j.items)) extra.items=j.items.length; if(typeof j.total==='number') extra.total=j.total; if(typeof j.count==='number') extra.count=j.count; if(j.hasMore!==undefined) extra.hasMore=j.hasMore; }catch{}
+  console.log(JSON.stringify({name,ms,status:ok,size,...extra}));
+}
+console.log('=== BASELINE ===');
+await hit('dashboard_cold','/api/admin/dashboard?date=2026-05-20&preset=today');
+await hit('dashboard_cached','/api/admin/dashboard?date=2026-05-20&preset=today');
+await hit('orders_page1_plain','/api/admin/orders?page=1&limit=20');
+await hit('orders_page50_plain','/api/admin/orders?page=50&limit=20');
+await hit('orders_status_pending','/api/admin/orders?status=PENDING&page=1&limit=20');
+await hit('orders_source_fb','/api/admin/orders?source=facebook&page=1&limit=20');
+await hit('orders_date_range','/api/admin/orders?from=2026-04-20&to=2026-05-20&page=1&limit=20');
+await hit('orders_search_name','/api/admin/orders?q=Rahim&page=1&limit=20');
+await hit('orders_search_phone','/api/admin/orders?q=0171&page=1&limit=20');
+await hit('orders_search_id','/api/admin/orders?q=000044dc&page=1&limit=20');
+await hit('search_api_name','/api/admin/search?q=Rahim');
+await hit('search_api_phone','/api/admin/search?q=0171');
+await hit('search_api_id','/api/admin/search?q=000044dc');
+await hit('report_source_30d','/api/admin/reports/orders-by-source');
+const t=performance.now(); const r=await fetch(base+'/api/admin/dashboard?date=2026-05-20&preset=7days',{headers:h}); await r.text(); console.log(JSON.stringify({name:'sales_trend_7d_dashboard',ms:+(performance.now()-t).toFixed(1),status:r.status}));
+const t2=performance.now(); const r2=await fetch(base+'/api/admin/dashboard?date=2026-05-20&preset=month',{headers:h}); await r2.text(); console.log(JSON.stringify({name:'sales_trend_30d_dashboard',ms:+(performance.now()-t2).toFixed(1),status:r2.status}));
+await new Promise(r=>server.close(r));
+await p.$disconnect();

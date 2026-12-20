@@ -5,9 +5,11 @@ import { extname, join } from "node:path";
 import sharp from "sharp";
 import { prisma } from "../api/lib/prisma.js";
 import { getLocalProductsDirectory, loadStorageConfig } from "../api/lib/storage.js";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 async function main() {
 const dryRun = process.argv.includes("--dry-run");
+if (!dryRun) requireConfirmedDatabase(process.env.DATABASE_URL, process.argv);
 const config = await loadStorageConfig();
 if (!config || config.provider !== "local") throw new Error("This script only supports configured local image storage; remote object storage was found or storage is not configured.");
 

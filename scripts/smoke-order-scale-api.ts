@@ -3,10 +3,10 @@ import { once } from "node:events";
 import { PrismaClient } from "@prisma/client";
 import app from "../api/server";
 import { orderSearchTokens } from "../api/order-search";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 async function main() {
-const dbName = new URL(process.env.DATABASE_URL ?? "").pathname.slice(1);
-if (!dbName.endsWith("_test")) throw new Error("Refusing API smoke test outside a _test database");
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv, ["_test"]);
 const prisma = new PrismaClient();
 const id = `smoke-order-${randomUUID()}`;
 const token = `smoke-session-${randomUUID()}`;

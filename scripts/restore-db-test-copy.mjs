@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { config as loadEnv } from "dotenv";
 import mysql from "mysql2/promise";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 loadEnv();
 const backupFile = process.argv[2];
@@ -10,6 +11,8 @@ if (!sourceUrl.protocol.startsWith("mysql")) throw new Error("DATABASE_URL must 
 const sourceDb = decodeURIComponent(sourceUrl.pathname.slice(1));
 const testDb = `${sourceDb}_test`;
 if (!/^[A-Za-z0-9_]+$/.test(testDb) || !testDb.endsWith("_test")) throw new Error("Unsafe test database name");
+const targetUrl = new URL(sourceUrl); targetUrl.pathname = `/${testDb}`;
+requireConfirmedDatabase(targetUrl.toString(), process.argv, ["_test"]);
 const connectionOptions = {
   host: decodeURIComponent(sourceUrl.hostname), port: Number(sourceUrl.port || 3306),
   user: decodeURIComponent(sourceUrl.username), password: decodeURIComponent(sourceUrl.password),

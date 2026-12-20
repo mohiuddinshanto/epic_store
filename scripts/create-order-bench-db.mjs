@@ -1,5 +1,6 @@
 import mysql from "mysql2/promise";
 import { config } from "dotenv";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 config();
 const sourceUrl = new URL(process.env.DATABASE_URL ?? "");
@@ -7,6 +8,8 @@ const mainDb = decodeURIComponent(sourceUrl.pathname.slice(1));
 const sourceDb = `${mainDb}_test`;
 const benchDb = `${mainDb}_bench`;
 if (!sourceDb.endsWith("_test") || !benchDb.endsWith("_bench")) throw new Error("Expected _test source and _bench destination");
+const targetUrl = new URL(sourceUrl); targetUrl.pathname = `/${benchDb}`;
+requireConfirmedDatabase(targetUrl.toString(), process.argv, ["_bench"]);
 const connection = await mysql.createConnection({ host: sourceUrl.hostname, port: Number(sourceUrl.port || 3306), user: decodeURIComponent(sourceUrl.username), password: decodeURIComponent(sourceUrl.password), multipleStatements: true, charset: "utf8mb4" });
 try {
   const [exists] = await connection.query("SHOW DATABASES LIKE ?", [benchDb]);

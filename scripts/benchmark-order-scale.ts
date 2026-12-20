@@ -5,11 +5,12 @@ import { PrismaClient } from "@prisma/client";
 import { config as loadEnv } from "dotenv";
 import app from "../api/server";
 import { orderSearchTokens } from "../api/order-search";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 
 loadEnv();
 const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
 const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1));
-if (!/(?:_test|_bench)$/.test(databaseName)) throw new Error("Refusing benchmark: database name must end with _test or _bench");
+requireConfirmedDatabase(databaseUrl.toString(), process.argv, ["_test", "_bench"]);
 const prisma = new PrismaClient();
 const fakePrefix = "benchscale_";
 const batchSize = 1000;

@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { prisma } from "./lib/prisma.js";
+import { requireConfirmedDatabase } from "../scripts/lib/db-confirmation.mjs";
+
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv, ["_bench", "_test"]);
 
 type SeedVariation = {
   name: string;
