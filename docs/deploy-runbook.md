@@ -38,10 +38,10 @@ The commands below require the database name in `.env` to be the intended produc
 
 ## Roll back
 
-Stop application writes, then restore the recorded SQL backup with the MySQL client. The dump includes its database name, so it restores the backed-up database:
+Stop application writes, then restore the recorded SQL backup. The restore wrapper prints its target and requires the exact database confirmation:
 
 ```sh
-mysql --host=<db-host> --port=<db-port> --user=<db-user> --password < backups/<recorded-backup-file>.sql
+npm run db:restore -- backups/<recorded-backup-file>.sql --confirm-db=store_db
 ```
 
 The client prompts for the password. Verify the restored order count and migration state with the two read-only verification scripts above. Revert the application commit separately with `git revert <deployment-commit>`; do not edit migration history by hand.

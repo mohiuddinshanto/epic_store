@@ -34,6 +34,7 @@
     "benchmark:order-create": "node scripts/run-order-create-benchmark.mjs",
     "prisma:deploy:safe": "node scripts/guarded-prisma-migrate-deploy.mjs",
     "db:backup": "node scripts/backup-db.mjs",
+    "db:restore": "node scripts/restore-db.mjs",
     "smoke": "node scripts/smoke.mjs",
     "prisma:studio": "prisma studio",
     "optimize:images": "tsx scripts/optimize-existing-images.ts",
