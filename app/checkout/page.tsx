@@ -8,6 +8,7 @@ import { CheckoutSkeleton } from "../../components/skeletons";
 import { emitMeta, readMetaCookies } from "../../lib/meta-events";
 import { metaProductContent } from "../../lib/meta-content";
 import { dispatchCartUpdated } from "../../lib/cart-events";
+import { readOrderSourceCapture } from "../../api/order-source";
 import {
   FiArrowLeft,
   FiCheckCircle,
@@ -166,7 +167,7 @@ export default function CheckoutPage() {
     if (abandonTimer.current) clearTimeout(abandonTimer.current);
     abandonTimer.current = setTimeout(() => {
       fetch(apiUrl + "/api/checkout/abandoned", { method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ sessionId: checkoutSessionId, name: details.name, phone: details.phone, email: details.email, address: details.address, items: cart.map(({ name, qty, price }) => ({ name, qty, price })), total: totalAmount }) }).catch(() => {});
+        body: JSON.stringify({ sessionId: checkoutSessionId, name: details.name, phone: details.phone, email: details.email, address: details.address, items: cart.map(({ name, qty, price }) => ({ name, qty, price })), total: totalAmount, orderSource: readOrderSourceCapture() }) }).catch(() => {});
     }, 700);
   }
 
@@ -219,6 +220,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           tracking: {
             ...readMetaCookies(),
+            orderSource: readOrderSourceCapture(),
             sourceUrl: `${window.location.origin}/order-success`,
             checkoutSourceUrl: window.location.href,
             checkoutEventId: sessionStorage.getItem(`epic-checkout-event-id:${checkoutSessionId}`),
@@ -239,15 +241,20 @@ export default function CheckoutPage() {
             ),
             ...(shippingOptions.length ? { shippingOptionId: selectedShipping } : {}),
           },
-          orderItems: cart.map((item) => ({
-            productId: item.variationId ? item.id.split("__")[0] : item.id,
+          orderItems: cart.map((item) => {
+            // Older storefronts stored variation cart IDs as product__variation,
+            // while product pages store the product ID and variationId separately.
+            const [encodedProductId, encodedVariationId] = item.id.split("__");
+            const variationId = item.variationId || encodedVariationId || undefined;
+            return {
+            productId: variationId ? encodedProductId : item.id,
             name: item.name,
             qty: item.qty,
             price: item.price,
             categoryId: item.categoryId,
-            variationId: item.variationId,
+            variationId,
             sku: item.sku,
-          })),
+          }; }),
         }),
       });
 
@@ -260,6 +267,23 @@ export default function CheckoutPage() {
           dispatchCartUpdated();
           setCart(cleanCart);
           toast.error(data.error ?? "A removed product was cleared from your cart.");
+          return;
+        }
+        if (data.code === "PRODUCT_INACTIVE" && typeof data.productId === "string") {
+          const staleId = data.productId;
+          const cleanCart = cart.filter((item) => item.id !== staleId && item.id.split("__")[0] !== staleId);
+          localStorage.setItem("epic-cart", JSON.stringify(cleanCart));
+          dispatchCartUpdated();
+          setCart(cleanCart);
+          toast.error(data.error ?? "An inactive product was cleared from your cart.");
+          return;
+        }
+        if (["VARIATION_UNAVAILABLE", "INVALID_VARIATION"].includes(data.code) && typeof data.productId === "string" && typeof data.variationId === "string") {
+          const cleanCart = cart.filter((item) => !(item.id.split("__")[0] === data.productId && (item.variationId === data.variationId || item.id.split("__")[1] === data.variationId)));
+          localStorage.setItem("epic-cart", JSON.stringify(cleanCart));
+          dispatchCartUpdated();
+          setCart(cleanCart);
+          toast.error(data.error ?? "An unavailable option was cleared from your cart.");
           return;
         }
         throw new Error(data.message ?? data.error ?? "Order creation failed");

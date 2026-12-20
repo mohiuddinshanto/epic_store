@@ -18,11 +18,21 @@ import { makeSessionToken, readSessionToken, requireAuth, requireRole, requireSt
 import { decrypt, encrypt } from "./lib/crypto.js";
 import { decryptTrackingSecret, encryptTrackingSecret, maskTrackingSecret } from "./lib/tracking-crypto.js";
 import { tiktokEventProperties } from "./lib/tiktok-content.js";
+import { normalizeOrderSource, orderSourceColumns, orderSourceFromStored, type OrderSourceCapture } from "./order-source";
 import { uploadImage, deleteImage, getLocalProductsDirectory, imageContentType, isPersistentLocalStoragePath, listImages } from "./lib/storage.js";
 import { baseSkuForParts, generateVariationsForProduct, makeUniqueSku, replaceProductVariations } from "./lib/product-variations.js";
 import { resendStoredEmail, sendEmailVerification, sendNewOrderToOwner, sendOrderConfirmation, sendOrderStatusEmail, sendPasswordReset, sendTestMail } from "./lib/mailer.js";
 
 const app = express();
+function withOrderSource<T extends { shippingDetails: unknown; source?: string | null; medium?: string | null; campaign?: string | null; adContent?: string | null; placement?: string | null; clickIdType?: string | null }>(order: T) {
+  const details = order.shippingDetails && typeof order.shippingDetails === "object" ? order.shippingDetails as Record<string, unknown> : {};
+  const source = orderSourceFromStored(order, details._source);
+  return source ? { ...order, shippingDetails: { ...details, _source: source } } : order;
+}
+function visibleOrderWhere(user?: { role?: string; allowedCategories?: unknown }): Prisma.OrderWhereInput {
+  const ids = user?.role === "STAFF" && Array.isArray(user.allowedCategories) ? user.allowedCategories.filter((id): id is string => typeof id === "string") : [];
+  return ids.length ? { OR: ids.map((categoryId) => ({ orderItems: { array_contains: [{ categoryId }] } })) } : {};
+}
 const slugFromName = (value: string) =>
   value.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/(^-|-$)/g, "");
 async function uniqueProductSlug(value: string, exceptId?: string) {
@@ -82,6 +92,29 @@ function applyPublicCache(res: express.Response): void {
 }
 
 app.use(apiCompression());
+
+function redactActivityValue(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === "object" && "toJSON" in value && typeof (value as { toJSON?: unknown }).toJSON === "function") return redactActivityValue((value as { toJSON: () => unknown }).toJSON());
+  if (Array.isArray(value)) return value.map(redactActivityValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, entry]) => [
+    key,
+    /password|secret|token|api.?key|private.?key|access.?key/i.test(key) ? "[REDACTED]" : redactActivityValue(entry),
+  ]));
+}
+
+async function recordActivity(req: import("express").Request, action: string, entityType: string, entityId?: string, before?: unknown, after?: unknown) {
+  if (!req.user) return;
+  const record: Prisma.ActivityLogUncheckedCreateInput = {
+    id: randomUUID(), actorId: req.user.id, actorName: req.user.name, actorEmail: req.user.email,
+    action, entityType, entityId: entityId ?? null,
+    ...(before !== undefined && before !== null ? { before: redactActivityValue(before) as Prisma.InputJsonValue } : {}),
+    ...(after !== undefined && after !== null ? { after: redactActivityValue(after) as Prisma.InputJsonValue } : {}),
+  };
+  await prisma.activityLog.create({ data: record });
+}
+
 const legacyUploadsDirectory = process.env.UPLOADS_DIR ?? "public/uploads";
 app.use("/uploads/products", async (req, res, next) => {
   try {
@@ -126,7 +159,7 @@ const onboardingSchema = z.object({
   }),
 });
 
-const defaultFeatureFlags = { reviews: true, wishlist: true, coupons: true, cod: true, addToCart: true, checkoutEmail: false, bottomNav: true };
+const defaultFeatureFlags = { reviews: true, wishlist: true, coupons: true, cod: true, addToCart: true, checkoutEmail: false, bottomNav: true, treatFacebookTrafficAsPaid: false };
 
 const defaultCheckoutForm = {
   name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed" },
@@ -308,6 +341,17 @@ app.get("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async
   res.json({ ...s, orderStatusOptions: trackingStatus.options, metaAccessToken: maskTrackingSecret(s.metaAccessTokenEncrypted), tiktokAccessToken: maskTrackingSecret(s.tiktokAccessTokenEncrypted), gaApiSecret: maskTrackingSecret(s.gaApiSecretEncrypted), metaAccessTokenEncrypted: undefined, tiktokAccessTokenEncrypted: undefined, gaApiSecretEncrypted: undefined });
 });
 
+app.get("/api/admin/settings/tracking/reveal/:field", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const field = String(req.params.field);
+  const columns: Record<string, string> = { metaAccessToken: "metaAccessTokenEncrypted", tiktokAccessToken: "tiktokAccessTokenEncrypted", gaApiSecret: "gaApiSecretEncrypted" };
+  const column = columns[field];
+  if (!column) return res.status(404).json({ error: "Secret field not found" });
+  const setting = await getTrackingSettings();
+  const value = decryptTrackingSecret((setting as unknown as Record<string, string | null>)[column]);
+  if (!value) return res.status(404).json({ error: "No saved secret" });
+  res.set("Cache-Control", "no-store").json({ value });
+});
+
 app.put("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async (req, res) => {
   const schema = z.object({
     googleSiteVerification: z.string().max(500).nullable().optional(), fbDomainVerification: z.string().max(500).nullable().optional(),
@@ -319,6 +363,7 @@ app.put("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async
     clarityEnabled: z.boolean().optional(), clarityProjectId: z.string().max(100).refine(v => !v || /^[A-Z0-9]{4,32}$/i.test(v)).nullable().optional(),
   }).strict().safeParse(req.body);
   if (!schema.success) return res.status(400).json({ error: "Invalid tracking settings", details: schema.error.flatten() });
+  const before = await getTrackingSettings();
   const { metaAccessToken, gaApiSecret, tiktokAccessToken, ...data } = schema.data;
   const updateData: Record<string, unknown> = { ...data };
   const metaToken = maskSecretInput(metaAccessToken), gaSecret = maskSecretInput(gaApiSecret), tiktokToken = maskSecretInput(tiktokAccessToken);
@@ -326,6 +371,7 @@ app.put("/api/admin/settings/tracking", requireAuth, requireRole("ADMIN"), async
   if (gaSecret) updateData.gaApiSecretEncrypted = encryptTrackingSecret(gaSecret);
   if (tiktokToken) updateData.tiktokAccessTokenEncrypted = encryptTrackingSecret(tiktokToken);
   const saved = await prisma.trackingSetting.upsert({ where: { id: 1 }, create: { id: 1, ...updateData } as Prisma.TrackingSettingUncheckedCreateInput, update: updateData });
+  await recordActivity(req, "UPDATE_SETTINGS", "Tracking", "1", before, saved);
   res.json({ ...saved, orderStatusOptions: trackingStatus.options, metaAccessToken: maskTrackingSecret(saved.metaAccessTokenEncrypted), tiktokAccessToken: maskTrackingSecret(saved.tiktokAccessTokenEncrypted), gaApiSecret: maskTrackingSecret(saved.gaApiSecretEncrypted), metaAccessTokenEncrypted: undefined, tiktokAccessTokenEncrypted: undefined, gaApiSecretEncrypted: undefined });
 });
 
@@ -359,7 +405,7 @@ app.get("/api/store/checkout-options", async (_req, res) => {
 app.get("/api/categories", async (_req, res) => {
   const categories = await cached("categories:all", 60_000, () =>
     prisma.category.findMany({
-      include: { _count: { select: { products: { where: { isActive: true } }, productLinks: { where: { product: { isActive: true } } } } } },
+      include: { _count: { select: { products: { where: { isActive: true, deletedAt: null } }, productLinks: { where: { product: { isActive: true, deletedAt: null } } } } } },
       orderBy: { name: "asc" },
     }),
   );
@@ -470,7 +516,7 @@ app.get("/api/products", async (req, res) => {
       }
     }
 
-    const where: Prisma.ProductWhereInput = { isActive: true, ...categoryFilter };
+    const where: Prisma.ProductWhereInput = { isActive: true, deletedAt: null, ...categoryFilter };
 
     if (!wantsPagination) {
       const result = await queryProductList(where);
@@ -516,7 +562,7 @@ app.get("/api/products/:slug", async (req, res) => {
         },
       },
     });
-    return found && found.isActive ? found : null;
+    return found && found.isActive && !found.deletedAt ? found : null;
   });
   if (!product) {
     purgeCache(cacheKey);
@@ -544,7 +590,7 @@ app.post("/api/auth/sign-up", rateLimit({ windowMs: 15 * 60_000, max: 10, messag
   res.status(201).json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
 });
 
-app.post("/api/auth/sign-in", rateLimit({ windowMs: 15 * 60_000, max: 20, message: "Too many sign-in attempts. Please try again later." }), async (req, res) => {
+app.post("/api/auth/sign-in", rateLimit({ windowMs: 15 * 60_000, max: 10, message: "Too many sign-in attempts from this network. Please try again later." }), rateLimit({ windowMs: 15 * 60_000, max: 5, keyGenerator: (req) => String(req.body?.email ?? "missing").trim().toLowerCase(), message: "Too many attempts for this account. Please try again later." }), async (req, res) => {
   const data = credentialsSchema.safeParse(req.body);
   if (!data.success) return res.status(400).json({ error: "Invalid credentials" });
   const user = await prisma.user.findUnique({ where: { email: data.data.email } });
@@ -676,6 +722,10 @@ app.get("/api/account/orders", requireAuth, async (req, res) => {
 app.get("/api/admin/push/key", requireAuth, requireRole("ADMIN", "STAFF"), (_req, res) => {
   res.json({ publicKey: process.env.VAPID_PUBLIC_KEY ?? "", enabled: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) });
 });
+app.get("/api/admin/push/status", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: req.user!.id }, select: { endpoint: true } });
+  res.json({ subscribed: subscriptions.length > 0, enabled: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) });
+});
 app.post("/api/admin/push/subscribe", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
   const parsed = z.object({ endpoint: z.string().url().max(768), keys: z.object({ p256dh: z.string().min(1).max(255), auth: z.string().min(1).max(255) }) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid push subscription" });
@@ -689,23 +739,63 @@ app.delete("/api/admin/push/subscribe", requireAuth, requireRole("ADMIN", "STAFF
   res.json({ ok: true });
 });
 
+async function pushOne(item: { id: string; userId: string; endpoint: string; p256dh: string; auth: string }, eventKey: string, payload: { title: string; body: string; url: string; tag: string }) {
+  if (await prisma.pushNotificationEvent.findUnique({ where: { userId_eventKey: { userId: item.userId, eventKey } }, select: { id: true } })) return;
+  try {
+    await webpush.sendNotification({ endpoint: item.endpoint, keys: { p256dh: item.p256dh, auth: item.auth } }, JSON.stringify(payload));
+    await prisma.pushNotificationEvent.create({ data: { userId: item.userId, eventKey } });
+  } catch (error) {
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (statusCode === 404 || statusCode === 410) await prisma.pushSubscription.deleteMany({ where: { endpoint: item.endpoint } }).catch(() => {});
+    else console.error("admin push failed:", error);
+  }
+}
+
+app.post("/api/admin/push/test", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) return res.status(503).json({ error: "Push is not configured. Set the VAPID environment variables." });
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@example.com", process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+  const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: req.user!.id } });
+  if (!subscriptions.length) return res.status(404).json({ error: "Enable notifications on this device first." });
+  await Promise.all(subscriptions.map((item) => pushOne(item, `test:${randomUUID()}`, { title: "YesFashion Admin test", body: "Push notifications are working on this device.", url: "/admin", tag: "admin-test" })));
+  res.json({ ok: true, sent: subscriptions.length });
+});
+
+async function adminPushSubscriptions() {
+  const subscriptions = await prisma.pushSubscription.findMany();
+  const admins = await prisma.user.findMany({ where: { id: { in: subscriptions.map((item) => item.userId) }, role: { in: ["ADMIN", "STAFF"] } }, select: { id: true } });
+  const allowed = new Set(admins.map((user) => user.id));
+  return subscriptions.filter((item) => allowed.has(item.userId));
+}
+
 async function notifyAdminsOfOrder(orderId: string, total: number) {
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) return;
   try {
     webpush.setVapidDetails(VAPID_SUBJECT || "mailto:admin@example.com", VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-    const subscriptions = await prisma.pushSubscription.findMany();
-    await Promise.all(subscriptions.map(async (item) => {
-      try {
-        await webpush.sendNotification({ endpoint: item.endpoint, keys: { p256dh: item.p256dh, auth: item.auth } }, JSON.stringify({ title: "à¦¨à¦¤à§à¦¨ à¦…à¦°à§à¦¡à¦¾à¦° à¦à¦¸à§‡à¦›à§‡", body: `à¦…à¦°à§à¦¡à¦¾à¦° #${orderId.slice(0, 8).toUpperCase()} Â· à§³${total.toLocaleString("en-BD")}`, url: "/admin" }));
-      } catch (error) {
-        if ((error as { statusCode?: number }).statusCode === 404 || (error as { statusCode?: number }).statusCode === 410) await prisma.pushSubscription.delete({ where: { endpoint: item.endpoint } }).catch(() => {});
-        else console.error("order push failed:", error);
-      }
-    }));
+    const subscriptions = await adminPushSubscriptions();
+    await Promise.all(subscriptions.map((item) => pushOne(item, `new-order:${orderId}`, { title: "New order received", body: `Order #${orderId.slice(0, 8).toUpperCase()} · ৳${total.toLocaleString("en-BD")}`, url: `/admin?section=orders&orderId=${encodeURIComponent(orderId)}`, tag: `new-order-${orderId}` })));
   } catch (error) { console.error("order push delivery failed:", error); }
 }
 
+let pushSweepRunning = false;
+async function notifyAdminBacklogAndStock() {
+  if (pushSweepRunning || !process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) return;
+  pushSweepRunning = true;
+  try {
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@example.com", process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+    const cutoff = new Date(Date.now() - 2 * 86400000);
+    const [pending, lowStock, subscriptions] = await Promise.all([
+      prisma.order.findMany({ where: { deletedAt: null, status: "PENDING", createdAt: { lt: cutoff } }, select: { id: true }, take: 250 }),
+      prisma.product.findMany({ where: { deletedAt: null, manageStock: true, stock: { lte: 5 }, isActive: true }, select: { id: true, name: true, stock: true }, take: 250 }),
+      adminPushSubscriptions(),
+    ]);
+    await Promise.all(subscriptions.flatMap((subscription) => [
+      ...pending.map((order) => pushOne(subscription, `pending-over-2d:${order.id}`, { title: "Order pending over 2 days", body: `Order #${order.id.slice(0, 8).toUpperCase()} still needs attention.`, url: `/admin?section=orders&orderId=${encodeURIComponent(order.id)}`, tag: `pending-${order.id}` })),
+      ...lowStock.map((product) => pushOne(subscription, `low-stock:${product.id}`, { title: "Low stock alert", body: `${product.name}: ${product.stock} left.`, url: "/admin?section=products", tag: `low-stock-${product.id}` })),
+    ]));
+  } catch (error) { console.error("admin alert sweep failed:", error); }
+  finally { pushSweepRunning = false; }
+}
 const sha256 = (value: string) => createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
 
 async function sendAdminTrackingPurchase(order: { id: string; ipAddress: string; customerId: string | null; status: string; shippingDetails: unknown; orderItems: unknown; totalAmount: unknown; createdAt: Date }, req: express.Request) {
@@ -911,10 +1001,15 @@ app.post("/api/checkout/abandoned", rateLimit({ windowMs: 10 * 60_000, max: 60 }
     name: z.string().max(191).optional(), phone: z.string().max(32).optional(), email: z.string().max(191).optional(), address: z.string().max(2000).optional(),
     items: z.array(z.object({ name: z.string().max(191), qty: z.number().int().positive(), price: z.number().nonnegative() })).max(50),
     total: z.number().nonnegative(),
+    orderSource: z.object({ currentTouch: z.record(z.string(), z.unknown()).optional(), firstTouch: z.record(z.string(), z.unknown()).optional(), lastNonDirectTouch: z.record(z.string(), z.unknown()).optional() }).optional(),
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid checkout snapshot" });
   const d = parsed.data;
-  await prisma.abandonedCheckout.upsert({ where: { sessionId: d.sessionId }, create: { ...d, total: d.total, items: d.items as Prisma.InputJsonValue }, update: { name: d.name, phone: d.phone, email: d.email, address: d.address, total: d.total, items: d.items as Prisma.InputJsonValue, updatedAt: new Date() } });
+  const snapshot = normalizeOrderSource(d.orderSource ?? { currentTouch: { referrer: req.get("referer") ?? undefined } }, { userAgent: req.get("user-agent") ?? undefined });
+  const columns = orderSourceColumns(snapshot);
+  const sourceData = { referrer: snapshot.referrer, landingPage: snapshot.landingPage, clickIdValue: snapshot.clickIdValue, inAppBrowser: snapshot.inAppBrowser, facebookPaidEligible: snapshot.facebookPaidEligible, firstTouch: snapshot.firstTouch, lastNonDirectTouch: snapshot.lastNonDirectTouch };
+  const { orderSource: _orderSource, ...checkout } = d;
+  await prisma.abandonedCheckout.upsert({ where: { sessionId: d.sessionId }, create: { ...checkout, ...columns, sourceData: sourceData as Prisma.InputJsonValue, total: d.total, items: d.items as Prisma.InputJsonValue }, update: { name: d.name, phone: d.phone, email: d.email, address: d.address, ...columns, sourceData: sourceData as Prisma.InputJsonValue, total: d.total, items: d.items as Prisma.InputJsonValue, updatedAt: new Date() } });
   res.json({ ok: true });
 });
 
@@ -922,8 +1017,8 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   const schema = z.object({
     paymentMethod: z.string().min(2),
     couponId: z.string().optional(),
-    checkoutSessionId: z.string().max(64).optional(),
-    tracking: z.object({ fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), ttclid: z.string().max(1000).optional(), ttp: z.string().max(255).optional(), sourceUrl: z.string().url().max(2048).optional(), checkoutSourceUrl: z.string().url().max(2048).optional(), checkoutEventId: z.string().uuid().optional(), checkoutEventTime: z.number().int().positive().optional(), checkoutData: z.record(z.string(), z.unknown()).optional() }).optional(),
+    checkoutSessionId: z.string().min(16).max(64).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+    tracking: z.object({ fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), ttclid: z.string().max(1000).optional(), ttp: z.string().max(255).optional(), sourceUrl: z.string().url().max(2048).optional(), checkoutSourceUrl: z.string().url().max(2048).optional(), checkoutEventId: z.string().uuid().optional(), checkoutEventTime: z.number().int().positive().optional(), checkoutData: z.record(z.string(), z.unknown()).optional(), orderSource: z.record(z.string(), z.unknown()).optional() }).optional(),
     shippingDetails: z.record(z.string(), z.unknown()),
     orderItems: z
       .array(
@@ -938,9 +1033,13 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid order payload", issues: parsed.error.flatten() });
+  if (parsed.data.checkoutSessionId) {
+    const existingOrder = await prisma.order.findUnique({ where: { checkoutSessionId: parsed.data.checkoutSessionId } });
+    if (existingOrder) return res.status(200).json({ ...existingOrder, idempotentReplay: true });
+  }
 
   class OrderRequestError extends Error {
-    constructor(public status: number, message: string, public code?: string, public productId?: string) { super(message); }
+    constructor(public status: number, message: string, public code?: string, public productId?: string, public variationId?: string) { super(message); }
   }
 
   const token = readSessionToken(req);
@@ -971,12 +1070,29 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
     ...(parsed.data.tracking?.ttp ? { ttp: parsed.data.tracking.ttp } : {}),
   };
   if (Object.keys(tiktokAttribution).length) orderShippingDetails._tracking = tiktokAttribution;
+  const clientSource = parsed.data.tracking?.orderSource as OrderSourceCapture | undefined;
+  const currentTouch = clientSource?.currentTouch ?? {
+    landingPage: parsed.data.tracking?.checkoutSourceUrl,
+    referrer: req.get("referer") ?? undefined,
+    capturedAt: Date.now(),
+  };
+  const sourceSnapshot = normalizeOrderSource({
+    currentTouch,
+    firstTouch: clientSource?.firstTouch,
+    lastNonDirectTouch: clientSource?.lastNonDirectTouch,
+  }, { userAgent: req.get("user-agent") ?? undefined });
+  orderShippingDetails._source = sourceSnapshot;
   const savedForm = (storeConfig?.checkoutForm as Record<string, Record<string, unknown>> | null) ?? {};
   for (const [key, defaults] of Object.entries(defaultCheckoutForm)) {
     const field = { ...defaults, ...(savedForm[key] ?? {}) };
     if (field.enabled && field.required && (typeof shippingDetails[key] !== "string" || !String(shippingDetails[key]).trim())) {
       return res.status(400).json({ error: `${field.label} is required.` });
     }
+  }
+  const submittedPhone = String(shippingDetails.phone ?? "").trim();
+  const phoneDigits = submittedPhone.replace(/[\s()+-]/g, "");
+  if (submittedPhone && !/^(?:01[3-9]\d{8}|8801[3-9]\d{8})$/.test(phoneDigits)) {
+    return res.status(400).json({ error: "Enter a valid Bangladesh mobile number (01XXXXXXXXX or 8801XXXXXXXXX).", code: "INVALID_PHONE" });
   }
 
   const ipAddress = req.ip || "127.0.0.1";
@@ -998,30 +1114,30 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
       let subtotalCents = 0;
 
       for (const item of requestedItems.values()) {
-        const product = await tx.product.findUnique({ where: { id: item.productId }, include: { categoryLinks: { select: { categoryId: true } } } });
-        if (!product) throw new OrderRequestError(404, `A product in your cart was removed or no longer exists. It has been removed from your cart.`, "PRODUCT_REMOVED", item.productId);
-        if (!product.isActive) throw new OrderRequestError(409, `${product.name} is currently inactive and cannot be ordered.`, "PRODUCT_INACTIVE", product.id);
+        const product = await tx.product.findFirst({ where: { id: item.productId, deletedAt: null }, include: { categoryLinks: { select: { categoryId: true } } } });
+        if (!product) throw new OrderRequestError(404, `A product in your cart (ID ${item.productId}) was removed or no longer exists. It has been removed from your cart.`, "PRODUCT_REMOVED", item.productId);
+        if (!product.isActive) throw new OrderRequestError(409, `${product.name} is inactive and was removed from your cart.`, "PRODUCT_INACTIVE", product.id);
 
         let unitPrice: number;
         let name = product.name;
         let sku = product.sku ?? undefined;
         if (product.productType === "VARIABLE") {
-          if (!item.variationId) throw new OrderRequestError(400, `Choose an option for ${product.name}.`);
+          if (!item.variationId) throw new OrderRequestError(400, `Choose an option for ${product.name}.`, "VARIATION_REQUIRED", product.id);
           const variation = await tx.productVariation.findFirst({ where: { id: item.variationId, productId: product.id, status: "active" } });
-          if (!variation) throw new OrderRequestError(409, `The selected size or option for ${product.name} is no longer available. Please choose another option.`);
+          if (!variation) throw new OrderRequestError(409, `The selected size or option for ${product.name} is no longer available and was removed from your cart.`, "VARIATION_UNAVAILABLE", product.id, item.variationId);
           unitPrice = variation.salePrice !== null && Number(variation.salePrice) < Number(variation.price) ? cents(variation.salePrice) : cents(variation.price);
           name = `${product.name} (${variation.name})`;
           sku = variation.sku ?? sku;
           if (variation.manageStock) {
             const updated = await tx.productVariation.updateMany({ where: { id: variation.id, productId: product.id, status: "active", stock: { gte: item.qty } }, data: { stock: { decrement: item.qty } } });
-            if (updated.count !== 1) throw new OrderRequestError(409, `${name} is out of stock.`);
+            if (updated.count !== 1) throw new OrderRequestError(409, `${name} is out of stock. Reduce the quantity or choose another option.`, "OUT_OF_STOCK", product.id, variation.id);
           }
         } else {
-          if (item.variationId) throw new OrderRequestError(400, `The selected option for ${product.name} is invalid.`);
+          if (item.variationId) throw new OrderRequestError(400, `The selected option for ${product.name} is invalid. Remove it and add the product again.`, "INVALID_VARIATION", product.id, item.variationId);
           unitPrice = product.salePrice !== null && Number(product.salePrice) < Number(product.price) ? cents(product.salePrice) : cents(product.price);
           if (product.manageStock) {
             const updated = await tx.product.updateMany({ where: { id: product.id, isActive: true, stock: { gte: item.qty } }, data: { stock: { decrement: item.qty } } });
-            if (updated.count !== 1) throw new OrderRequestError(409, `${product.name} is out of stock.`);
+            if (updated.count !== 1) throw new OrderRequestError(409, `${product.name} is out of stock. Reduce the quantity or check back later.`, "OUT_OF_STOCK", product.id);
           }
         }
 
@@ -1073,23 +1189,33 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
         couponId = coupon.id;
       }
 
-      return tx.order.create({
+      const createdOrder = await tx.order.create({
         data: {
           paymentMethod: parsed.data.paymentMethod,
+          checkoutSessionId: parsed.data.checkoutSessionId,
           subtotal: asMoney(subtotalCents),
           shippingCharge: asMoney(shippingCents),
           discountAmount: asMoney(discountCents),
           totalAmount: asMoney(Math.max(0, subtotalCents - discountCents + shippingCents)),
           couponId,
           shippingDetails: orderShippingDetails as Prisma.InputJsonValue,
+          ...orderSourceColumns(sourceSnapshot),
+          customerName: String(orderShippingDetails.name ?? "").slice(0, 191) || null,
+          customerPhone: String(orderShippingDetails.phone ?? "").slice(0, 32) || null,
           orderItems: normalizedItems as Prisma.InputJsonValue,
           ipAddress,
           customerId,
         },
       });
+      await tx.orderStatusHistory.create({ data: { orderId: createdOrder.id, toStatus: createdOrder.status, paymentStatus: createdOrder.paymentStatus } });
+      return createdOrder;
     });
   } catch (error) {
-    if (error instanceof OrderRequestError) return res.status(error.status).json({ error: error.message, code: error.code, productId: error.productId });
+    if (error instanceof OrderRequestError) return res.status(error.status).json({ error: error.message, code: error.code, productId: error.productId, variationId: error.variationId });
+    if (parsed.data.checkoutSessionId && error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
+      const existingOrder = await prisma.order.findUnique({ where: { checkoutSessionId: parsed.data.checkoutSessionId } });
+      if (existingOrder) return res.status(200).json({ ...existingOrder, idempotentReplay: true });
+    }
     throw error;
   }
 
@@ -1136,39 +1262,56 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
 
 // --- ADMIN API ENDPOINTS ---
 
+const dashboardAggregateCache = new Map<string, { expiresAt: number; value: unknown }>();
+
 app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
   const days = Math.min(30, Math.max(7, Number(req.query.days) || 7));
-  const now = new Date(); const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const now = new Date(); const today = new Date(`${now.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })}T00:00:00+06:00`);
   const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
   const from = new Date(today); from.setDate(from.getDate() - days + 1);
   const requestedDate = typeof req.query.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : null;
+  const preset = typeof req.query.preset === "string" ? req.query.preset : "date";
   const selectedStart = requestedDate ? new Date(`${requestedDate}T00:00:00+06:00`) : today;
-  const selectedEnd = new Date(selectedStart); selectedEnd.setDate(selectedEnd.getDate() + 1);
-  const [productCount, lowStock, customers, pendingReviews, statusGroups, paymentGroups, allRevenue, todayStats, yesterdayStats, pendingStats, codOutstanding, recentOrders, oldPending, deliveredUnpaid, confirmedUnsent, trendRows, selectedOrders, selectedCheckouts, paidOrders, priorDayOrders, priorDayTotals, selectedStatusGroups, selectedDateTotals, pendingRevenue] = await Promise.all([
-    prisma.product.count(),
-    prisma.product.findMany({ where: { manageStock: true, stock: { lte: 5 } }, select: { id: true, name: true, stock: true }, take: 20 }),
+  let selectedEnd = new Date(selectedStart.getTime() + 86400000);
+  if (preset === "yesterday") { selectedStart.setTime(today.getTime() - 86400000); selectedEnd = new Date(today); }
+  else if (preset === "7days") { selectedStart.setTime(today.getTime() - 6 * 86400000); selectedEnd = new Date(today.getTime() + 86400000); }
+  else if (preset === "month") { selectedStart.setTime(new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }).slice(0, 7)}-01T00:00:00+06:00`).getTime()); selectedEnd = new Date(today.getTime() + 86400000); }
+  const cacheKey = `${req.user?.id ?? req.user?.role}:${days}:${preset}:${requestedDate ?? ""}`;
+  const dashboardCached = dashboardAggregateCache.get(cacheKey);
+  if (dashboardCached && dashboardCached.expiresAt > Date.now()) return res.json(dashboardCached.value);
+  const dhakaToday = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) + "T00:00:00+06:00");
+  const dhakaTomorrow = new Date(dhakaToday.getTime() + 86400000);
+  const twoDaysAgo = new Date(dhakaToday.getTime() - 2 * 86400000);
+  const scopedCategories = req.user?.role === "STAFF" && Array.isArray(req.user.allowedCategories) ? req.user.allowedCategories.filter((id): id is string => typeof id === "string") : [];
+  const dashboardScope: Prisma.OrderWhereInput = scopedCategories.length ? { OR: scopedCategories.map((categoryId) => ({ orderItems: { array_contains: [{ categoryId }] } })) } : {};
+  const rawCategoryFilter = scopedCategories.length ? Prisma.sql` AND (${Prisma.join(scopedCategories.map((categoryId) => Prisma.sql`JSON_CONTAINS(o.orderItems, JSON_OBJECT('categoryId', ${categoryId}))`), " OR ")})` : Prisma.empty;
+  const [productCount, lowStock, customers, pendingReviews, statusGroups, paymentGroups, allRevenue, todayStats, yesterdayStats, pendingStats, codOutstanding, recentOrders, oldPending, deliveredUnpaid, confirmedUnsent, trendRows, selectedOrders, selectedCheckouts, paidOrders, priorDayOrders, priorDayTotals, selectedStatusGroups, selectedDateTotals, pendingRevenue, hotProductRows, repeatCustomerRows] = await Promise.all([
+    prisma.product.count({ where: { deletedAt: null } }),
+    prisma.product.findMany({ where: { deletedAt: null, manageStock: true, stock: { lte: 5 } }, select: { id: true, name: true, stock: true }, take: 20 }),
     prisma.user.count({ where: { role: "CUSTOMER" } }),
     prisma.review.count({ where: { isApproved: false } }),
-    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.groupBy({ by: ["paymentStatus"], where: { deletedAt: null, createdAt: { gte: from } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null }, _count: { _all: true }, _avg: { totalAmount: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: today } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: yesterday, lt: today }, status: { not: "CANCELLED" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, status: "PENDING" }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.findMany({ where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 100, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
-    prisma.order.findMany({ where: { deletedAt: null, status: "PENDING", createdAt: { lt: new Date(Date.now() - 2 * 86400000) } }, orderBy: { createdAt: "asc" }, take: 20 }),
-    prisma.order.findMany({ where: { deletedAt: null, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, orderBy: { createdAt: "desc" }, take: 20 }),
-    prisma.order.findMany({ where: { deletedAt: null, status: "CONFIRMED", courierTrackingId: null }, orderBy: { createdAt: "desc" }, take: 20 }),
-    prisma.$queryRaw<Array<{ day: Date; gross: unknown; paid: unknown }>>`SELECT DATE(createdAt) AS day, SUM(totalAmount) AS gross, SUM(CASE WHEN paymentStatus = 'PAID' THEN totalAmount ELSE 0 END) AS paid FROM \`Order\` WHERE deletedAt IS NULL AND createdAt >= ${from} GROUP BY DATE(createdAt) ORDER BY day ASC`,
-    prisma.order.findMany({ where: { deletedAt: null, createdAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { createdAt: "desc" }, take: 500, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
-    prisma.abandonedCheckout.findMany({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { updatedAt: "desc" }, take: 500 }),
-    prisma.order.aggregate({ where: { deletedAt: null, paymentStatus: "PAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.findMany({ where: { deletedAt: null, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 500, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, _sum: { totalAmount: true } }),
-    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true }, _avg: { totalAmount: true } }),
-    prisma.order.aggregate({ where: { deletedAt: null, status: { in: ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED"] }, paymentStatus: "UNPAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null, ...dashboardScope }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.groupBy({ by: ["paymentStatus"], where: { deletedAt: null, ...dashboardScope, createdAt: { gte: from } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope }, _count: { _all: true }, _avg: { totalAmount: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: today } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: yesterday, lt: today }, status: { not: "CANCELLED" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "PENDING" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, status: "PENDING", createdAt: { lt: new Date(Date.now() - 2 * 86400000) } }, orderBy: { createdAt: "asc" }, take: 20 }),
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, orderBy: { createdAt: "desc" }, take: 20 }),
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, status: "CONFIRMED", courierTrackingId: null }, orderBy: { createdAt: "desc" }, take: 20 }),
+    prisma.$queryRaw<Array<{ day: Date; gross: unknown; paid: unknown }>>`SELECT DATE(DATE_ADD(o.createdAt, INTERVAL 6 HOUR)) AS day, SUM(o.totalAmount) AS gross, SUM(CASE WHEN o.paymentStatus = 'PAID' THEN o.totalAmount ELSE 0 END) AS paid FROM \`Order\` o WHERE o.deletedAt IS NULL AND o.createdAt >= ${selectedStart} AND o.createdAt < ${selectedEnd}${rawCategoryFilter} GROUP BY DATE(DATE_ADD(o.createdAt, INTERVAL 6 HOUR)) ORDER BY day ASC`,
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true, source: true, medium: true, campaign: true, adContent: true, placement: true, clickIdType: true } }),
+    prisma.abandonedCheckout.findMany({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, orderBy: { updatedAt: "desc" }, take: 100 }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, paymentStatus: "PAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.findMany({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: new Date(selectedStart.getTime() - 86400000), lt: selectedStart }, status: { not: "CANCELLED" } }, _sum: { totalAmount: true } }),
+    prisma.order.groupBy({ by: ["status"], where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { totalAmount: true }, _avg: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: { in: ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED"] }, paymentStatus: "UNPAID" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.$queryRaw<Array<{ name: string; qty: unknown }>>`SELECT items.productName AS name, SUM(items.quantity) AS qty FROM \`Order\` o JOIN JSON_TABLE(o.orderItems, '$[*]' COLUMNS (productName VARCHAR(191) PATH '$.name', quantity INT PATH '$.qty')) items WHERE o.deletedAt IS NULL AND o.status <> 'CANCELLED' AND o.createdAt >= ${new Date(today.getTime() - 29 * 86400000)} AND o.createdAt < ${new Date(today.getTime() + 86400000)}${rawCategoryFilter} GROUP BY items.productName ORDER BY qty DESC LIMIT 5`,
+    prisma.$queryRaw<Array<{ name: string; phone: string; count: bigint }>>`SELECT o.customerName AS name, o.customerPhone AS phone, COUNT(*) AS count FROM \`Order\` o WHERE o.deletedAt IS NULL AND o.status <> 'CANCELLED' AND o.customerPhone IS NOT NULL AND o.createdAt >= ${new Date(today.getTime() - 29 * 86400000)} AND o.createdAt < ${new Date(today.getTime() + 86400000)}${rawCategoryFilter} GROUP BY o.customerPhone, o.customerName HAVING COUNT(*) > 1 ORDER BY count DESC LIMIT 5`,
   ]);
   const visible = req.user?.role === "ADMIN" ? (orders: typeof recentOrders) => orders : (orders: typeof recentOrders) => orders.filter((order) => staffCanAccessOrderItems(req.user!, order.orderItems));
   const byPayment = Object.fromEntries(paymentGroups.map((g) => [g.paymentStatus, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
@@ -1176,21 +1319,53 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
   const selectedStatusCounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, g._count._all]));
   const selectedStatusAmounts = Object.fromEntries(selectedStatusGroups.map((g) => [g.status, Number(g._sum.totalAmount ?? 0)]));
   const allTimeStatusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, { count: g._count._all, amount: Number(g._sum.totalAmount ?? 0) }]));
-  const incompleteCheckout = await prisma.abandonedCheckout.aggregate({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { total: true } });
+  const [incompleteCheckout, todoPending, todoConfirmed, todoHold, todoCod, todoOldPending, todoIncomplete] = await Promise.all([
+    prisma.abandonedCheckout.aggregate({ where: { convertedAt: null, updatedAt: { gte: selectedStart, lt: selectedEnd } }, _count: { _all: true }, _sum: { total: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "PENDING" }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "CONFIRMED", courierTrackingId: null }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "HOLD", followUpAt: { not: null, lt: dhakaTomorrow } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, status: "PENDING", createdAt: { lt: twoDaysAgo } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+    prisma.abandonedCheckout.aggregate({ where: { convertedAt: null, updatedAt: { gte: dhakaToday, lt: dhakaTomorrow } }, _count: { _all: true }, _sum: { total: true } }),
+  ]);
   const priorDayStart = new Date(selectedStart); priorDayStart.setDate(priorDayStart.getDate() - 1);
-  const yesterdayNonCancelled = await prisma.order.count({ where: { deletedAt: null, createdAt: { gte: priorDayStart, lt: selectedStart }, status: { not: "CANCELLED" } } });
-  res.json({ products: productCount, customers, pendingReviews, recentOrders: visible(recentOrders), lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
+  const yesterdayNonCancelled = await prisma.order.count({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: priorDayStart, lt: selectedStart }, status: { not: "CANCELLED" } } });
+  const dashboard = { products: productCount, customers, pendingReviews, recentOrders: visible(recentOrders).map(withOrderSource), lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
     totalOrders: allRevenue._count._all, totalOrderAmount: Number(allRevenue._sum.totalAmount ?? 0), averageOrderValue: Number(allRevenue._avg.totalAmount ?? 0), today: { count: todayStats._count._all, gross: Number(todayStats._sum.totalAmount ?? 0) }, yesterday: { count: yesterdayStats._count._all, gross: Number(yesterdayStats._sum.totalAmount ?? 0) }, pending: { count: pendingStats._count._all, amount: Number(pendingStats._sum.totalAmount ?? 0) }, codOutstanding: { count: codOutstanding._count._all, amount: Number(codOutstanding._sum.totalAmount ?? 0) },
-    selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: visibleSelected, selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0), priorDayOrders: visible(priorDayOrders),
+    selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: visibleSelected.map(withOrderSource), selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0), priorDayOrders: visible(priorDayOrders),
     allTimeStatusCounts, incompleteCheckout: { count: incompleteCheckout._count._all, amount: Number(incompleteCheckout._sum.total ?? 0) }, pendingRevenue: { count: pendingRevenue._count._all, amount: Number(pendingRevenue._sum.totalAmount ?? 0) },
     paidOrders: { count: paidOrders._count._all, amount: Number(paidOrders._sum.totalAmount ?? 0) },
-    alerts: { oldPending: visible(oldPending), deliveredUnpaid: visible(deliveredUnpaid), confirmedUnsent: visible(confirmedUnsent) }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })) });
+    todayTodo: { pending: { count: todoPending._count._all, amount: Number(todoPending._sum.totalAmount ?? 0) }, confirmed: { count: todoConfirmed._count._all, amount: Number(todoConfirmed._sum.totalAmount ?? 0) }, hold: { count: todoHold._count._all, amount: Number(todoHold._sum.totalAmount ?? 0) }, cod: { count: todoCod._count._all, amount: Number(todoCod._sum.totalAmount ?? 0) }, oldPending: { count: todoOldPending._count._all, amount: Number(todoOldPending._sum.totalAmount ?? 0) }, incomplete: { count: todoIncomplete._count._all, amount: Number(todoIncomplete._sum.total ?? 0) } },
+    alerts: { oldPending: visible(oldPending), deliveredUnpaid: visible(deliveredUnpaid), confirmedUnsent: visible(confirmedUnsent) }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })), hotProducts: hotProductRows.map((row) => [row.name, Number(row.qty)] as [string, number]), repeatCustomers: repeatCustomerRows.map((row) => ({ name: row.name ?? "Guest", count: Number(row.count) })) };
+  if (dashboardAggregateCache.size > 100) for (const [key, entry] of dashboardAggregateCache) if (entry.expiresAt <= Date.now()) dashboardAggregateCache.delete(key);
+  dashboardAggregateCache.set(cacheKey, { value: dashboard, expiresAt: Date.now() + 30_000 });
+  res.json(dashboard);
 });
 
 app.get("/api/admin/dashboard/list", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
   const metric = typeof req.query.metric === "string" ? req.query.metric : "";
   const date = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+06:00`) : null;
   const from = date(req.query.from), toDate = date(req.query.to), to = toDate ? new Date(toDate.getTime() + 86400000) : null;
+  const dayStart = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) + "T00:00:00+06:00");
+  const dayEnd = new Date(dayStart.getTime() + 86400000);
+  const todoMetrics: Record<string, Prisma.OrderWhereInput> = {
+    TODO_PENDING: { status: "PENDING" },
+    TODO_CONFIRMED: { status: "CONFIRMED", courierTrackingId: null },
+    TODO_HOLD: { status: "HOLD", followUpAt: { not: null, lt: dayEnd } },
+    TODO_COD: { status: "DELIVERED", paymentMethod: "COD", paymentStatus: { not: "PAID" } },
+    TODO_OLD_PENDING: { status: "PENDING", createdAt: { lt: new Date(dayStart.getTime() - 2 * 86400000) } },
+  };
+  if (metric === "TODO_INCOMPLETE") {
+    const where = { convertedAt: null, updatedAt: { gte: dayStart, lt: dayEnd } };
+    const [aggregate, checkouts] = await Promise.all([prisma.abandonedCheckout.aggregate({ where, _count: { _all: true }, _sum: { total: true } }), prisma.abandonedCheckout.findMany({ where, orderBy: { updatedAt: "desc" }, take: 200 })]);
+    return res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.total ?? 0), checkouts });
+  }
+  if (todoMetrics[metric]) {
+    const where: Prisma.OrderWhereInput = { deletedAt: null, ...todoMetrics[metric] };
+    const [aggregate, items] = await Promise.all([prisma.order.aggregate({ where, _count: { _all: true }, _sum: { totalAmount: true } }), prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, take: 200, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true, followUpAt: true } })]);
+    const visible = req.user?.role === "ADMIN" ? items : items.filter((order) => staffCanAccessOrderItems(req.user!, order.orderItems));
+    return res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.totalAmount ?? 0), items: visible });
+  }
   if (metric === "INCOMPLETE") {
     const where = { convertedAt: null, ...(from || to ? { updatedAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}) };
     const [aggregate, items] = await Promise.all([prisma.abandonedCheckout.aggregate({ where, _count: { _all: true }, _sum: { total: true } }), prisma.abandonedCheckout.findMany({ where, orderBy: { updatedAt: "desc" } })]);
@@ -1198,8 +1373,8 @@ app.get("/api/admin/dashboard/list", requireAuth, requireRole("ADMIN", "STAFF"),
   }
   if (metric === "PRODUCTS") {
     const [aggregate, products] = await Promise.all([
-      prisma.product.aggregate({ _count: { _all: true }, _sum: { price: true } }),
-      prisma.product.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, price: true, stock: true, isActive: true } }),
+      prisma.product.aggregate({ where: { deletedAt: null }, _count: { _all: true }, _sum: { price: true } }),
+      prisma.product.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, price: true, stock: true, isActive: true } }),
     ]);
     return res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.price ?? 0), products });
   }
@@ -1210,14 +1385,17 @@ app.get("/api/admin/dashboard/list", requireAuth, requireRole("ADMIN", "STAFF"),
   if (metric === "PAID") where.paymentStatus = "PAID";
   if (metric === "ALL_CANCELLED") where.status = "CANCELLED";
   if (metric === "YESTERDAY") where.status = { not: "CANCELLED" };
-  const [aggregate, rows] = await Promise.all([prisma.order.aggregate({ where, _count: { _all: true }, _sum: { totalAmount: true } }), prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true } })]);
+  const [aggregate, rows] = await Promise.all([prisma.order.aggregate({ where, _count: { _all: true }, _sum: { totalAmount: true } }), prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, take: 200, select: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true, customerId: true, shippingDetails: true, orderItems: true, courierName: true, courierTrackingId: true, followUpAt: true } })]);
   const items = req.user?.role === "ADMIN" ? rows : rows.filter((order) => staffCanAccessOrderItems(req.user!, order.orderItems));
   res.json({ count: aggregate._count._all, amount: Number(aggregate._sum.totalAmount ?? 0), items });
 });
 
-app.get("/api/admin/products", requireAuth, requireRole("ADMIN", "STAFF"), async (_req, res) => {
-  res.json(
-    await prisma.product.findMany({
+app.get("/api/admin/products", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("products"), async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(60, Math.max(10, Number(req.query.limit) || 40));
+  const q = String(req.query.q ?? "").trim();
+  const where: Prisma.ProductWhereInput = { deletedAt: null, ...(q ? { OR: [{ name: { contains: q } }, { sku: { contains: q } }] } : {}) };
+  const [items, total] = await Promise.all([prisma.product.findMany({
       include: {
         category: { select: { name: true } },
         categoryLinks: { select: { categoryId: true } },
@@ -1225,13 +1403,44 @@ app.get("/api/admin/products", requireAuth, requireRole("ADMIN", "STAFF"), async
         attributes: { include: { values: true } },
         variations: { include: { attributes: true }, orderBy: { createdAt: "asc" } },
       },
+      where,
       orderBy: { updatedAt: "desc" },
-    })
-  );
+      skip: (page - 1) * limit,
+      take: limit,
+    }), prisma.product.count({ where })]);
+  res.json({ items, total, page, limit, hasMore: page * limit < total });
+});
+
+app.get("/api/admin/search", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const query = String(req.query.q ?? "").trim().slice(0, 100);
+  if (query.length < 2) return res.json({ items: [] });
+  const contains = { contains: query };
+  const staffType = req.user?.role === "STAFF" ? req.user.staffType : null;
+  const canSearchProducts = req.user?.role === "ADMIN" || !staffType || staffType === "PRODUCT_MANAGER";
+  const canSearchOrders = req.user?.role === "ADMIN" || !staffType || staffType === "ORDER_MANAGER";
+  const [products, customers, orders] = await Promise.all([
+    canSearchProducts ? prisma.product.findMany({ where: { deletedAt: null, OR: [{ name: contains }, { sku: contains }] }, select: { id: true, name: true, sku: true }, orderBy: { updatedAt: "desc" }, take: 6 }) : Promise.resolve([]),
+    req.user?.role === "ADMIN" || !staffType ? prisma.user.findMany({ where: { role: "CUSTOMER", OR: [{ name: contains }, { phone: contains }, { email: contains }] }, select: { id: true, name: true, phone: true, email: true }, orderBy: { createdAt: "desc" }, take: 6 }) : Promise.resolve([]),
+    canSearchOrders ? prisma.order.findMany({ where: { deletedAt: null, OR: [{ id: contains }, { customer: { is: { name: contains } } }, { shippingDetails: { path: "$.name", string_contains: query } }, { shippingDetails: { path: "$.phone", string_contains: query } }] }, select: { id: true, customerId: true, shippingDetails: true, orderItems: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 100 }) : Promise.resolve([]),
+  ]);
+  const orderItems = orders.filter((order) => {
+    const details = order.shippingDetails as Record<string, unknown> | null;
+    return (req.user?.role !== "STAFF" || staffCanAccessOrderItems(req.user, order.orderItems)) && (order.id.includes(query) || String(details?.name ?? "").toLocaleLowerCase().includes(query.toLocaleLowerCase()) || String(details?.phone ?? "").includes(query));
+  }).slice(0, 6).map((order) => {
+    const details = order.shippingDetails as Record<string, unknown> | null;
+    return { type: "order", id: order.id, title: String(details?.name ?? "Order"), subtitle: `#${order.id} · ${String(details?.phone ?? "")}` };
+  });
+  res.json({ items: [
+    ...orderItems,
+    ...products.map((product) => ({ type: "product", id: product.id, title: product.name, subtitle: `SKU: ${product.sku || "—"}` })),
+    ...customers.map((customer) => ({ type: "customer", id: customer.id, title: customer.name, subtitle: `${customer.phone || ""}${customer.email ? ` · ${customer.email}` : ""}` })),
+  ].slice(0, 18) });
 });
 
 app.patch("/api/admin/products/:id", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("products"), async (req, res) => {
   const id = String(req.params.id);
+  const prior = await prisma.product.findFirst({ where: { id, deletedAt: null } });
+  if (!prior) return res.status(404).json({ error: "Product not found" });
   const data = z
     .object({
       name: z.string().min(2).optional(),
@@ -1240,7 +1449,11 @@ app.patch("/api/admin/products/:id", requireAuth, requireRole("ADMIN", "STAFF"),
       categoryIds: z.array(z.string().min(1)).min(1).optional(),
       price: z.number().nonnegative().optional(),
       salePrice: z.number().nonnegative().nullable().optional(),
+      weight: z.number().nonnegative().nullable().optional(),
+      description: z.string().min(10).optional(),
       longDescription: z.string().nullable().optional(),
+      seoTitle: z.string().max(200).nullable().optional(),
+      seoDescription: z.string().max(500).nullable().optional(),
       stock: z.number().int().nonnegative().optional(),
       manageStock: z.boolean().optional(),
       isActive: z.boolean().optional(),
@@ -1259,7 +1472,7 @@ app.patch("/api/admin/products/:id", requireAuth, requireRole("ADMIN", "STAFF"),
     .safeParse(req.body);
   if (!data.success) return res.status(400).json({ error: "Invalid product update", details: data.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
 
-  let { imageDetails, images, variationImages, attributes, variations, defaultVariationId, categoryId, categoryIds, ...rest } = data.data;
+  const { imageDetails, images, variationImages, attributes, variations, defaultVariationId, categoryId, categoryIds, ...rest } = data.data;
 
   if (rest.sku === null) rest.sku = undefined;
   if (rest.slug) rest.slug = await uniqueProductSlug(rest.slug, id);
@@ -1289,8 +1502,7 @@ app.patch("/api/admin/products/:id", requireAuth, requireRole("ADMIN", "STAFF"),
     const sorted = [...imageDetails].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
     const hasFeatured = sorted.some((i) => i.isFeatured);
     const normalized = sorted.map((i, index) => ({ url: i.url, altText: i.altText ?? null, title: i.title ?? null, sortOrder: index, isFeatured: !hasFeatured ? index === 0 : Boolean(i.isFeatured) }));
-    res.json(
-      await prisma.$transaction([
+    const updated = await prisma.$transaction([
         prisma.productImage.deleteMany({ where: { productId: id } }),
         prisma.product.update({
           where: { id },
@@ -1302,13 +1514,13 @@ app.patch("/api/admin/products/:id", requireAuth, requireRole("ADMIN", "STAFF"),
             imagesDetails: { create: normalized },
           },
         }),
-      ])
-    );
+      ]);
+    await recordActivity(req, "UPDATE", "Product", id, prior, updated);
+    res.json(updated);
     return;
   }
 
-  res.json(
-    await prisma.product.update({
+  const updated = await prisma.product.update({
       where: { id },
       data: {
         ...(rest as object),
@@ -1316,20 +1528,40 @@ app.patch("/api/admin/products/:id", requireAuth, requireRole("ADMIN", "STAFF"),
         ...(images ? { images: images as unknown as Prisma.InputJsonValue } : {}),
         ...(variationImages !== undefined ? { variationImages: variationImages as Prisma.InputJsonValue } : {}),
       },
-    })
-  );
+    });
+  await recordActivity(req, "UPDATE", "Product", id, prior, updated);
+  res.json(updated);
 });
 
 app.delete("/api/admin/products/:id", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  await prisma.product.delete({ where: { id: String(req.params.id) } });
-  res.status(204).end();
+  const id = String(req.params.id);
+  const prior = await prisma.product.findFirst({ where: { id, deletedAt: null } });
+  if (!prior) return res.status(404).json({ error: "Product not found" });
+  const deletedAt = new Date();
+  await prisma.product.update({ where: { id }, data: { deletedAt } });
+  await recordActivity(req, "SOFT_DELETE", "Product", id, prior, { deletedAt });
+  res.json({ deleted: true, deletedAt });
+});
+
+app.get("/api/admin/products/archived", requireAuth, requireRole("ADMIN"), async (_req, res) => {
+  res.json(await prisma.product.findMany({ where: { deletedAt: { not: null } }, select: { id: true, name: true, slug: true, deletedAt: true }, orderBy: { deletedAt: "desc" }, take: 100 }));
+});
+
+app.post("/api/admin/products/:id/restore", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const id = String(req.params.id);
+  const prior = await prisma.product.findFirst({ where: { id, deletedAt: { not: null } }, select: { id: true, name: true, deletedAt: true } });
+  if (!prior) return res.status(404).json({ error: "Archived product not found" });
+  const result = await prisma.product.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } });
+  if (!result.count) return res.status(409).json({ error: "Product was changed by another admin" });
+  await recordActivity(req, "RESTORE", "Product", id, prior, { deletedAt: null });
+  res.json({ restored: true });
 });
 
 app.get("/api/admin/categories", requireAuth, requireRole("ADMIN", "STAFF"), async (_req, res) => {
   const categories = await prisma.category.findMany({
     include: {
-      _count: { select: { products: true, productLinks: true } },
-      subCategories: { orderBy: { name: "asc" }, include: { _count: { select: { products: true, productLinks: true } } } },
+      _count: { select: { products: { where: { deletedAt: null } }, productLinks: { where: { product: { deletedAt: null } } } } },
+      subCategories: { orderBy: { name: "asc" }, include: { _count: { select: { products: { where: { deletedAt: null } }, productLinks: { where: { product: { deletedAt: null } } } } } } },
     },
     orderBy: { name: "asc" },
   });
@@ -1340,8 +1572,146 @@ app.get("/api/admin/categories", requireAuth, requireRole("ADMIN", "STAFF"), asy
   })));
 });
 
-app.get("/api/admin/orders", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), restrictStaffOrderView, async (_req, res) => {
-  res.json(await prisma.order.findMany({ where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 100 }));
+app.get("/api/admin/reports/orders-by-source", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const parsed = z.object({ from: z.string().date().optional(), to: z.string().date().optional() }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid report date range" });
+  const today = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) + "T00:00:00+06:00");
+  const from = parsed.data.from ? new Date(`${parsed.data.from}T00:00:00+06:00`) : new Date(today.getTime() - 29 * 86400000);
+  const to = parsed.data.to ? new Date(new Date(`${parsed.data.to}T00:00:00+06:00`).getTime() + 86400000) : new Date(today.getTime() + 86400000);
+  if (to <= from || to.getTime() - from.getTime() > 366 * 86400000) return res.status(400).json({ error: "Report range must be between 1 and 366 days" });
+  const where: Prisma.OrderWhereInput = { deletedAt: null, createdAt: { gte: from, lt: to } };
+  if (req.user?.role === "ADMIN") {
+    const [sourceGroups, campaignGroups, legacy, legacyCampaigns] = await Promise.all([
+      prisma.order.groupBy({ by: ["source", "status"], where: { ...where, source: { not: null } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+      prisma.order.groupBy({ by: ["source", "campaign"], where: { ...where, campaign: { not: null } }, _count: { _all: true }, _sum: { totalAmount: true } }),
+      prisma.$queryRaw<Array<{ source: string; status: string; count: bigint; revenue: unknown }>>`SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(shippingDetails, '$._source.source')), 'Unknown') AS source, status, COUNT(*) AS count, SUM(totalAmount) AS revenue FROM \`Order\` WHERE deletedAt IS NULL AND source IS NULL AND createdAt >= ${from} AND createdAt < ${to} GROUP BY source, status`,
+      prisma.$queryRaw<Array<{ source: string; campaign: string; count: bigint; revenue: unknown }>>`SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(shippingDetails, '$._source.source')), 'Unknown') AS source, JSON_UNQUOTE(JSON_EXTRACT(shippingDetails, '$._source.campaign')) AS campaign, COUNT(*) AS count, SUM(totalAmount) AS revenue FROM \`Order\` WHERE deletedAt IS NULL AND source IS NULL AND createdAt >= ${from} AND createdAt < ${to} AND JSON_EXTRACT(shippingDetails, '$._source.campaign') IS NOT NULL GROUP BY source, campaign`,
+    ]);
+    const sources = new Map<string, { source: string; count: number; revenue: number }>();
+    for (const row of sourceGroups) {
+      const source = row.source ?? "Unknown";
+      const agg = sources.get(source) ?? { source, count: 0, revenue: 0 };
+      agg.count += row._count._all; agg.revenue += Number(row._sum.totalAmount ?? 0); sources.set(source, agg);
+    }
+    for (const row of legacy) {
+      const source = String(row.source ?? "Unknown");
+      const agg = sources.get(source) ?? { source, count: 0, revenue: 0 };
+      agg.count += Number(row.count); agg.revenue += Number(row.revenue ?? 0); sources.set(source, agg);
+    }
+    const campaigns = [
+      ...campaignGroups.map((row) => ({ source: row.source ?? "Unknown", campaign: row.campaign!, count: row._count._all, revenue: Number(row._sum.totalAmount ?? 0) })),
+      ...legacyCampaigns.map((row) => ({ source: row.source ?? "Unknown", campaign: row.campaign, count: Number(row.count), revenue: Number(row.revenue ?? 0) })),
+    ];
+    res.json({ from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString(), sourceRows: [...sources.values()].sort((a, b) => b.count - a.count), campaignRows: campaigns.sort((a, b) => b.count - a.count), campaignAvailable: campaigns.length > 0 });
+    return;
+  }
+  // Staff reports keep the existing category visibility rule, which is encoded in orderItems JSON.
+  const rows = await prisma.order.findMany({ where, select: { shippingDetails: true, orderItems: true, totalAmount: true, source: true, medium: true, campaign: true }, take: 20000 });
+  const sources = new Map<string, { source: string; count: number; revenue: number }>();
+  const campaigns = new Map<string, { source: string; campaign: string; count: number; revenue: number }>();
+  for (const order of rows.filter((row) => staffCanAccessOrderItems(req.user!, row.orderItems))) {
+    const raw = (order.shippingDetails as Record<string, unknown> | null)?._source;
+    const attribution = orderSourceFromStored(order, raw);
+    const source = attribution?.source ?? "Unknown";
+    const agg = sources.get(source) ?? { source, count: 0, revenue: 0 };
+    agg.count++; agg.revenue += Number(order.totalAmount); sources.set(source, agg);
+    const campaign = order.campaign ?? attribution?.campaign;
+    if (campaign) { const key = `${source}\u0000${campaign}`; const row = campaigns.get(key) ?? { source, campaign, count: 0, revenue: 0 }; row.count++; row.revenue += Number(order.totalAmount); campaigns.set(key, row); }
+  }
+  res.json({ from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString(), sourceRows: [...sources.values()].sort((a, b) => b.count - a.count), campaignRows: [...campaigns.values()].sort((a, b) => b.count - a.count), campaignAvailable: campaigns.size > 0 });
+});
+
+app.get("/api/admin/orders", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), restrictStaffOrderView, async (req, res) => {
+  const query = z.object({
+    q: z.string().trim().max(120).optional(),
+    status: z.enum(["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "DELIVERED", "CANCELLED"]).optional(),
+    paid: z.enum(["true", "false"]).optional(),
+    source: z.string().trim().max(100).optional(),
+    from: z.string().date().optional(),
+    to: z.string().date().optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  }).safeParse(req.query);
+  if (!query.success) return res.status(400).json({ error: "Invalid order list filters" });
+  const { q, status, paid, source, from, to, page, limit } = query.data;
+  const dateFilter: Prisma.DateTimeFilter = {};
+  if (from) dateFilter.gte = new Date(`${from}T00:00:00+06:00`);
+  if (to) dateFilter.lt = new Date(new Date(`${to}T00:00:00+06:00`).getTime() + 86400000);
+  const baseWhere: Prisma.OrderWhereInput = {
+    deletedAt: null,
+    ...(source ? { source } : {}),
+    ...(from || to ? { createdAt: dateFilter } : {}),
+    ...(q ? { OR: [
+      { id: { startsWith: q } },
+      { customerName: { startsWith: q } },
+      { customerPhone: { startsWith: q } },
+    ] } : {}),
+  };
+  const where: Prisma.OrderWhereInput = { ...baseWhere, ...(status ? { status: status === "IN_COURIER" ? { in: ["IN_COURIER", "SHIPPED"] } : status } : {}), ...(paid ? { paymentStatus: paid === "true" ? "PAID" : { not: "PAID" } } : {}) };
+  const bdNow = new Date(Date.now() + 6 * 60 * 60 * 1000); bdNow.setUTCHours(0, 0, 0, 0);
+  const bdTodayStart = new Date(bdNow.getTime() - 6 * 60 * 60 * 1000);
+  const [total, items, statusRows, paidCount, todayCount] = await Promise.all([
+    prisma.order.count({ where }),
+    prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
+    prisma.order.groupBy({ by: ["status"], where: baseWhere, _count: { _all: true } }),
+    prisma.order.count({ where: { ...baseWhere, paymentStatus: "PAID" } }),
+    prisma.order.count({ where: { ...baseWhere, createdAt: { gte: bdTodayStart, lt: new Date(bdTodayStart.getTime() + 86400000) } } }),
+  ]);
+  const phoneSet = [...new Set(items.map((order) => order.customerPhone).filter((phone): phone is string => Boolean(phone)))];
+  const [duplicateGroups, riskGroups] = phoneSet.length ? await Promise.all([
+    prisma.$queryRaw<Array<{ phone: string; day: Date; count: bigint }>>`SELECT customerPhone AS phone, DATE(DATE_ADD(createdAt, INTERVAL 6 HOUR)) AS day, COUNT(*) AS count FROM \`Order\` WHERE deletedAt IS NULL AND customerPhone IN (${Prisma.join(phoneSet)}) GROUP BY customerPhone, DATE(DATE_ADD(createdAt, INTERVAL 6 HOUR))`,
+    prisma.$queryRaw<Array<{ orderId: string; count: bigint }>>`SELECT targets.orderId, COUNT(prior.id) AS count FROM JSON_TABLE(${JSON.stringify(items.filter((order) => order.customerPhone))}, '$[*]' COLUMNS (orderId VARCHAR(191) PATH '$.id', phone VARCHAR(32) PATH '$.customerPhone', beforeAt DATETIME(3) PATH '$.createdAt')) targets LEFT JOIN \`Order\` prior ON prior.customerPhone = targets.phone AND prior.deletedAt IS NULL AND prior.createdAt < targets.beforeAt AND (prior.status = 'CANCELLED' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(prior.shippingDetails, '$.sfStatus'))) LIKE '%returned%') GROUP BY targets.orderId`,
+  ]) : [[], []] as [Array<{ phone: string; day: Date; count: bigint }>, Array<{ phone: string; count: bigint }>];
+  const flags = items.map((order) => {
+    const phone = String((order.shippingDetails as Record<string, unknown> | null)?.phone ?? "").trim();
+    if (!phone) return [order.id, { duplicateCount: 0, riskCount: 0 }] as const;
+    const dhakaDay = new Date(order.createdAt.getTime() + 6 * 60 * 60 * 1000); dhakaDay.setUTCHours(0, 0, 0, 0);
+    const dayStart = new Date(dhakaDay.getTime() - 6 * 60 * 60 * 1000);
+    const day = new Date(dayStart.getTime() + 6 * 60 * 60 * 1000);
+    const duplicateCount = Math.max(0, Number(duplicateGroups.find((row) => row.phone === phone && new Date(row.day).toISOString().slice(0, 10) === day.toISOString().slice(0, 10))?.count ?? 0) - 1);
+    const riskCount = Number(riskGroups.find((row) => row.orderId === order.id)?.count ?? 0);
+    return [order.id, { duplicateCount, riskCount }] as const;
+  });
+  const statusCounts = Object.fromEntries(statusRows.map((row) => [row.status, row._count._all]));
+  res.json({ items: items.map((order) => ({ ...withOrderSource(order), ...(Object.fromEntries(flags)[order.id] ?? {}) })), total, allCount: Object.values(statusCounts).reduce((sum, count) => sum + Number(count), 0), page, limit, hasMore: page * limit < total, statusCounts, paidCount, todayCount });
+});
+
+app.get("/api/admin/orders/export.csv", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const parsed = z.object({ from: z.string().date().optional(), to: z.string().date().optional(), status: z.enum(["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]).optional(), paid: z.enum(["true", "false"]).optional() }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid CSV filters" });
+  const { from, to, status } = parsed.data;
+  const where: Prisma.OrderWhereInput = { deletedAt: null, ...(status ? { status } : {}), ...(parsed.data.paid ? { paymentStatus: parsed.data.paid === "true" ? "PAID" : { not: "PAID" } } : {}), ...(from || to ? { createdAt: { ...(from ? { gte: new Date(`${from}T00:00:00+06:00`) } : {}), ...(to ? { lt: new Date(new Date(`${to}T00:00:00+06:00`).getTime() + 86400000) } : {}) } } : {}) };
+  const records = await prisma.order.findMany({ where, orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true, shippingDetails: true, orderItems: true, totalAmount: true, paymentStatus: true, status: true, courierName: true, courierTrackingId: true } });
+  const csvCell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""').replace(/[\r\n]+/g, " ")}"`;
+  const rows = [
+    ["Order ID", "Date", "Customer", "Phone", "Address", "Products", "Total", "Payment", "Status", "Courier", "Tracking"],
+    ...records.map((order) => {
+      const shipping = order.shippingDetails as Record<string, unknown>;
+      const items = Array.isArray(order.orderItems) ? order.orderItems as Array<Record<string, unknown>> : [];
+      const products = items.map((item) => `${String(item.name ?? "Product")} x ${String(item.quantity ?? item.qty ?? 1)}`).join("; ");
+      const address = [shipping.address, shipping.district, shipping.division].filter((part) => typeof part === "string" && part.trim()).join(", ");
+      return [order.id, order.createdAt.toISOString(), shipping.name, shipping.phone, address, products, Number(order.totalAmount).toFixed(2), order.paymentStatus, order.status, order.courierName, order.courierTrackingId];
+    }),
+  ];
+  const content = `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
+  await recordActivity(req, "EXPORT", "Order", undefined, undefined, { count: records.length, from, to, status, paid: parsed.data.paid });
+  res.set({ "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="orders-${new Date().toISOString().slice(0, 10)}.csv"`, "Cache-Control": "no-store" }).send(content);
+});
+
+app.get("/api/admin/activity", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const parsed = z.object({ user: z.string().optional(), type: z.string().max(64).optional(), from: z.string().date().optional(), to: z.string().date().optional(), page: z.coerce.number().int().min(1).default(1) }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid activity filters" });
+  const { user, type, from, to, page } = parsed.data;
+  const where: Prisma.ActivityLogWhereInput = {
+    ...(user ? { actorId: user } : {}), ...(type ? { action: type } : {}),
+    ...(from || to ? { createdAt: { ...(from ? { gte: new Date(`${from}T00:00:00+06:00`) } : {}), ...(to ? { lt: new Date(new Date(`${to}T00:00:00+06:00`).getTime() + 86400000) } : {}) } } : {}),
+  };
+  const [items, total, actors] = await Promise.all([
+    prisma.activityLog.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * 50, take: 50 }),
+    prisma.activityLog.count({ where }),
+    prisma.activityLog.findMany({ distinct: ["actorId"], select: { actorId: true, actorName: true, actorEmail: true }, orderBy: { actorName: "asc" } }),
+  ]);
+  res.json({ items, total, page, pageSize: 50, actors });
 });
 
 app.get("/api/admin/abandoned-checkouts", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (_req, res) => {
@@ -1352,13 +1722,14 @@ app.get("/api/admin/abandoned-checkouts", requireAuth, requireRole("ADMIN", "STA
   res.json({ count, items });
 });
 
-async function softDeleteOrders(ids: string[], actorId: string) {
+async function softDeleteOrders(ids: string[], actor: { id: string; name: string; email: string }) {
   return prisma.$transaction(async (tx) => {
     const rows = await tx.order.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true, status: true, paymentStatus: true, totalAmount: true, courierName: true, courierTrackingId: true } });
     if (!rows.length) return 0;
     const deletedAt = new Date();
     await tx.order.updateMany({ where: { id: { in: rows.map((row) => row.id) }, deletedAt: null }, data: { deletedAt } });
-    await tx.orderDeletionAudit.createMany({ data: rows.map((row) => ({ id: randomUUID(), orderId: row.id, actorId, action: "SOFT_DELETED", snapshot: { status: row.status, paymentStatus: row.paymentStatus, totalAmount: Number(row.totalAmount), courierName: row.courierName, courierTrackingId: row.courierTrackingId } as Prisma.InputJsonValue, createdAt: deletedAt })) });
+    await tx.orderDeletionAudit.createMany({ data: rows.map((row) => ({ id: randomUUID(), orderId: row.id, actorId: actor.id, action: "SOFT_DELETED", snapshot: { status: row.status, paymentStatus: row.paymentStatus, totalAmount: Number(row.totalAmount), courierName: row.courierName, courierTrackingId: row.courierTrackingId } as Prisma.InputJsonValue, createdAt: deletedAt })) });
+    await tx.activityLog.createMany({ data: rows.map((row) => ({ id: randomUUID(), actorId: actor.id, actorName: actor.name, actorEmail: actor.email, action: "SOFT_DELETE", entityType: "Order", entityId: row.id, before: { status: row.status, paymentStatus: row.paymentStatus, totalAmount: Number(row.totalAmount), courierName: row.courierName, courierTrackingId: row.courierTrackingId } as Prisma.InputJsonValue, after: { deletedAt: deletedAt.toISOString() } as Prisma.InputJsonValue, createdAt: deletedAt })) });
     return rows.length;
   });
 }
@@ -1378,6 +1749,7 @@ app.post("/api/admin/orders/:id/restore", requireAuth, requireRole("ADMIN"), asy
     const result = await tx.order.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } });
     if (!result.count) return false;
     await tx.orderDeletionAudit.create({ data: { id: randomUUID(), orderId: id, actorId: req.user!.id, action: "RESTORED", createdAt: restoredAt } });
+    await tx.activityLog.create({ data: { id: randomUUID(), actorId: req.user!.id, actorName: req.user!.name, actorEmail: req.user!.email, action: "RESTORE", entityType: "Order", entityId: id, after: { deletedAt: null }, createdAt: restoredAt } });
     return true;
   });
   if (!restored) return res.status(404).json({ error: "Archived order not found" });
@@ -1387,12 +1759,12 @@ app.post("/api/admin/orders/:id/restore", requireAuth, requireRole("ADMIN"), asy
 app.delete("/api/admin/orders/bulk", requireAuth, requireRole("ADMIN"), async (req, res) => {
   const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(500) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Select between 1 and 500 orders" });
-  const deleted = await softDeleteOrders(parsed.data.ids, req.user!.id);
+  const deleted = await softDeleteOrders(parsed.data.ids, req.user!);
   res.json({ deleted });
 });
 
 app.delete("/api/admin/orders/:id", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  const deleted = await softDeleteOrders([String(req.params.id)], req.user!.id);
+  const deleted = await softDeleteOrders([String(req.params.id)], req.user!);
   if (!deleted) return res.status(404).json({ error: "Order not found" });
   res.json({ deleted });
 });
@@ -1404,13 +1776,34 @@ app.patch("/api/admin/orders/:id", requireAuth, requireRole("ADMIN", "STAFF"), r
       paymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]).optional(),
       courierName: z.string().max(100).nullable().optional(),
       courierTrackingId: z.string().max(200).nullable().optional(),
+      followUpAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     })
     .safeParse(req.body);
   if (!data.success) return res.status(400).json({ error: "Invalid order update" });
   const prior = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
   if (!prior) return res.status(404).json({ error: "Order not found" });
   if (req.user && !staffCanAccessOrderItems(req.user, prior.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
-  const updated = await prisma.order.update({ where: { id: String(req.params.id), deletedAt: null }, data: data.data });
+  if (data.data.courierName) {
+    const shipping = (prior.shippingDetails as Record<string, unknown> | null) ?? {};
+    const rawPhone = String(shipping.phone ?? "").replace(/\D/g, "");
+    const localPhone = rawPhone.startsWith("880") ? `0${rawPhone.slice(3)}` : rawPhone;
+    if (!/^01[3-9]\d{8}$/.test(localPhone)) return res.status(400).json({ error: "A valid Bangladesh mobile number is required before courier dispatch" });
+    if (![shipping.address, shipping.district, shipping.division].some((value) => typeof value === "string" && value.trim())) return res.status(400).json({ error: "A delivery address is required before courier dispatch" });
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    const updateData: Prisma.OrderUpdateInput = { ...data.data, ...(data.data.followUpAt ? { followUpAt: new Date(`${data.data.followUpAt}T00:00:00+06:00`) } : {}) };
+    if (data.data.status && data.data.status !== "HOLD" && data.data.followUpAt === undefined) updateData.followUpAt = null;
+    const result = await tx.order.update({ where: { id: String(req.params.id), deletedAt: null }, data: updateData });
+    if ((data.data.status && prior.status !== result.status) || (data.data.paymentStatus && prior.paymentStatus !== result.paymentStatus)) {
+      await tx.orderStatusHistory.create({ data: { orderId: result.id, fromStatus: prior.status, toStatus: result.status, paymentStatus: result.paymentStatus, changedById: req.user?.id } });
+    }
+    return result;
+  });
+  if ((data.data.status && prior.status !== updated.status) || (data.data.paymentStatus && prior.paymentStatus !== updated.paymentStatus)) {
+    await recordActivity(req, data.data.paymentStatus === "PAID" && prior.paymentStatus !== "PAID" ? "MARK_PAID" : "STATUS_CHANGE", "Order", updated.id,
+      { status: prior.status, paymentStatus: prior.paymentStatus, followUpAt: prior.followUpAt, courierName: prior.courierName, courierTrackingId: prior.courierTrackingId },
+      { status: updated.status, paymentStatus: updated.paymentStatus, followUpAt: updated.followUpAt, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
+  }
   if (data.data.status && prior && prior.status !== data.data.status) {
     const details = (prior.shippingDetails as Record<string, unknown>) ?? {};
     const email = String(details.email ?? "").trim();
@@ -1424,13 +1817,54 @@ app.patch("/api/admin/orders/:id", requireAuth, requireRole("ADMIN", "STAFF"), r
     }
     void sendAdminTrackingPurchase(updated as typeof prior, req).catch(() => console.error("tracking Purchase dispatch failed"));
   }
-  res.json(updated);
+  res.json({ ...updated, undoSnapshot: { status: prior.status, paymentStatus: prior.paymentStatus, followUpAt: prior.followUpAt, courierName: prior.courierName, courierTrackingId: prior.courierTrackingId } });
+});
+
+app.post("/api/admin/orders/:id/undo", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const parsed = z.object({
+    expectedStatus: z.enum(["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]),
+    expectedPaymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]),
+    expectedUpdatedAt: z.string().datetime(),
+    restoreStatus: z.enum(["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]),
+    restorePaymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]),
+    restoreFollowUpAt: z.string().datetime().nullable().optional(),
+    restoreCourierName: z.string().max(100).nullable().optional(),
+    restoreCourierTrackingId: z.string().max(200).nullable().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Invalid undo request" });
+  const id = String(req.params.id);
+  const prior = await prisma.order.findFirst({ where: { id, deletedAt: null } });
+  if (!prior) return res.status(404).json({ error: "Order not found" });
+  if (req.user && !staffCanAccessOrderItems(req.user, prior.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const values = parsed.data;
+  const result = await prisma.order.updateMany({
+    where: { id, deletedAt: null, status: values.expectedStatus, paymentStatus: values.expectedPaymentStatus, updatedAt: new Date(values.expectedUpdatedAt) },
+    data: { status: values.restoreStatus, paymentStatus: values.restorePaymentStatus, followUpAt: values.restoreFollowUpAt ? new Date(values.restoreFollowUpAt) : values.restoreStatus === "HOLD" ? prior.followUpAt : null, courierName: values.restoreCourierName ?? null, courierTrackingId: values.restoreCourierTrackingId ?? null },
+  });
+  if (!result.count) return res.status(409).json({ error: "Order changed since this action; reload before trying again" });
+  const restored = await prisma.order.findFirstOrThrow({ where: { id, deletedAt: null } });
+  await prisma.orderStatusHistory.create({ data: { orderId: id, fromStatus: values.expectedStatus, toStatus: restored.status, paymentStatus: restored.paymentStatus, changedById: req.user?.id } });
+  await recordActivity(req, "UNDO", "Order", id, { status: values.expectedStatus, paymentStatus: values.expectedPaymentStatus }, { status: restored.status, paymentStatus: restored.paymentStatus });
+  res.json(restored);
+});
+
+app.get("/api/admin/orders/:id/status-history", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (req.user && !staffCanAccessOrderItems(req.user, order.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const history = await prisma.orderStatusHistory.findMany({ where: { orderId: order.id }, orderBy: { createdAt: "asc" } });
+  res.json(history.length ? history : [{ id: `legacy-${order.id}`, fromStatus: null, toStatus: order.status, paymentStatus: order.paymentStatus, createdAt: order.createdAt, legacy: true }]);
 });
 
 app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
   const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
   if (!order) return res.status(404).json({ error: "Order not found" });
   if (req.user && !staffCanAccessOrderItems(req.user, order.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const courierDetails = (order.shippingDetails as Record<string, unknown> | null) ?? {};
+  const phoneDigits = String(courierDetails.phone ?? "").replace(/\D/g, "");
+  const localPhone = phoneDigits.startsWith("880") ? `0${phoneDigits.slice(3)}` : phoneDigits;
+  if (!/^01[3-9]\d{8}$/.test(localPhone)) return res.status(400).json({ error: "A valid Bangladesh mobile number is required before courier dispatch" });
+  if (![courierDetails.address, courierDetails.district, courierDetails.division].some((value) => typeof value === "string" && value.trim())) return res.status(400).json({ error: "A delivery address is required before courier dispatch" });
   if (order.courierName && order.courierName !== "Steadfast") return res.status(400).json({ error: `Order already sent via ${order.courierName}` });
 
   const settings = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { courierConfig: true } });
@@ -1444,7 +1878,8 @@ app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN
 
   const shipping = (order.shippingDetails ?? {}) as { name?: string; phone?: string; address?: string };
   const name = (shipping.name ?? "").trim();
-  const phone = (shipping.phone ?? "").trim().replace(/[^0-9]/g, "");
+  const phoneDigitsNormalized = (shipping.phone ?? "").replace(/[^0-9]/g, "");
+  const phone = phoneDigitsNormalized.startsWith("880") ? `0${phoneDigitsNormalized.slice(3)}` : phoneDigitsNormalized;
   const address = (shipping.address ?? "").trim();
   if (!name) return res.status(400).json({ error: "Recipient name is missing on this order" });
   if (!/^01[0-9]{9}$/.test(phone)) return res.status(400).json({ error: `Invalid recipient phone: ${phone || "missing"}` });
@@ -1493,6 +1928,8 @@ app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN
       shippingDetails: { ...sd, sfConsignmentId: body.consignment.consignment_id != null ? String(body.consignment.consignment_id) : undefined, sfTrackingCode: tracking || undefined } as Prisma.InputJsonValue,
     },
   });
+  await prisma.orderStatusHistory.create({ data: { orderId: order.id, fromStatus: order.status, toStatus: updated.status, paymentStatus: updated.paymentStatus, changedById: req.user?.id } });
+  await recordActivity(req, "COURIER_SEND", "Order", order.id, { status: order.status, courierName: order.courierName, courierTrackingId: order.courierTrackingId }, { status: updated.status, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
   res.json({ ok: true, consignment: body.consignment, order: updated });
 });
 
@@ -1590,6 +2027,41 @@ app.get("/api/admin/steadfast/balance", requireAuth, requireRole("ADMIN", "STAFF
   res.json({ ok: true, balance: body.current_balance, fetchedAt: new Date().toISOString() });
 });
 
+app.post("/api/admin/test-courier", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const parsed = z.object({ provider: z.enum(["steadfast", "pathao", "redx"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Choose a supported courier" });
+  const row = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { courierConfig: true } });
+  const encrypted = row?.courierConfig as { encrypted?: string } | null;
+  const config = encrypted?.encrypted ? decrypt<Record<string, { apiKey?: string; secretKey?: string; clientId?: string; clientSecret?: string; clientEmail?: string; password?: string; mode?: string }>>(encrypted.encrypted) : {};
+  const provider = parsed.data.provider;
+  try {
+    if (provider === "steadfast") {
+      const sf = config?.steadfast;
+      if (!sf?.apiKey || !sf?.secretKey) return res.status(400).json({ error: "Save the Steadfast API key and secret first" });
+      const response = await fetch("https://portal.packzy.com/api/v1/get_balance", { headers: { "Content-Type": "application/json", "Api-Key": sf.apiKey, "Secret-Key": sf.secretKey }, signal: AbortSignal.timeout(10000) });
+      const body = await response.json().catch(() => ({})) as { status?: number; current_balance?: number; message?: string };
+      if (!response.ok || body.status !== 200) return res.status(502).json({ error: body.message || `Steadfast connection failed (${response.status})` });
+      return res.json({ ok: true, message: `Connected. Balance: ৳${body.current_balance ?? "available"}` });
+    }
+    if (provider === "pathao") {
+      const p = config?.pathao;
+      if (!p?.clientId || !p?.clientSecret || !p?.clientEmail || !p?.password) return res.status(400).json({ error: "Save Pathao client ID, secret, account email and password first" });
+      const host = p.mode === "live" ? "https://api-hermes.pathao.com" : "https://courier-api-sandbox.pathao.com";
+      const response = await fetch(`${host}/aladdin/api/v1/issue-token`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ client_id: p.clientId, client_secret: p.clientSecret, username: p.clientEmail, password: p.password, grant_type: "password" }), signal: AbortSignal.timeout(10000) });
+      const body = await response.json().catch(() => ({})) as { access_token?: string; message?: string };
+      if (!response.ok || !body.access_token) return res.status(502).json({ error: body.message || `Pathao connection failed (${response.status})` });
+      return res.json({ ok: true, message: "Pathao credentials accepted. No shipment was created." });
+    }
+    const key = config?.redx?.apiKey;
+    if (!key) return res.status(400).json({ error: "Save the RedX API access token first" });
+    const response = await fetch("https://openapi.redx.com.bd/v1.0.0-beta/areas?district_name=Dhaka", { headers: { "API-ACCESS-TOKEN": `Bearer ${key}`, Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return res.status(502).json({ error: `RedX connection failed (${response.status})` });
+    return res.json({ ok: true, message: "RedX API connection succeeded." });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Courier connection timed out" : "Could not reach courier API" });
+  }
+});
+
 app.post("/api/admin/categories", requireAuth, requireRole("ADMIN"), async (req, res) => {
   const data = z
     .object({
@@ -1622,7 +2094,7 @@ app.delete("/api/admin/categories/:id", requireAuth, requireRole("ADMIN"), async
   const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
   const moveTo = typeof body.moveToCategoryId === "string" && body.moveToCategoryId.trim() ? body.moveToCategoryId.trim() : null;
   if (moveTo && moveTo === id) return res.status(400).json({ error: "Cannot move products to the same category" });
-  const category = await prisma.category.findUnique({ where: { id }, select: { id: true } });
+  const category = await prisma.category.findUnique({ where: { id } });
   if (!category) return res.status(404).json({ error: "Category not found" });
   const descendants = [id];
   for (let index = 0; index < descendants.length; index++) {
@@ -1646,6 +2118,7 @@ app.delete("/api/admin/categories/:id", requireAuth, requireRole("ADMIN"), async
     }
     await tx.category.delete({ where: { id } });
   });
+  await recordActivity(req, "DELETE", "Category", id, category, { movedProducts: productIds.length, moveToCategoryId: moveTo });
   res.status(204).end();
 });
 
@@ -1658,8 +2131,12 @@ app.post("/api/admin/products", requireAuth, requireRole("ADMIN", "STAFF"), requ
       slug: z.string().min(1).optional(),
       description: z.string().min(10),
       longDescription: z.string().optional(),
+      seoTitle: z.string().max(200).nullable().optional(),
+      seoDescription: z.string().max(500).nullable().optional(),
+      isActive: z.boolean().optional(),
       price: z.number().nonnegative(),
       salePrice: z.number().nonnegative().optional(),
+      weight: z.number().nonnegative().nullable().optional(),
       stock: z.number().int().nonnegative().optional(),
       manageStock: z.boolean().optional(),
       sku: z.string().trim().max(100).optional(),
@@ -1713,6 +2190,7 @@ app.post("/api/admin/products", requireAuth, requireRole("ADMIN", "STAFF"), requ
       where: { id: created.id },
       include: { category: { select: { name: true } }, imagesDetails: { orderBy: { sortOrder: "asc" } }, attributes: { include: { values: true } }, variations: { include: { attributes: true } } },
     });
+    await recordActivity(req, "CREATE", "Product", created.id, undefined, result);
     res.status(201).json(result);
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
@@ -1736,7 +2214,7 @@ app.post("/api/admin/upload", requireAuth, requireRole("ADMIN", "STAFF"), requir
 });
 
 // Media library: files and metadata managed independently from product forms.
-app.get("/api/admin/media", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("products"), async (_req, res) => {
+app.get("/api/admin/media", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("products"), async (req, res) => {
   const files = await listImages();
   await prisma.mediaAsset.createMany({ data: files.map((file) => ({ url: file.url })), skipDuplicates: true });
   const [assets, productImages] = await Promise.all([
@@ -1750,7 +2228,9 @@ app.get("/api/admin/media", requireAuth, requireRole("ADMIN", "STAFF"), requireS
     asset.altText ??= image.altText;
     asset.title ??= image.title;
   }
-  res.json(files.map((file) => ({ ...file, ...(metadata.get(file.url) ?? {}) })));
+  const page = Math.max(1, Number(req.query.page) || 1); const limit = Math.min(100, Math.max(10, Number(req.query.limit) || 40));
+  const items = files.slice((page - 1) * limit, page * limit).map((file) => ({ ...file, ...(metadata.get(file.url) ?? {}) }));
+  res.json({ items, page, limit, total: files.length, hasMore: page * limit < files.length });
 });
 
 app.post("/api/admin/media", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("products"), upload.single("image"), async (req, res) => {
@@ -1827,6 +2307,7 @@ app.delete("/api/admin/media/:id", requireAuth, requireRole("ADMIN", "STAFF"), r
     }
     await tx.mediaAsset.delete({ where: { id: asset.id } });
   });
+  await recordActivity(req, "DELETE", "Media", asset.id, asset, { url: asset.url, deleted: true });
   res.status(204).end();
 });
 
@@ -2092,13 +2573,18 @@ app.post("/api/admin/coupons", requireAuth, requireRole("ADMIN"), async (req, re
 });
 
 app.delete("/api/admin/coupons/:id", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  await prisma.coupon.delete({ where: { id: String(req.params.id) } });
+  const id = String(req.params.id);
+  const prior = await prisma.coupon.findUnique({ where: { id } });
+  await prisma.coupon.delete({ where: { id } });
+  await recordActivity(req, "DELETE", "Coupon", id, prior, { deleted: true });
   res.status(204).end();
 });
 
 // Admin Reviews Moderation APIs
-app.get("/api/admin/reviews", requireAuth, requireRole("ADMIN", "STAFF"), async (_req, res) => {
-  res.json(await prisma.review.findMany({ include: { product: { select: { name: true } }, user: { select: { name: true, email: true } } }, orderBy: { createdAt: "desc" } }));
+app.get("/api/admin/reviews", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1); const limit = Math.min(100, Math.max(10, Number(req.query.limit) || 30));
+  const [items, total] = await Promise.all([prisma.review.findMany({ include: { product: { select: { name: true } }, user: { select: { name: true, email: true } } }, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }), prisma.review.count()]);
+  res.json({ items, total, page, limit, hasMore: page * limit < total });
 });
 
 app.patch("/api/admin/reviews/:id", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
@@ -2122,7 +2608,7 @@ app.post("/api/admin/staff", requireAuth, requireRole("ADMIN"), async (req, res)
     .object({
       name: z.string().trim().min(2),
       email: z.string().email(),
-      password: z.string().min(8),
+      password: z.string().min(12).max(128).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).+$/, "Use at least 12 characters with upper/lowercase letters, a number and a symbol"),
       staffType: z.enum(["ORDER_MANAGER", "PRODUCT_MANAGER"]),
       allowedCategories: z.array(z.string()).optional(),
     })
@@ -2144,17 +2630,23 @@ app.post("/api/admin/staff", requireAuth, requireRole("ADMIN"), async (req, res)
     },
   });
 
+  await recordActivity(req, "CREATE", "Staff", staff.id, undefined, { id: staff.id, name: staff.name, email: staff.email, role: staff.role, staffType: staff.staffType });
+
   res.status(201).json({ id: staff.id, name: staff.name, email: staff.email, role: staff.role });
 });
 
 app.delete("/api/admin/staff/:id", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  await prisma.user.delete({ where: { id: String(req.params.id) } });
+  const id = String(req.params.id);
+  const prior = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, email: true, role: true, staffType: true } });
+  await prisma.user.delete({ where: { id } });
+  await recordActivity(req, "DELETE", "Staff", id, prior, { deleted: true });
   res.status(204).end();
 });
 
 // Keys whose decrypted values are secrets and must never reach the browser.
-const SECRET_MASK = "â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢";
+const SECRET_MASK = "••••••••";
 const SECRET_KEYS = new Set([
+  "appKey",
   "appSecret",
   "password",
   "storePassword",
@@ -2199,7 +2691,7 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
       storeName: z.string().min(2).max(100).optional(),
       logoUrl: z.string().url().optional(),
       themeSettings: z.unknown().optional(),
-      featureFlags: z.object({ reviews: z.boolean().optional(), wishlist: z.boolean().optional(), coupons: z.boolean().optional(), cod: z.boolean().optional(), addToCart: z.boolean().optional(), checkoutEmail: z.boolean().optional(), bottomNav: z.boolean().optional(), productCallButton: z.boolean().optional(), productWhatsappButton: z.boolean().optional() }).optional(),
+      featureFlags: z.object({ reviews: z.boolean().optional(), wishlist: z.boolean().optional(), coupons: z.boolean().optional(), cod: z.boolean().optional(), addToCart: z.boolean().optional(), checkoutEmail: z.boolean().optional(), bottomNav: z.boolean().optional(), productCallButton: z.boolean().optional(), productWhatsappButton: z.boolean().optional(), treatFacebookTrafficAsPaid: z.boolean().optional() }).optional(),
       checkoutForm: z.object({
         name: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
         phone: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
@@ -2226,7 +2718,12 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
         })
         .optional(),
       marketingPixels: z.unknown().optional(),
-      chatConfig: z.unknown().optional(),
+      chatConfig: z.object({
+        enabled: z.boolean().optional(),
+        whatsapp: z.object({ enabled: z.boolean().optional(), number: z.string().trim().refine((v) => !v || /^(?:01[3-9]\d{8}|8801[3-9]\d{8})$/.test(v.replace(/[\s()+-]/g, "")), "Enter a valid Bangladesh mobile number").optional(), template: z.string().max(500).optional() }).optional(),
+        messenger: z.object({ enabled: z.boolean().optional(), url: z.string().url().refine((v) => !v || v.startsWith("https://"), "Messenger URL must use HTTPS").optional() }).optional(),
+        phone: z.string().trim().refine((v) => !v || /^(?:01[3-9]\d{8}|8801[3-9]\d{8})$/.test(v.replace(/[\s()+-]/g, "")), "Enter a valid Bangladesh mobile number").optional(),
+      }).optional(),
       homePageConfig: z
         .object({
           layout: z.enum(["classic", "catalog"]).optional(),
@@ -2464,11 +2961,11 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
       enableIpLimit: z.boolean().optional(),
       cooldownMinutes: z.number().int().min(1).max(1440).optional(),
       paymentConfig: paymentSettingsSchema.optional(),
-      emailConfig: z.object({ host: z.string(), port: z.number().int(), user: z.string(), pass: z.string(), fromEmail: z.string().email() }).optional(),
+      emailConfig: z.object({ host: z.string().trim().min(1), port: z.number().int().min(1).max(65535), user: z.string(), pass: z.string(), fromEmail: z.string().email() }).optional(),
       courierConfig: z
         .object({
           steadfast: z.object({ enabled: z.boolean(), apiKey: z.string().optional(), secretKey: z.string().optional() }).optional(),
-          pathao: z.object({ enabled: z.boolean(), clientId: z.string().optional(), clientSecret: z.string().optional(), clientEmail: z.string().optional() }).optional(),
+          pathao: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), clientId: z.string().optional(), clientSecret: z.string().optional(), clientEmail: z.string().email().optional(), password: z.string().optional() }).optional(),
           redx: z.object({ enabled: z.boolean(), apiKey: z.string().optional() }).optional(),
         })
         .optional(),
@@ -2504,7 +3001,7 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
   const input = data.data;
   const existing = await prisma.storeConfig.findUnique({
     where: { id: "store-config-singleton" },
-    select: { featureFlags: true, paymentConfig: true, emailConfig: true, courierConfig: true, storageConfig: true, aiConfig: true, heroBannerConfig: true, homePageConfig: true },
+    select: { featureFlags: true, paymentConfig: true, emailConfig: true, courierConfig: true, storageConfig: true, aiConfig: true, heroBannerConfig: true, homePageConfig: true, themeSettings: true, marketingPixels: true, chatConfig: true, checkoutForm: true, shippingConfig: true, enableIpLimit: true, cooldownMinutes: true },
   });
   const priorPayment = decrypt<PaymentSettings>((existing?.paymentConfig as { encrypted?: string } | null)?.encrypted) ?? {};
   const mergeGateway = <T extends Record<string, unknown>>(oldValue: T | undefined, newValue: T | undefined) =>
@@ -2563,6 +3060,9 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
   const updatedCourier = config.courierConfig as { encrypted?: string } | null;
   const updatedAi = config.aiConfig as { encrypted?: string } | null;
   const dec = (v: { encrypted?: string } | null) => (v?.encrypted ? (decrypt<Record<string, unknown>>(v.encrypted) ?? null) : null);
+  const beforeSettings = { ...existing, paymentConfig: priorPayment, emailConfig: priorEmail, courierConfig: priorCourier, storageConfig: priorStorage, aiConfig: priorAi };
+  const afterSettings = { ...beforeSettings, ...input, paymentConfig: paymentConfig ?? priorPayment, emailConfig: emailConfig ?? priorEmail, courierConfig: courierConfig ?? priorCourier, storageConfig: storageConfig ?? priorStorage, aiConfig: aiConfig ?? priorAi };
+  await recordActivity(req, "UPDATE_SETTINGS", "Settings", undefined, beforeSettings, afterSettings);
   res.json({
     ...config,
     featureFlags: { ...defaultFeatureFlags, ...((config.featureFlags as Record<string, boolean> | null) ?? {}) },
@@ -2600,6 +3100,26 @@ app.get("/api/admin/config", requireAuth, requireRole("ADMIN"), async (_req, res
     storageConfigured: Boolean(config.storageConfig),
     aiConfigured: Boolean(config.aiConfig),
   });
+});
+
+app.get("/api/admin/config/reveal/:scope/:field", requireAuth, requireRole("ADMIN"), async (req, res) => {
+  const allow: Record<string, string[]> = {
+    payments: ["bkash.appKey", "bkash.appSecret", "bkash.username", "bkash.password", "nagad.privateKey", "sslcommerz.storePassword"],
+    email: ["pass"],
+    courier: ["steadfast.apiKey", "steadfast.secretKey", "pathao.clientSecret", "pathao.password", "redx.apiKey"],
+    storage: ["secretAccessKey"],
+  };
+  const scope = String(req.params.scope);
+  const field = String(req.params.field);
+  const path = field.replaceAll("-", ".");
+  if (!allow[scope]?.includes(path)) return res.status(404).json({ error: "Secret field not found" });
+  const columns: Record<string, string> = { payments: "paymentConfig", email: "emailConfig", courier: "courierConfig", storage: "storageConfig" };
+  const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { [columns[scope]]: true } });
+  const encrypted = (config as Record<string, { encrypted?: string } | null> | null)?.[columns[scope]];
+  const data = encrypted?.encrypted ? decrypt<Record<string, unknown>>(encrypted.encrypted) : null;
+  const value = path.split(".").reduce<unknown>((node: unknown, key: string) => node && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined, data);
+  if (typeof value !== "string" || !value) return res.status(404).json({ error: "No saved secret" });
+  res.set("Cache-Control", "no-store").json({ value });
 });
 
 app.post("/api/admin/test-email", requireAuth, requireRole("ADMIN"), async (req, res) => {
@@ -2640,12 +3160,33 @@ app.delete("/api/admin/failed-emails/:id", requireAuth, requireRole("ADMIN"), as
   res.status(204).end();
 });
 
-const abandonedCheckoutCleanup = () => prisma.abandonedCheckout.deleteMany({ where: { updatedAt: { lt: new Date(Date.now() - 30 * 86400000) } } })
-  .then(({ count }) => { if (count) console.info(`[checkout cleanup] removed ${count} expired sessions`); })
-  .catch((error) => console.error("abandoned checkout cleanup failed:", error instanceof Error ? error.message : error));
-void abandonedCheckoutCleanup();
-const abandonedCheckoutCleanupTimer = setInterval(() => { void abandonedCheckoutCleanup(); }, 24 * 60 * 60 * 1000);
-abandonedCheckoutCleanupTimer.unref();
+const abandonedCheckoutCleanup = async () => {
+  try {
+    const cutoff = new Date(Date.now() - 30 * 86400000);
+    let removed = 0;
+    while (true) {
+      const expired = await prisma.abandonedCheckout.findMany({ where: { updatedAt: { lt: cutoff } }, select: { sessionId: true }, take: 500 });
+      if (!expired.length) break;
+      const result = await prisma.abandonedCheckout.deleteMany({ where: { sessionId: { in: expired.map((row) => row.sessionId) }, updatedAt: { lt: cutoff } } });
+      removed += result.count;
+      console.info(`[checkout cleanup] removed ${removed} expired sessions so far`);
+      if (expired.length < 500) break;
+    }
+  } catch (error) {
+    console.error("abandoned checkout cleanup failed:", error instanceof Error ? error.message : error);
+  }
+};
+
+let backgroundJobsStarted = false;
+export function startBackgroundJobs() {
+  if (backgroundJobsStarted) return;
+  backgroundJobsStarted = true;
+  const pushSweepTimer = setInterval(() => { void notifyAdminBacklogAndStock(); }, 15 * 60 * 1000);
+  const checkoutCleanupTimer = setInterval(() => { void abandonedCheckoutCleanup(); }, 24 * 60 * 60 * 1000);
+  pushSweepTimer.unref();
+  checkoutCleanupTimer.unref();
+  void abandonedCheckoutCleanup();
+}
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(error);

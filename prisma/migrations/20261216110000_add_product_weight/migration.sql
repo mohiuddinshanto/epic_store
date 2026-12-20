@@ -1,0 +1,1 @@
+ALTER TABLE `Product` ADD COLUMN `weight` DECIMAL(8,3) NULL;

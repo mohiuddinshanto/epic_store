@@ -73,6 +73,8 @@ type Variation = {
   attributes: VariationAttributeLink[];
 };
 
+type CartItem = { id: string; variationId?: string; qty: number; [key: string]: unknown };
+
 function variationMatches(v: Variation, attrs: Record<string, string>): boolean {
   return v.attributes.every((x) => attrs[x.attributeId] === x.valueId);
 }
@@ -296,11 +298,11 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
       return;
     }
     const key = isVariable && selectedVariation ? `${product.id}:${selectedVariation.id}` : product.id;
-    const old = JSON.parse(localStorage.getItem("epic-cart") ?? "[]");
-    const existing = old.find((i: any) => (isVariable ? `${i.id}:${i.variationId}` : i.id) === key);
+    const old = JSON.parse(localStorage.getItem("epic-cart") ?? "[]") as CartItem[];
+    const existing = old.find((i) => (isVariable ? `${i.id}:${i.variationId}` : i.id) === key);
 
     const updated = existing
-      ? old.map((i: any) => (i === existing ? { ...i, qty: i.qty + qty } : i))
+      ? old.map((i) => (i === existing ? { ...i, qty: i.qty + qty } : i))
       : [
           ...old,
           {

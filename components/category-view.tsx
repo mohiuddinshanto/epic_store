@@ -224,7 +224,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
       if (match) setCategoryName(match.name);
       setAllowAddToCart(status?.config?.featureFlags?.addToCart !== false);
       setLayout(status?.config?.homePageConfig?.layout ?? "classic");
-      setChatConfig(status?.config?.chatConfig);
+      setChatConfig(status?.config?.chatConfig ?? null);
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [slug, hasInitial]);

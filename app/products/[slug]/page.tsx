@@ -7,10 +7,11 @@ import { SiteFooter } from "../../../components/store-footer";
 import { fetchInternalJson } from "../../../lib/internal-fetch";
 import { stripHtml } from "../../../lib/html";
 import { productUrl } from "../../../lib/product-url";
+import type { StoreStatusConfig } from "../../../lib/store-status";
 
 export const dynamic = "force-dynamic";
 
-type Status = { config?: Record<string, any> | null } | null;
+type Status = { config?: StoreStatusConfig | null } | null;
 type Categories = { name: string; slug: string; parentId?: string | null }[];
 
 const loadProduct = cache(async (slug: string, productId?: string): Promise<Product | null> => {

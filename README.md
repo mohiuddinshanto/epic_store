@@ -1,4 +1,4 @@
-﻿# Store — single-app eCommerce (Next.js + Express + Prisma)
+# Store — single-app eCommerce (Next.js + Express + Prisma)
 
 Storefront, admin panel and JSON API live in **one Node.js process** on **one
 port**. There is no separate API URL, no CORS setup and no second hosting slot.
@@ -307,9 +307,33 @@ VAPID_PRIVATE_KEY=...
 VAPID_SUBJECT=mailto:store@example.com
 ```
 
+The installable app is named **YesFashion Admin** and opens `/admin`. In Chrome
+or Edge, use the admin header's **Install app** button (or the browser install
+icon). On iPhone/iPad, use Share → **Add to Home Screen**. The service worker is
+scoped to `/admin`, handles push events only, and intentionally has no fetch or
+Cache Storage handler; API, authentication, and admin pages are always fetched
+from the network. The dashboard shows an offline banner and does not queue order
+or payment updates. Pending-over-two-days and low-stock alerts are checked every
+15 minutes; each alert is delivered once per admin user and order/product.
+
+Push subscribe, unsubscribe, status, and test endpoints require an authenticated
+admin/staff session. Subscriptions are stored with their owning user, and expired
+push endpoints are deleted automatically. Push delivery requires HTTPS and a
+browser/device that supports Web Push; local `localhost` is suitable for UI
+checks, but a real subscription and delivery test must use a permitted browser
+and a valid VAPID key pair.
+
 Configure tracking IDs, scripts, access tokens, API secrets, and test event
 codes from **Admin → Pixels & Chat → Tracking Pixels & Integrations**. Secret
 values are encrypted in the database using `SETTINGS_ENC_KEY`; set a stable,
 private key of at least 32 characters in the server environment. Browser and
 server events share event IDs for provider deduplication. Use the provider test
 event buttons in the admin settings to confirm delivery.
+
+## Database backups
+
+Set `BACKUP_DIR` to a persistent directory outside the deploy checkout (and outside publicly served folders). If `mysqldump` is not on `PATH`, set `MYSQLDUMP_PATH` to its executable. Run `npm run db:backup` manually or schedule it with the host's cron/task scheduler. The script uses `--single-transaction` and writes a timestamped SQL dump; it does not delete or alter database records. Restrict directory access and copy encrypted/offsite backups according to your retention policy. Periodically validate a backup by restoring it into an isolated staging database, never over production as a test.
+
+The application does not schedule backups automatically. Configure the schedule and retention in your hosting environment.
+
+Admin login attempts are limited to 10 per network and 5 per account in 15 minutes per Node process. A multi-instance deployment needs a shared rate-limit store such as Redis for cross-instance enforcement. Staff accounts require 12+ characters with upper/lowercase letters, a number, and a symbol. Two-factor authentication is not available in the current session schema; enabling it needs a second-factor enrollment/verification flow and recovery process before login sessions are issued.

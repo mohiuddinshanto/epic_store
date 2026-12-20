@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FiMoon, FiSun } from "react-icons/fi";
 import { getStoreStatus } from "../lib/store-status";
 
 const CATALOG_VARS: Record<string, string> = {
@@ -16,6 +17,39 @@ const CATALOG_VARS: Record<string, string> = {
 export function StoreTheme() {
   const pathname = usePathname();
   const original = useRef<Record<string, string> | null>(null);
+  const [mode, setMode] = useState<"light" | "dark">("light");
+
+  useEffect(() => {
+    if (pathname?.startsWith("/admin") || pathname?.startsWith("/onboarding")) {
+      delete document.documentElement.dataset.storeTheme;
+      document.documentElement.classList.remove("dark");
+      return;
+    }
+    let preference: "light" | "dark";
+    try {
+      const saved = localStorage.getItem("epic-store-theme");
+      preference = saved === "dark" || saved === "light"
+        ? saved
+        : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch {
+      preference = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    setMode(preference);
+    document.documentElement.dataset.storeTheme = preference;
+    document.documentElement.classList.toggle("dark", preference === "dark");
+  }, [pathname]);
+
+  function toggleMode() {
+    const next = mode === "dark" ? "light" : "dark";
+    setMode(next);
+    document.documentElement.dataset.storeTheme = next;
+    document.documentElement.classList.toggle("dark", next === "dark");
+    try {
+      localStorage.setItem("epic-store-theme", next);
+    } catch {
+      // The current page still changes theme when storage is unavailable.
+    }
+  }
 
   useEffect(() => {
     if (pathname?.startsWith("/admin") || pathname?.startsWith("/onboarding")) {
@@ -56,5 +90,18 @@ export function StoreTheme() {
     };
   }, [pathname]);
 
-  return null;
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/onboarding")) return null;
+
+  return (
+    <button
+      type="button"
+      className="store-theme-toggle"
+      onClick={toggleMode}
+      aria-label={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      title={mode === "dark" ? "Light mode" : "Dark mode"}
+    >
+      {mode === "dark" ? <FiSun aria-hidden="true" /> : <FiMoon aria-hidden="true" />}
+      <span>{mode === "dark" ? "Light" : "Dark"}</span>
+    </button>
+  );
 }

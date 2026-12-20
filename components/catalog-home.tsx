@@ -618,7 +618,7 @@ export function CatalogHome({
           >
             <div className="relative mb-2.5 aspect-square overflow-hidden rounded-lg bg-emerald-50">
               <Image
-                src={c.image ?? img(products.find((p) => p.categoryId === c.id || p.categoryLinks?.some((link) => link.categoryId === c.id)) ?? { images: [] } as any)}
+                src={c.image ?? products.find((p) => p.categoryId === c.id || p.categoryLinks?.some((link) => link.categoryId === c.id))?.images?.[0] ?? FALLBACK}
                 alt=""
                 fill
                 sizes="200px"

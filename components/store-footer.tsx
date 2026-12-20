@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { getStoreStatus } from "../lib/store-status";
 import { waNumber } from "../lib/wa";
+import type { StoreStatusConfig } from "../lib/store-status";
 
 export type FooterSocial = {
   facebook?: string;
@@ -278,11 +279,11 @@ export function SiteFooter({
   initialStatus,
   initialCategories,
 }: {
-  initialStatus?: { config?: Record<string, any> | null } | null;
+  initialStatus?: { config?: StoreStatusConfig | null } | null;
   initialCategories?: FooterCategory[] | null;
 } = {}) {
-  const [config, setConfig] = useState<Record<string, any> | null>(
-    (initialStatus?.config as Record<string, any> | null) ?? null,
+  const [config, setConfig] = useState<StoreStatusConfig | null>(
+    initialStatus?.config ?? null,
   );
   const [categories, setCategories] = useState<FooterCategory[]>(initialCategories ?? []);
 
@@ -291,7 +292,7 @@ export function SiteFooter({
     if (!initialStatus) {
       getStoreStatus()
         .then((s) => {
-          if (alive) setConfig((s.config as Record<string, any> | null) ?? null);
+          if (alive) setConfig(s.config ?? null);
         })
         .catch(() => {});
     }

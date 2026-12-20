@@ -155,7 +155,7 @@ type TrustBadgeConfig = {
 export type HomePageConfig = {
   sections?: HomeSection[];
   homepageCategories?: HomepageCategoriesSettings;
-  layout?: "catalog";
+  layout?: "classic" | "catalog";
   sectionVisibility?: Partial<Record<"hero" | "categories" | "products" | "collections" | "trust" | "promos" | "announcement", boolean>>;
   categories?: CategoryDisplayConfig & { eyebrow?: string; title?: string; accent?: string; countLabel?: string };
   popularProducts?: { eyebrow?: string; title?: string; limit?: number; mode?: "slider" | "grid"; auto?: boolean };
@@ -387,7 +387,7 @@ export function Storefront({
           if (Array.isArray(c)) setCategories(c);
           if (status?.config?.chatConfig) setChatConfig(status.config.chatConfig);
           if (status?.config?.homePageConfig) {
-            setHomeConfig(status.config.homePageConfig);
+            setHomeConfig(status.config.homePageConfig as HomePageConfig);
             try {
               localStorage.setItem("epic_home_config", JSON.stringify(status.config.homePageConfig));
             } catch {}
@@ -850,7 +850,7 @@ export function Storefront({
                       sizes="100vw"
                       className="object-cover opacity-40"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-r from-white via-white/92 to-white/40" />
+                    <div className="store-hero-overlay absolute inset-0 bg-gradient-to-r from-white via-white/92 to-white/40" />
                     <div className="relative z-10 w-full max-w-2xl space-y-4 p-5 sm:p-10 lg:p-14">
                       <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 backdrop-blur-md">
                         <span className="h-2 w-2 animate-ping rounded-full bg-primary" />

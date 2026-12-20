@@ -545,7 +545,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
         }
 
         setAllowAddToCart(status?.config?.featureFlags?.addToCart !== false);
-        setChatConfig(status?.config?.chatConfig);
+        setChatConfig(status?.config?.chatConfig ?? null);
         if (status?.config?.homePageConfig?.layout) {
           setActiveLayout(status.config.homePageConfig.layout);
           try {
@@ -1003,7 +1003,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
       {/* SHOP HERO HEADER BANNER                                                    */}
       {/* -------------------------------------------------------------------------- */}
       {activeLayout === "classic" ? (
-      <section className="border-b border-slate-100 bg-gradient-to-br from-white via-slate-50 to-white py-10 px-4">
+      <section className="shop-hero-classic border-b border-slate-100 bg-gradient-to-br from-white via-slate-50 to-white py-10 px-4">
         <div className="mx-auto max-w-7xl">
           <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <Link href="/" className="hover:text-[var(--shop-brand)] transition">হোম</Link>
@@ -1192,7 +1192,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
                   <span className="text-xs font-medium text-gray-500 hidden min-[400px]:inline">সাজান:</span>
                   <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
+                    onChange={(e) => setSortBy(e.target.value as "newest" | "price-asc" | "price-desc" | "discount" | "name")}
                     className="rounded-xl border border-gray-200 bg-gray-50 py-2 px-3 text-xs font-bold text-gray-800 transition focus:border-[var(--shop-brand)] focus:bg-white focus:outline-none"
                   >
                     <option value="newest">নতুন আপলোড</option>

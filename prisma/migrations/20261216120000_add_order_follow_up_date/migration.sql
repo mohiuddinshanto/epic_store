@@ -1,0 +1,1 @@
+ALTER TABLE `Order` ADD COLUMN `followUpAt` DATETIME(3) NULL;

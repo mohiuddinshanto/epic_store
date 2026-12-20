@@ -1,7 +1,15 @@
 const CACHE_TTL_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 8_000;
 
-export type StoreStatusConfig = { [key: string]: any };
+export type StoreStatusConfig = {
+  storeName?: string;
+  logoUrl?: string | null;
+  featureFlags?: Record<string, boolean | string | number | null | undefined>;
+  chatConfig?: { enabled?: boolean; phone?: string; whatsapp?: { enabled?: boolean; number?: string; template?: string }; messenger?: { enabled?: boolean; url?: string } };
+  homePageConfig?: { layout?: "classic" | "catalog"; footer?: import("../components/store-footer").FooterConfig; [key: string]: unknown };
+  heroBannerConfig?: Record<string, unknown> | null;
+  navigationConfig?: { menus?: { items?: { id: string; label: string; type: "category" | "custom"; categoryId?: string; href?: string; children?: never[] }[] }[] };
+};
 
 export type StoreStatusResult = {
   onboarded: boolean;

@@ -3,14 +3,18 @@
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Input, Select, SelectItem, Switch, Textarea } from "@heroui/react";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import toast from "react-hot-toast";
 import { AdminSkeleton } from "./skeletons";
 import { RichTextEditor } from "./rich-text";
 import { TrackingSettingsTabs } from "./tracking-settings";
 import { productUrl } from "../lib/product-url";
-import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiClock, FiCopy, FiDollarSign, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiImage, FiLayers, FiLoader, FiMail, FiMenu, FiPhone, FiPlus, FiShoppingCart, FiPauseCircle, FiPrinter, FiRefreshCw, FiSend, FiShuffle, FiStar, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
+import { displayOrderSourceMedium, type OrderSourceSnapshot } from "../api/order-source";
+import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiChevronRight, FiChevronsLeft, FiClock, FiCopy, FiDollarSign, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiGrid, FiHome, FiImage, FiLayers, FiLoader, FiMail, FiMessageCircle, FiMoon, FiMoreHorizontal, FiPackage, FiPauseCircle, FiPhone, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiSend, FiSettings, FiShoppingCart, FiShuffle, FiStar, FiSun, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX, FiCreditCard, FiActivity } from "react-icons/fi";
 
 const apiUrl = "";
+
+const adminText = (value: string) => value;
 
 type PromoBannerDef = {
   enabled?: boolean;
@@ -93,7 +97,7 @@ type HomepageCategoriesSettings = {
 type Config = {
   storeName: string;
   themeSettings?: { primaryColor?: string; secondaryColor?: string; font?: string };
-  featureFlags: { cod: boolean; reviews: boolean; wishlist: boolean; coupons: boolean; addToCart: boolean; checkoutEmail: boolean; bottomNav: boolean; productCallButton?: boolean; productWhatsappButton?: boolean };
+  featureFlags: { cod: boolean; reviews: boolean; wishlist: boolean; coupons: boolean; addToCart: boolean; checkoutEmail: boolean; bottomNav: boolean; productCallButton?: boolean; productWhatsappButton?: boolean; treatFacebookTrafficAsPaid?: boolean };
   paymentConfig?: {
     bkash?: { enabled: boolean; mode?: string; callbackUrl?: string; appKey?: string; appSecret?: string; username?: string; password?: string };
     nagad?: { enabled: boolean; mode?: string; callbackUrl?: string; merchantId?: string; merchantNumber?: string; privateKey?: string };
@@ -106,7 +110,7 @@ type Config = {
   };
   courierConfig?: {
     steadfast?: { enabled: boolean; apiKey?: string; secretKey?: string };
-    pathao?: { enabled: boolean; clientId?: string; clientSecret?: string; clientEmail?: string };
+    pathao?: { enabled: boolean; mode?: "sandbox" | "live"; clientId?: string; clientSecret?: string; clientEmail?: string; password?: string };
     redx?: { enabled: boolean; apiKey?: string };
   };
   aiConfig?: { provider: string; apiKey: string; systemPromptOverride?: string };
@@ -226,10 +230,13 @@ type Product = {
   slug: string;
   description: string;
   longDescription?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   categoryId: string;
   categoryLinks?: { categoryId: string }[];
   price: string;
   salePrice: string | null;
+  weight?: string | null;
   stock: number;
   manageStock?: boolean;
   sku?: string | null;
@@ -253,7 +260,7 @@ type Order = {
   createdAt: string;
   paymentStatus: string;
   customerId: string | null;
-  shippingDetails: { name?: string; phone?: string; email?: string; address?: string; district?: string; division?: string; shippingOptionName?: string; sfStatus?: string; sfSyncedAt?: string; sfConsignmentId?: string; sfTrackingCode?: string } | null;
+  shippingDetails: { name?: string; phone?: string; email?: string; address?: string; district?: string; division?: string; shippingOptionName?: string; sfStatus?: string; sfSyncedAt?: string; sfConsignmentId?: string; sfTrackingCode?: string; _source?: OrderSourceSnapshot } | null;
   orderItems?: { name: string; qty: number; price: number; sku?: string }[];
   subtotal?: string;
   shippingCharge?: string;
@@ -261,6 +268,10 @@ type Order = {
   coupon?: { code: string } | null;
   courierName?: string;
   courierTrackingId?: string;
+  duplicateCount?: number;
+  riskCount?: number;
+  followUpAt?: string | null;
+  updatedAt?: string;
 };
 
 type Category = { id: string; name: string; slug: string; image?: string | null; parentId?: string | null; subCategories?: Category[]; _count?: { products?: number } };
@@ -271,10 +282,13 @@ type StaffUser = { id: string; name: string; email: string; staffType: string; a
 
 const money = (value: number | string) => "৳ " + Number(value).toLocaleString("en-BD");
 
+const bdWa = (value?: string | null) => { const digits = String(value ?? "").replace(/\D/g, ""); const local = digits.startsWith("880") ? `0${digits.slice(3)}` : digits; return /^01[3-9]\d{8}$/.test(local) ? `880${local.slice(1)}` : ""; };
+
 // The session now travels in an httpOnly cookie. The second argument is kept
 // (and ignored) so the hundreds of existing call sites stay unchanged.
 const api = (path: string, _token?: string, init?: RequestInit) =>
   fetch(apiUrl + path, {
+    cache: "no-store",
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -304,9 +318,12 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
-type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage";
+type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports";
+type NavigationTarget = Section | "incomplete-checkouts";
+type AdminLocation = { section: Section; view?: "incomplete-checkouts" };
 
 const NAV: { key: Section; label: string; icon: string }[] = [
+  { key: "reports", label: "Reports", icon: "chart" },
   { key: "overview", label: "Overview", icon: "◈" },
   { key: "products", label: "Products", icon: "▦" },
   { key: "media", label: "Media Library", icon: "▧" },
@@ -315,6 +332,7 @@ const NAV: { key: Section; label: string; icon: string }[] = [
   { key: "coupons", label: "Coupons", icon: "℅" },
   { key: "reviews", label: "Reviews", icon: "★" },
   { key: "staff", label: "Staff Team", icon: "◉" },
+  { key: "activity", label: "Activity Log", icon: "clock" },
   { key: "home", label: "Homepage Settings", icon: "⌂" },
   { key: "banner", label: "Hero Banner", icon: "▰" },
   { key: "menu", label: "Menu Builder", icon: "☰" },
@@ -326,12 +344,52 @@ const NAV: { key: Section; label: string; icon: string }[] = [
   { key: "storage", label: "Storage", icon: "▣" },
 ];
 
+const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { label?: string; items: NavigationTarget[] }[] }[] = [
+  { id: "reports", label: "Reports", icon: "chart", subsections: [{ items: ["reports"] }] },
+  { id: "home", label: "Home", icon: "◈", subsections: [{ items: ["overview"] }] },
+  { id: "orders", label: "Orders", icon: "⊞", subsections: [{ items: ["orders", "incomplete-checkouts", "reviews"] }] },
+  { id: "products", label: "Products", icon: "▦", subsections: [{ items: ["products", "categories", "media", "coupons"] }] },
+  { id: "design", label: "Store Design", icon: "⌂", subsections: [{ items: ["home", "banner", "menu"] }] },
+  { id: "marketing", label: "Marketing", icon: "⬡", subsections: [{ items: ["marketing"] }] },
+  { id: "settings", label: "Settings", icon: "⚙", subsections: [
+    { label: "General", items: ["features", "checkout"] },
+    { label: "Delivery & Payments", items: ["delivery", "payments"] },
+    { label: "System", items: ["storage", "staff", "activity"] },
+  ] },
+];
+
+const ADMIN_NAV_ICONS: Record<string, React.ComponentType<{ className?: string; size?: number }>> = { overview: FiGrid, orders: FiShoppingCart, products: FiPackage, categories: FiLayers, media: FiImage, coupons: FiTag, reviews: FiStar, staff: FiUser, activity: FiActivity, home: FiGrid, banner: FiImage, menu: FiLayers, marketing: FiMessageCircle, features: FiSettings, payments: FiCreditCard, delivery: FiTruck, checkout: FiCheck, storage: FiBox, "incomplete-checkouts": FiClock };
+
+const destinationSection = (target: NavigationTarget): Section => target === "incomplete-checkouts" ? "orders" : target;
+const destinationLabel = (target: NavigationTarget) => target === "incomplete-checkouts" ? "Incomplete Checkouts" : NAV.find((item) => item.key === target)?.label ?? target;
+const groupForSection = (section: Section) => NAV_GROUPS.find((group) => group.subsections.some((subsection) => subsection.items.some((item) => destinationSection(item) === section)))?.id ?? "home";
+
+function readAdminLocation(): AdminLocation {
+  if (typeof window === "undefined") return { section: "overview" };
+  const query = new URLSearchParams(window.location.search);
+  const fromUrl = (query.get("orderId") ? "orders" : query.get("section")) as Section | null;
+  const section = fromUrl && NAV.some((item) => item.key === fromUrl) ? fromUrl : (() => {
+    const hash = window.location.hash.replace(/^#/, "") as Section;
+    if (NAV.some((item) => item.key === hash)) return hash;
+    try {
+      const saved = localStorage.getItem("epic-admin-section") as Section | null;
+      return saved && NAV.some((item) => item.key === saved) ? saved : "overview";
+    } catch { return "overview"; }
+  })();
+  return { section, ...(section === "orders" && query.get("view") === "incomplete-checkouts" ? { view: "incomplete-checkouts" as const } : {}) };
+}
+
 const title = (section: Section) => NAV.find((n) => n.key === section)?.label ?? "";
+
+function DatePresetButtons({ value, onChange, language = "en" }: { value: string; onChange: (value: string) => void; language?: "en" | "bn" }) {
+  const options = [["all", "All"], ["today", "Today"], ["yesterday", "Yesterday"], ["7days", "Last 7 days"], ["month", "This month"], ["custom", "Custom"]];
+  return <div role="group" aria-label="Date presets" className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1 dark:bg-white/5">{options.map(([key, label]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={`min-h-11 shrink-0 rounded-lg px-3 text-xs font-semibold ${value === key ? "bg-white text-primary shadow-sm dark:bg-white/10" : "text-gray-600 dark:text-slate-300"}`}>{adminText(label)}</button>)}</div>;
+}
 
 // STAFF sub-role split. ADMIN (or legacy staff with no staffType) sees every
 // section; each manager only sees the sections its API permissions allow.
 const STAFF_SECTIONS: Record<string, Section[]> = {
-  ORDER_MANAGER: ["overview", "orders", "delivery", "categories", "reviews"],
+  ORDER_MANAGER: ["overview", "orders", "reports", "delivery", "categories", "reviews"],
   PRODUCT_MANAGER: ["overview", "products", "media", "categories", "reviews", "home", "banner", "menu"],
 };
 
@@ -344,39 +402,110 @@ const slugFromName = (name: string) =>
   name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/(^-|-$)/g, "");
 
 export function AdminPanel() {
+
+  const [adminTheme, setAdminTheme] = useState<"light" | "dark">("light");
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [globalResults, setGlobalResults] = useState<{ type: string; id: string; title: string; subtitle: string }[]>([]);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [selectedGlobalResult, setSelectedGlobalResult] = useState<{ type: string; id: string; title: string; subtitle: string } | null>(null);
+  const tr = (value: string) => adminText(value);
   const [token, setToken] = useState("");
-  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const [openOrderId, setOpenOrderId] = useState<string | null>(() => typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("orderId"));
   const [config, setConfig] = useState<Config | null>(null);
   const [saving, setSaving] = useState(false);
-  const [section, setSection] = useState<Section>(() => {
-    if (typeof window === "undefined") return "overview";
-    try {
-      const saved = localStorage.getItem("epic-admin-section");
-      return saved && NAV.some((n) => n.key === saved) ? (saved as Section) : "overview";
-    } catch {
-      return "overview";
-    }
-  });
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [settingsSaveError, setSettingsSaveError] = useState("");
+  const [trackingRevision, setTrackingRevision] = useState(0);
+  const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [location, setLocation] = useState<AdminLocation>(() => readAdminLocation());
+  const section = location.section;
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(() => NAV_GROUPS.map((group) => group.id));
+  const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     try {
-      localStorage.setItem("epic-admin-section", section);
+      localStorage.setItem("epic-admin-section", location.section);
     } catch {}
-  }, [section]);
+  }, [location.section]);
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileSidebar, setMobileSidebar] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [checking, setChecking] = useState(false);
   const [staffScope, setStaffScope] = useState<{ role: string; staffType: string | null } | null>(null);
 
+  useEffect(() => {
+    const storedTheme = localStorage.getItem("epic-admin-theme");
+    const preference = storedTheme === "dark" || storedTheme === "light" ? storedTheme : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    setAdminTheme(preference);
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", adminTheme === "dark");
+    localStorage.setItem("epic-admin-theme", adminTheme);
+  }, [adminTheme]);
+  useEffect(() => {
+    if (!token || globalQuery.trim().length < 2) { setGlobalResults([]); return; }
+    const timer = window.setTimeout(() => api(`/api/admin/search?q=${encodeURIComponent(globalQuery.trim())}`, token).then(async (response) => {
+      if (!response.ok) throw new Error("Search failed");
+      const result = await response.json(); setGlobalResults(result.items ?? []);
+    }).catch(() => toast.error("Search failed; try again")), 250);
+    return () => window.clearTimeout(timer);
+  }, [globalQuery, token]);
+
   const visibleNav = useMemo(() => {
     if (!staffScope || staffScope.role === "ADMIN") return NAV;
     const allowed = staffScope.staffType ? STAFF_SECTIONS[staffScope.staffType] : null;
-    if (!allowed) return NAV;
-    return NAV.filter((n) => allowed.includes(n.key));
+    return NAV.filter((n) => n.key !== "activity" && (!allowed || allowed.includes(n.key)));
   }, [staffScope]);
 
+  const visibleGroups = useMemo(() => NAV_GROUPS.map((group) => ({
+    ...group,
+    subsections: group.subsections.map((subsection) => ({ ...subsection, items: subsection.items.filter((item) => visibleNav.some((navItem) => navItem.key === destinationSection(item))) })).filter((subsection) => subsection.items.length),
+  })).filter((group) => group.subsections.length), [visibleNav]);
+
+  function navigateTo(target: NavigationTarget, options: { replace?: boolean } = {}) {
+    if (settingsDirty && typeof window !== "undefined" && !window.confirm("You have unsaved changes. Leave this settings page and discard them?")) return;
+    if (settingsDirty) setSettingsDirty(false);
+    const next: AdminLocation = target === "incomplete-checkouts" ? { section: "orders", view: "incomplete-checkouts" } : { section: target };
+    setLocation(next);
+    setMoreOpen(false);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("section", next.section);
+      if (next.view) url.searchParams.set("view", next.view);
+      else url.searchParams.delete("view");
+      url.hash = next.view ? "incomplete-checkouts" : "";
+      window.history[options.replace ? "replaceState" : "pushState"]({ section: next.section, view: next.view }, "", url);
+    }
+  }
+
   useEffect(() => {
-    if (staffScope && !visibleNav.some((n) => n.key === section)) setSection("overview");
+    const onPopState = () => {
+      if (settingsDirty && !window.confirm("You have unsaved changes. Leave this settings page and discard them?")) {
+        const current = new URL(window.location.href); current.searchParams.set("section", section); window.history.pushState({ section }, "", current); return;
+      }
+      if (settingsDirty) setSettingsDirty(false);
+      setLocation(readAdminLocation());
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [settingsDirty, section]);
+
+  useEffect(() => {
+    if (!settingsDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [settingsDirty]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setMoreOpen(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", onKeyDown); };
+  }, [moreOpen]);
+
+  useEffect(() => {
+    if (staffScope && !visibleNav.some((n) => n.key === section)) navigateTo("overview", { replace: true });
   }, [staffScope, visibleNav, section]);
 
   useEffect(() => {
@@ -420,11 +549,13 @@ export function AdminPanel() {
 
   async function save(payload: object) {
     setSaving(true);
+    setSettingsSaveError("");
     try {
       const response = await api("/api/admin/config", token, { method: "PATCH", body: JSON.stringify(payload) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setConfig(data);
+      setSettingsDirty(false);
       if (data.homePageConfig) {
         try {
           localStorage.setItem("epic_home_config", JSON.stringify(data.homePageConfig));
@@ -432,11 +563,24 @@ export function AdminPanel() {
       }
       toast.success("Settings saved");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save settings");
+      const message = error instanceof Error ? error.message : "Could not save settings";
+      setSettingsSaveError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
   }
+
+  const designSections: Section[] = ["home", "banner", "menu"];
+  const settingsSections: Section[] = ["features", "checkout", "delivery", "payments", "storage", "staff"];
+  const designPageActive = designSections.includes(section);
+  const settingsPageActive = settingsSections.includes(section);
+  const activeSettingsGroup = NAV_GROUPS.find((group) => group.id === "settings")?.subsections.find((subsection) => subsection.items.includes(section));
+  const canManageOrders = visibleNav.some((item) => item.key === "orders");
+  const signOut = () => {
+    fetch(apiUrl + "/api/auth/sign-out", { method: "POST" }).catch(() => {});
+    setToken("");
+  };
 
   if (checking) {
     return <AdminSkeleton />;
@@ -457,8 +601,8 @@ export function AdminPanel() {
           </div>
 
           <form onSubmit={login} className="flex flex-col gap-4">
-            <Input isRequired name="email" type="email" label="Admin email" placeholder="admin@store.com" />
-            <Input isRequired name="password" type={showPassword ? "text" : "password"} label="Password" placeholder="••••••••"
+            <Input labelPlacement="outside" isRequired name="email" type="email" label="Admin email" placeholder="admin@store.com" />
+            <Input labelPlacement="outside" isRequired name="password" type={showPassword ? "text" : "password"} label="Password" placeholder="••••••••"
               endContent={
                 <button type="button" aria-label="Toggle password visibility" onClick={() => setShowPassword((v) => !v)} className="cursor-pointer text-gray-400 hover:text-primary transition-colors">
                   {showPassword ? <FiEyeOff size={16} /> : <FiEye size={16} />}
@@ -476,20 +620,11 @@ export function AdminPanel() {
     );
   }
 
-  const flags = config.featureFlags;
-
   return (
-    <div className="h-screen flex bg-gray-50 dark:bg-[#09090f]">
-      {/* MOBILE BACKDROP */}
-      {mobileSidebar && (
-        <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMobileSidebar(false)} />
-      )}
-
+    <div data-admin-panel className="h-screen flex bg-gray-50 dark:bg-[#09090f]">
       {/* SIDEBAR */}
       <aside
-        className={`w-72 max-w-[82vw] shrink-0 flex flex-col bg-white dark:bg-[#0d0d1a] border-r border-gray-200 dark:border-white/5 overflow-hidden transition-transform duration-300 ${
-          mobileSidebar ? "translate-x-0" : "-translate-x-full"
-        } fixed inset-y-0 left-0 z-50 lg:static lg:z-auto lg:translate-x-0 ${collapsed ? "lg:w-16" : "lg:w-60"}`}
+        className={`hidden h-full min-h-0 shrink-0 flex-col border-r border-gray-200 bg-white dark:border-white/5 dark:bg-[#0d0d1a] lg:flex ${collapsed ? "lg:w-16" : "lg:w-64"}`}
       >
         <div className="h-16 flex items-center gap-3 px-4 border-b border-gray-200 dark:border-white/5 shrink-0">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-primary to-cyan flex items-center justify-center text-white font-display font-bold text-sm shrink-0 shadow-lg shadow-primary/20">
@@ -499,48 +634,45 @@ export function AdminPanel() {
             <p className="font-display font-bold text-gray-900 dark:text-white text-sm leading-tight truncate">{config.storeName}</p>
             <p className="text-xs text-gray-400 dark:text-slate-500">Admin Control Panel</p>
           </div>
-          <button
-            onClick={() => setMobileSidebar(false)}
-            className="icon-square-btn lg:hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
-            aria-label="Close menu"
-          >
-            <FiX size={16} />
-          </button>
         </div>
 
-        <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
-          {visibleNav.map((item) => (
-            <Link
-              key={item.key}
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setSection(item.key);
-                setMobileSidebar(false);
-              }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group ${
-                section === item.key
-                  ? "bg-primary/10 text-primary"
-                  : "text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-800 dark:hover:text-white"
-              }`}
-            >
-              <span className={`text-base shrink-0 transition-transform group-hover:scale-110 ${section === item.key ? "text-primary" : ""}`}>
-                {item.icon}
-              </span>
-              <span className={`text-sm font-medium truncate ${collapsed ? "lg:hidden" : ""}`}>{item.label}</span>
-              {section === item.key && (
-                <span className={`ml-auto w-1.5 h-1.5 rounded-full bg-primary shrink-0 ${collapsed ? "lg:hidden" : ""}`} />
-              )}
-            </Link>
-          ))}
+        <nav aria-label="Admin navigation" className="flex-1 space-y-2 overflow-y-auto p-2">
+          {visibleGroups.map((group) => {
+            const active = group.id === groupForSection(section);
+            const expanded = expandedGroups.includes(group.id);
+            const groupItems = group.subsections.flatMap((subsection) => subsection.items);
+            return <section key={group.id} className="rounded-xl">
+              <button type="button" aria-expanded={expanded} onClick={() => {
+                if (collapsed) setCollapsed(false);
+                setExpandedGroups((current) => current.includes(group.id) ? current.filter((id) => id !== group.id) : [...current, group.id]);
+              }} className={`grid min-h-11 w-full grid-cols-[16px_minmax(0,1fr)_16px] items-center gap-2 rounded-xl px-3 text-left text-sm font-semibold transition ${active ? "bg-primary/10 text-primary" : "text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-white/5"}`}>
+                {(() => { const Icon = ADMIN_NAV_ICONS[group.id] ?? FiGrid; return <Icon className="shrink-0" size={16} aria-hidden="true" />; })()}
+                <span className={`min-w-0 truncate ${collapsed ? "lg:hidden" : ""}`}>{group.label}</span>
+                <FiChevronDown className={`ml-auto transition ${expanded ? "rotate-180" : ""} ${collapsed ? "lg:hidden" : ""}`} size={14} />
+              </button>
+              {expanded && !collapsed && <div className="mt-1 space-y-1 pl-3">
+                {group.subsections.map((subsection, index) => <div key={`${group.id}-${index}`}>
+                  {subsection.label && <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">{subsection.label}</p>}
+                  {subsection.items.map((target) => {
+                    const item = NAV.find((navItem) => navItem.key === target);
+                    const current = location.view ? target === location.view : target === section;
+                    return <button key={target} type="button" aria-current={current ? "page" : undefined} onClick={() => navigateTo(target)} className={`grid min-h-10 w-full grid-cols-[16px_minmax(0,1fr)] items-center gap-2 rounded-lg px-3 text-left text-sm transition ${current ? "bg-primary/10 font-semibold text-primary" : "text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white"}`}>
+                      {(() => { const Icon = ADMIN_NAV_ICONS[target] ?? ADMIN_NAV_ICONS[destinationSection(target)] ?? FiGrid; return <Icon className="w-4 shrink-0" size={13} aria-hidden="true" />; })()}
+                      <span className="flex min-w-0 items-center justify-between gap-2"><span className="truncate">{tr(destinationLabel(target))}</span>{target === "reviews" && pendingReviewCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{pendingReviewCount}</span>}</span>
+                    </button>;
+                  })}
+                </div>)}
+              </div>}
+            </section>;
+          })}
         </nav>
 
-        <div className="m-2 border-t border-gray-100 dark:border-white/6 pt-2">
+        <div className="m-2 shrink-0 border-t border-gray-100 dark:border-white/6 pt-2">
           <button
             onClick={() => setCollapsed(!collapsed)}
             className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl text-gray-400 dark:text-slate-500 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors text-sm border border-gray-200 dark:border-white/8"
           >
-            <span className={`transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`}>◁</span>
+            <FiChevronsLeft className={`transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`} aria-hidden="true" />
             <span className={`text-xs ${collapsed ? "lg:hidden" : ""}`}>Collapse</span>
           </button>
         </div>
@@ -551,30 +683,29 @@ export function AdminPanel() {
         {/* TOP BAR */}
         <div className="h-16 flex items-center justify-between px-4 sm:px-6 bg-white dark:bg-[#0d0d1a]/80 glass border-b border-gray-200 dark:border-white/5 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => setMobileSidebar(true)}
-              className="icon-square-btn lg:hidden w-9 h-9 shrink-0 flex items-center justify-center rounded-xl border border-gray-200 dark:border-white/8 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5"
-              aria-label="Open menu"
-            >
-              <FiMenu size={16} />
-            </button>
             <div className="min-w-0">
-              <h1 className="font-display font-bold text-base sm:text-lg text-gray-900 dark:text-white capitalize truncate">{title(section)}</h1>
+              <h1 className="font-display font-bold text-base sm:text-lg text-gray-900 dark:text-white truncate">{tr(designPageActive ? "Store Design" : settingsPageActive ? "Settings" : location.view ? "Incomplete Checkouts" : title(section))}</h1>
               <p className="text-xs text-gray-400 dark:text-slate-500 truncate">{config.storeName}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <PushNotificationSetup />
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="relative hidden w-64 md:block">
+              <input aria-label={tr("Search")} type="search" value={globalQuery} onFocus={() => setGlobalSearchOpen(true)} onChange={(event) => { setGlobalQuery(event.target.value); setGlobalSearchOpen(true); }} placeholder={"Search orders, products, customers"} className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 placeholder:text-gray-500 focus:border-primary focus:outline-none dark:border-white/10 dark:bg-white/5 dark:text-white" />
+              {globalSearchOpen && globalQuery.trim().length >= 2 && <div className="absolute right-0 top-12 z-50 max-h-96 w-[min(24rem,90vw)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-2 shadow-xl dark:border-white/10 dark:bg-[#151522]">
+                {globalResults.length ? globalResults.map((item) => <button key={`${item.type}:${item.id}`} type="button" onClick={() => { setSelectedGlobalResult(item); setGlobalSearchOpen(false); }} className="flex min-h-14 w-full flex-col items-start justify-center rounded-lg px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-white/8"><span className="text-xs font-bold uppercase text-primary">{item.type}</span><span className="text-sm font-semibold text-gray-900 dark:text-white">{item.title}</span><span className="text-xs text-gray-500 dark:text-slate-400">{item.subtitle}</span></button>) : <p className="p-3 text-sm text-gray-500">{"No results found"}</p>}
+              </div>}
+            </div>
+            <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-gray-200 text-gray-700 dark:border-white/10 dark:text-white md:hidden" aria-label="Open admin search" onClick={() => setGlobalSearchOpen(true)}><FiSearch size={18} /></button>
+            <button type="button" onClick={() => setAdminTheme((mode) => mode === "dark" ? "light" : "dark")} aria-label={adminTheme === "dark" ? "Use light theme" : "Use dark theme"} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-gray-200 text-gray-700 dark:border-white/10 dark:text-white">{adminTheme === "dark" ? <FiSun size={18} /> : <FiMoon size={18} />}</button>
+            <InstallAdminApp />
             <Button
+              className="hidden lg:inline-flex"
               size="sm"
               variant="flat"
               color="danger"
-              onPress={() => {
-                fetch(apiUrl + "/api/auth/sign-out", { method: "POST" }).catch(() => {});
-                setToken("");
-              }}
+              onPress={signOut}
             >
-              Sign out
+              {tr("Sign out")}
             </Button>
             <div className="hidden sm:flex items-center gap-2 bg-gray-100 dark:bg-white/5 rounded-xl px-3 py-2">
               <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-violet-500 to-primary flex items-center justify-center text-white text-[10px] font-bold">
@@ -585,20 +716,46 @@ export function AdminPanel() {
           </div>
         </div>
 
+        {selectedGlobalResult && <div role="dialog" aria-modal="true" aria-label={`${selectedGlobalResult.type} result`} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedGlobalResult(null); }}><section className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-[#151522]"><div className="mb-3 flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase text-primary">{selectedGlobalResult.type}</p><h2 className="text-lg font-bold text-gray-900 dark:text-white">{selectedGlobalResult.title}</h2></div><button type="button" onClick={() => setSelectedGlobalResult(null)} className="min-h-11 min-w-11 rounded-lg border dark:border-white/10" aria-label="Close search result">×</button></div><p className="break-words text-sm text-gray-600 dark:text-slate-300">{selectedGlobalResult.subtitle}</p><p className="mt-3 break-all text-xs text-gray-400">{selectedGlobalResult.id}</p><button type="button" onClick={() => { if (selectedGlobalResult.type === "order") { setOpenOrderId(selectedGlobalResult.id); navigateTo("orders"); } else if (selectedGlobalResult.type === "product") navigateTo("products"); setSelectedGlobalResult(null); }} className="mt-4 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-white">{"Open"}</button></section></div>}
+        {globalSearchOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/50 p-3 pt-20 md:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setGlobalSearchOpen(false); }}><section role="dialog" aria-modal="true" aria-label="Admin search" className="w-full max-w-lg rounded-2xl bg-white p-3 shadow-xl dark:bg-[#151522]"><div className="flex gap-2"><input autoFocus type="search" aria-label={tr("Search")} value={globalQuery} onChange={(event) => setGlobalQuery(event.target.value)} placeholder={"Search orders, products, customers"} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><button type="button" aria-label="Close admin search" className="min-h-11 min-w-11 rounded-xl border dark:border-white/10" onClick={() => setGlobalSearchOpen(false)}>×</button></div><div className="mt-2 max-h-[65vh] overflow-y-auto">{globalResults.map((item) => <button key={`${item.type}:${item.id}`} type="button" onClick={() => { setSelectedGlobalResult(item); setGlobalSearchOpen(false); }} className="flex min-h-14 w-full flex-col items-start justify-center rounded-lg px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-white/8"><span className="text-xs font-bold uppercase text-primary">{item.type}</span><span className="text-sm font-semibold">{item.title}</span><span className="text-xs text-gray-500">{item.subtitle}</span></button>)}</div></section></div>}
+
         {/* CONTENT */}
-        <div className="flex-1 overflow-y-auto p-4 pb-20 sm:p-6 sm:pb-6">
-          {section === "overview" && <AdminOverview token={token} onNavigate={setSection} onOpenOrder={(id) => { setOpenOrderId(id); setSection("orders"); }} />}
+        <div onInputCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} onChangeCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} className="flex-1 overflow-y-auto p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-6">
+          <AdminOfflineBanner />
+          {settingsPageActive && <SetupChecklist config={config} compact={false} trackingRevision={trackingRevision} />}
+          {settingsPageActive && settingsDirty && <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">You have unsaved settings changes.</p>}
+          {settingsPageActive && settingsSaveError && <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{settingsSaveError}</p>}
+          {settingsPageActive && <section className="mb-5 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><h2 className="mb-2 text-sm font-bold">Admin notifications</h2><PushNotificationSetup /></section>}
+          {designPageActive && <nav aria-label="Store design tabs" role="tablist" className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-gray-100 bg-white p-2 dark:border-white/8 dark:bg-white/4">
+            {designSections.map((key) => <button key={key} type="button" role="tab" aria-selected={section === key} onClick={() => navigateTo(key)} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold ${section === key ? "bg-primary text-white" : "text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-white/8"}`}>{title(key)}</button>)}
+          </nav>}
+          {settingsPageActive && <div className="mb-5 space-y-2 rounded-2xl border border-gray-100 bg-white p-3 dark:border-white/8 dark:bg-white/4">
+            <nav aria-label="Settings sections" role="tablist" className="grid grid-cols-3 gap-2">
+              {NAV_GROUPS.find((group) => group.id === "settings")?.subsections.map((subsection) => {
+                const first = subsection.items.find((item) => visibleNav.some((navItem) => navItem.key === item));
+                if (!first) return null;
+                const active = activeSettingsGroup?.label === subsection.label;
+                return <button key={subsection.label} type="button" role="tab" aria-selected={active} onClick={() => navigateTo(first)} className={`min-h-11 rounded-xl px-2 text-xs font-semibold sm:text-sm ${active ? "bg-primary text-white" : "text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-white/8"}`}>{subsection.label}</button>;
+              })}
+            </nav>
+            <nav aria-label={`${activeSettingsGroup?.label ?? "Settings"} pages`} className="flex flex-wrap gap-2">
+              {activeSettingsGroup?.items.filter((item) => visibleNav.some((navItem) => navItem.key === item)).map((key) => <button key={key} type="button" aria-current={section === key ? "page" : undefined} onClick={() => navigateTo(destinationSection(key))} className={`min-h-11 rounded-xl border px-3 text-sm font-medium ${section === key ? "border-primary bg-primary/10 text-primary" : "border-gray-200 text-gray-600 dark:text-slate-300"}`}>{title(destinationSection(key))}</button>)}
+            </nav>
+          </div>}
+          {section === "overview" && <AdminOverview token={token} config={config} trackingRevision={trackingRevision} onPendingReviewsChange={setPendingReviewCount} onNavigate={navigateTo} onOpenOrder={(id) => { setOpenOrderId(id); navigateTo("orders"); }} />}
           {section === "products" && <AdminProducts token={token} />}
           {section === "media" && <MediaLibrary token={token} />}
           {section === "categories" && <AdminCategories token={token} config={config} save={save} saving={saving} />}
-          {section === "orders" && <AdminOrders token={token} config={config} isAdmin={staffScope?.role === "ADMIN"} initialOrderId={openOrderId} onInitialOrderOpened={() => setOpenOrderId(null)} />}
+          {section === "orders" && <AdminOrders token={token} config={config} isAdmin={staffScope?.role === "ADMIN"} canViewIncompleteCheckouts={canManageOrders} focusIncompleteCheckouts={location.view === "incomplete-checkouts"} initialOrderId={openOrderId} onInitialOrderOpened={() => setOpenOrderId(null)} language="en" />}
+          {section === "reports" && <AdminOrderSourceReport token={token} />}
           {section === "coupons" && <AdminCoupons token={token} />}
           {section === "reviews" && <AdminReviews token={token} />}
           {section === "staff" && <AdminStaff token={token} />}
+          {section === "activity" && staffScope?.role === "ADMIN" && <ActivityLogPage token={token} />}
           {section === "home" && <HomeLayoutSettings config={config} save={save} saving={saving} token={token} />}
           {section === "banner" && <BannerSettings config={config} save={save} saving={saving} token={token} />}
           {section === "menu" && <MenuBuilder config={config} save={save} saving={saving} />}
-          {section === "marketing" && <MarketingChatSettings config={config} save={save} saving={saving} />}
+          {section === "marketing" && <MarketingChatSettings config={config} save={save} saving={saving} onTrackingSaved={() => { setTrackingRevision((v) => v + 1); setSettingsDirty(false); }} onTrackingDirty={() => setSettingsDirty(true)} />}
           {section === "features" && <FeatureSettings config={config} save={save} saving={saving} />}
 {section === "payments" && <PaymentSettings config={config} save={save} saving={saving} />}
         {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} />}
@@ -607,49 +764,72 @@ export function AdminPanel() {
         </div>
       </div>
 
-      {/* MOBILE QUICK NAV */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-gray-200 dark:border-white/6 bg-white/95 dark:bg-[#0d0d1a]/95 backdrop-blur px-1 py-1.5">
-        <div className="grid grid-cols-5 gap-1">
-          {[
-            { key: "overview", label: "Home", icon: "◈" },
-            { key: "orders", label: "Orders", icon: "⊞" },
-            { key: "products", label: "Products", icon: "▦" },
-            { key: "home", label: "Layout", icon: "⌂" },
-          ]
-            .filter((item) => visibleNav.some((n) => n.key === item.key))
-            .map((item) => (
-            <button
-              key={item.key}
-              onClick={() => {
-                setSection(item.key as Section);
-                setMobileSidebar(false);
-              }}
-              className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold transition-colors ${
-                section === item.key ? "text-primary bg-primary/10" : "text-gray-400 dark:text-slate-500 hover:text-gray-700 dark:hover:text-slate-300"
-              }`}
-            >
-              <span className="text-base leading-none">{item.icon}</span>
-              {item.label}
-            </button>
-          ))}
-          <button
-            onClick={() => setMobileSidebar(true)}
-            className="flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-gray-400 dark:text-slate-500 hover:text-gray-700 dark:hover:text-slate-300"
-          >
-            <span className="text-base leading-none">☰</span>
-            Menu
-          </button>
+      {/* MOBILE BOTTOM NAVIGATION */}
+      <nav aria-label="Mobile admin navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-white/6 dark:bg-[#0d0d1a]/95 lg:hidden">
+        <div className="grid grid-cols-5 gap-1.5">
+          {[{ id: "home", label: "Home", Icon: FiHome }, { id: "orders", label: "Orders", Icon: FiShoppingCart }, { id: "products", label: "Products", Icon: FiPackage }, { id: "design", label: "Design", Icon: FiGrid }].map((tab) => {
+            const group = visibleGroups.find((candidate) => candidate.id === tab.id);
+            const targets = group?.subsections.flatMap((subsection) => subsection.items) ?? [];
+            const firstTarget = targets[0];
+            const reviews = targets.find((target) => target === "reviews");
+            const target = tab.id === "orders" && !targets.includes("orders") ? reviews : firstTarget;
+            const active = groupForSection(section) === tab.id;
+            return <button key={tab.id} type="button" disabled={!target} onClick={() => target && navigateTo(target)} aria-current={active ? "page" : undefined} className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${active ? "bg-primary/10 text-primary" : "text-gray-500 dark:text-slate-400"}`}>
+              <tab.Icon size={18} aria-hidden="true" />
+              <span className="leading-none">{tab.label}</span>
+            </button>;
+          })}
+          <button type="button" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)} className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold ${moreOpen ? "bg-primary/10 text-primary" : "text-gray-500 dark:text-slate-400"}`}><FiMoreHorizontal size={18} aria-hidden="true" /><span className="leading-none">More</span></button>
         </div>
-      </div>
+      </nav>
+
+      {moreOpen && <div className="fixed inset-0 z-50 flex items-end bg-black/50 lg:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setMoreOpen(false); }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="mobile-more-title" className="max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl border-t border-gray-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl dark:border-white/10 dark:bg-[#11111a]">
+          <div className="mb-3 flex items-center justify-between"><h2 id="mobile-more-title" className="text-lg font-bold">More</h2><button type="button" aria-label="Close More menu" onClick={() => setMoreOpen(false)} className="grid min-h-11 min-w-11 place-items-center rounded-xl hover:bg-gray-100 dark:hover:bg-white/8"><FiX /></button></div>
+          {visibleGroups.filter((group) => group.id === "orders" || group.id === "marketing" || group.id === "settings").map((group) => <div key={group.id} className="mb-2 rounded-xl border border-gray-100 p-2 dark:border-white/8">
+            <p className="px-2 py-1 text-xs font-bold uppercase tracking-wide text-gray-400">{group.label}</p>
+            {group.subsections.flatMap((subsection) => subsection.items).map((target) => <button key={target} type="button" onClick={() => navigateTo(target)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/8"><span>{NAV.find((item) => item.key === target)?.icon}</span><span className="flex flex-1 items-center justify-between gap-2">{destinationLabel(target)}{target === "reviews" && pendingReviewCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{pendingReviewCount}</span>}</span></button>)}
+          </div>)}
+          <button type="button" onClick={signOut} className="mt-2 flex min-h-12 w-full items-center rounded-xl bg-rose-50 px-4 text-left text-sm font-bold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Sign out</button>
+        </section>
+      </div>}
     </div>
   );
 }
 
 /* ==================== OVERVIEW ==================== */
-function AdminOverview({ token, onNavigate, onOpenOrder }: { token: string; onNavigate: (section: Section) => void; onOpenOrder: (orderId: string) => void }) {
-  const [data, setData] = useState<{ products: number; recentOrders: Order[]; customers: number; pendingReviews: number; lowStock: { id: string; name: string; stock: number }[]; statusCounts: Record<string, number>; payment: Record<string, { count: number; amount: number }>; totalOrders: number; allTimeStatusCounts: Record<string, { count: number; amount: number }>; pendingRevenue: { count: number; amount: number }; selectedStatusAmounts: Record<string, number>; selectedDateTotal: { count: number; amount: number; average: number }; totalOrderAmount: number; averageOrderValue: number; today: { count: number; gross: number }; yesterday: { count: number; gross: number; amount?: number }; pending: { count: number; amount: number }; codOutstanding: { count: number; amount: number }; selectedDate: string; selectedOrders: Order[]; priorDayOrders: Order[]; priorDayAmount: number; selectedCheckouts: { sessionId: string; name?: string | null; phone?: string | null; email?: string | null; address?: string | null; items: { name: string; qty: number; price: number }[]; total: string; updatedAt: string }[]; selectedStatusCounts: Record<string, number | { count: number; amount: number }>; yesterdayNonCancelled: number; paidOrders: { count: number; amount: number }; allCancelled?: { count: number; amount: number }; incompleteCheckout?: { count: number; amount: number }; alerts: { oldPending: Order[]; deliveredUnpaid: Order[]; confirmedUnsent: Order[] }; salesTrend: { day: string; paid: number; gross: number }[] } | null>(null);
-  const [range, setRange] = useState<7 | 30>(7);
+function SetupChecklist({ config, compact, trackingRevision }: { config: Config; compact: boolean; trackingRevision: number }) {
+  const [pixels, setPixels] = useState({ meta: false, ga: false });
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/settings/tracking", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => {
+      if (active && s) setPixels({ meta: Boolean(s.metaPixelId), ga: Boolean(s.gaMeasurementId) });
+    }).catch(() => { if (active) setPixels({ meta: false, ga: false }); });
+    return () => { active = false; };
+  }, [trackingRevision]);
+  const couriers = config.courierConfig ?? {};
+  const courierReady = Boolean((couriers.steadfast?.enabled && couriers.steadfast.apiKey && couriers.steadfast.secretKey) || (couriers.pathao?.enabled && couriers.pathao.clientId && couriers.pathao.clientSecret) || (couriers.redx?.enabled && couriers.redx.apiKey));
+  const paymentReady = config.featureFlags.cod || Boolean(config.paymentConfig?.bkash?.enabled || config.paymentConfig?.nagad?.enabled || config.paymentConfig?.sslcommerz?.enabled);
+  const shippingReady = Boolean(config.shippingConfig?.options?.some((o) => o.name?.trim() && Number(o.charge) >= 0));
+  const essentials = [["Payment method or COD", paymentReady], ["Shipping charges set", shippingReady], ["Courier enabled with keys", courierReady]] as const;
+  const advanced = [["SMTP configured", config.emailConfigured], ["Checkout form saved", Boolean(config.checkoutForm && Object.keys(config.checkoutForm).length)], ["Storage configured", config.storageConfigured], ["Meta pixel set", pixels.meta], ["GA pixel set", pixels.ga]] as const;
+  const advancedIncomplete = advanced.some(([, done]) => !done);
+  const essentialsComplete = essentials.every(([, done]) => done);
+  if (essentialsComplete && !advancedIncomplete) return null;
+  if (essentialsComplete) return <details className="rounded-2xl border border-gray-100 bg-white p-3 dark:border-white/8 dark:bg-white/4 sm:p-4"><summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">Advanced setup</summary><div className="grid grid-cols-1 gap-1 pt-2 sm:grid-cols-2">{advanced.map(([label, done]) => <div key={label} className="flex min-h-9 items-center gap-2 text-xs"><span className={done ? "font-bold text-emerald-600" : "font-bold text-rose-600"}>{done ? "OK" : "!"}</span><span>{label}</span></div>)}</div></details>;
+  return <section aria-label="Setup Checklist" className={`rounded-2xl border border-gray-100 bg-white dark:border-white/8 dark:bg-white/4 ${compact ? "p-3 sm:p-4" : "p-4"}`}>
+    <h2 className="mb-2 text-sm font-bold">Setup Checklist</h2><div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
+      {essentials.map(([label, done]) => <div key={label} className="flex min-h-9 items-center gap-2 text-xs"><span aria-label={done ? "Configured" : "Needs setup"} className={done ? "font-bold text-emerald-600" : "font-bold text-rose-600"}>{done ? "OK" : "!"}</span><span>{label}</span></div>)}
+    </div>{advancedIncomplete && <details className="mt-2 border-t border-gray-100 pt-2 dark:border-white/8"><summary className="min-h-11 cursor-pointer content-center text-xs font-semibold text-gray-600 dark:text-slate-300">Advanced setup</summary><div className="grid grid-cols-1 gap-1 sm:grid-cols-2">{advanced.map(([label, done]) => <div key={label} className="flex min-h-9 items-center gap-2 text-xs"><span className={done ? "font-bold text-emerald-600" : "font-bold text-rose-600"}>{done ? "OK" : "!"}</span><span>{label}</span></div>)}</div></details>}
+  </section>;
+}
+
+function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange, onNavigate, onOpenOrder }: { token: string; config: Config; trackingRevision: number; onPendingReviewsChange: (count: number) => void; onNavigate: (section: Section) => void; onOpenOrder: (orderId: string) => void }) {
+  const [data, setData] = useState<{ products: number; recentOrders: Order[]; customers: number; pendingReviews: number; lowStock: { id: string; name: string; stock: number }[]; statusCounts: Record<string, number>; payment: Record<string, { count: number; amount: number }>; totalOrders: number; allTimeStatusCounts: Record<string, { count: number; amount: number }>; pendingRevenue: { count: number; amount: number }; selectedStatusAmounts: Record<string, number>; selectedDateTotal: { count: number; amount: number; average: number }; totalOrderAmount: number; averageOrderValue: number; today: { count: number; gross: number }; yesterday: { count: number; gross: number; amount?: number }; pending: { count: number; amount: number }; codOutstanding: { count: number; amount: number }; selectedDate: string; selectedOrders: Order[]; priorDayOrders: Order[]; priorDayAmount: number; selectedCheckouts: { sessionId: string; name?: string | null; phone?: string | null; email?: string | null; address?: string | null; items: { name: string; qty: number; price: number }[]; total: string; updatedAt: string }[]; selectedStatusCounts: Record<string, number | { count: number; amount: number }>; yesterdayNonCancelled: number; paidOrders: { count: number; amount: number }; allCancelled?: { count: number; amount: number }; incompleteCheckout?: { count: number; amount: number }; todayTodo?: Record<string, { count: number; amount: number }>; alerts: { oldPending: Order[]; deliveredUnpaid: Order[]; confirmedUnsent: Order[] }; salesTrend: { day: string; paid: number; gross: number }[]; hotProducts: [string, number][]; repeatCustomers: { name: string; count: number }[] } | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }));
+  const [overviewPreset, setOverviewPreset] = useState("today");
   const [activeMetric, setActiveMetric] = useState<string | null>(null);
   const [listReload, setListReload] = useState(0);
   const [listLoading, setListLoading] = useState(false);
@@ -666,26 +846,31 @@ function AdminOverview({ token, onNavigate, onOpenOrder }: { token: string; onNa
   const [syncingSteadfast, setSyncingSteadfast] = useState(false);
 
   const load = () => {
-    api(`/api/admin/dashboard?days=${range}&date=${selectedDate}`, token)
-      .then((r) => r.json())
-      .then(setData)
-      .catch(() => {});
+    setDashboardLoading(true); setDashboardError(false);
+    api(`/api/admin/dashboard?date=${selectedDate}&preset=${overviewPreset}`, token)
+      .then((r) => { if (!r.ok) throw new Error("Could not load dashboard"); return r.json(); })
+      .then((result) => { setData(result); onPendingReviewsChange(result.pendingReviews ?? 0); })
+      .catch(() => setDashboardError(true))
+      .finally(() => setDashboardLoading(false));
   };
 
   useEffect(() => {
     load();
-  }, [token, range, selectedDate]);
+  }, [token, selectedDate, overviewPreset, onPendingReviewsChange]);
 
   useEffect(() => {
     if (!activeMetric) { setListData(null); return; }
-    let from = listFrom, to = listTo;
-    if (listRange === "selected") from = to = selectedDate;
+    let currentRequest = true;
+    setListData(null);
+    let from = listRange === "custom" ? listFrom : "", to = listRange === "custom" ? listTo : "";
     if (listRange === "today") from = to = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
     if (listRange === "yesterday") { const d = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }); from = to = d; }
     if (listRange === "7days") { const now = new Date(); to = now.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }); const d = new Date(now.getTime() - 6 * 86400000); from = d.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }); }
+    if (listRange === "month") { to = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }); from = `${to.slice(0, 7)}-01`; }
     const params = new URLSearchParams({ metric: activeMetric }); if (from) params.set("from", from); if (to) params.set("to", to);
     setListLoading(true); setListError(null);
-    api(`/api/admin/dashboard/list?${params}`, token).then(async r => { const result = await r.json(); if (!r.ok) throw new Error(result.error || "Could not load orders"); setListData(result); }).catch((error) => setListError(error instanceof Error ? error.message : "Could not load orders")).finally(() => setListLoading(false));
+    api(`/api/admin/dashboard/list?${params}`, token).then(async r => { const result = await r.json(); if (!r.ok) throw new Error(result.error || "Could not load orders"); if (currentRequest) setListData(result); }).catch((error) => { if (currentRequest) setListError(error instanceof Error ? error.message : "Could not load orders"); }).finally(() => { if (currentRequest) setListLoading(false); });
+    return () => { currentRequest = false; };
   }, [activeMetric, listRange, listFrom, listTo, token, listReload]);
 
   useEffect(() => {
@@ -708,14 +893,21 @@ function AdminOverview({ token, onNavigate, onOpenOrder }: { token: string; onNa
 
   async function updateOrderStatus(id: string, status: string, paymentStatus: string) {
     try {
-      const res = await api(`/api/admin/orders/${id}`, token, { method: "PATCH", body: JSON.stringify({ status, paymentStatus }) });
+      if (status === "CANCELLED" && !window.confirm("Cancel this order? This changes its order status.")) return;
+      if (paymentStatus === "PAID" && !window.confirm("Mark this order as paid? This changes payment records.")) return;
+      let followUpAt: string | null | undefined;
+      if (status === "HOLD") { const entered = window.prompt("Optional follow-up date (YYYY-MM-DD); leave blank to skip", ""); if (entered === null) return; if (entered && !/^\d{4}-\d{2}-\d{2}$/.test(entered)) { toast.error("Enter a date as YYYY-MM-DD"); return; } followUpAt = entered || null; }
+      const res = await api(`/api/admin/orders/${id}`, token, { method: "PATCH", body: JSON.stringify({ status, paymentStatus, ...(status === "HOLD" ? { followUpAt } : {}) }) });
       if (res.ok) {
-        toast.success("অর্ডার স্ট্যাটাস আপডেট হয়েছে");
+        const updated = await res.json();
+        const prior = [...(data?.selectedOrders ?? []), ...(data?.recentOrders ?? [])].find((order) => order.id === id);
+        const snapshot = updated.undoSnapshot; if (snapshot && (snapshot.status !== status || snapshot.paymentStatus !== paymentStatus)) toast.custom((t) => <div className="flex items-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-sm text-white shadow-lg"><span>Order updated</span><button type="button" className="font-bold text-emerald-300 underline" onClick={async () => { toast.dismiss(t.id); const undo = await api(`/api/admin/orders/${id}/undo`, token, { method: "POST", body: JSON.stringify({ expectedStatus: status, expectedPaymentStatus: paymentStatus, expectedUpdatedAt: updated.updatedAt, restoreStatus: snapshot.status, restorePaymentStatus: snapshot.paymentStatus, restoreFollowUpAt: snapshot.followUpAt ?? null, restoreCourierName: snapshot.courierName ?? null, restoreCourierTrackingId: snapshot.courierTrackingId ?? null }) }); if (undo.ok) { toast.success("Order change undone"); load(); setListReload((value) => value + 1); } else toast.error("Could not undo; order may have changed"); }}>Undo</button></div>, { duration: 5000 });
+        toast.success("Order status updated");
         load();
         setListReload((value) => value + 1);
       }
     } catch {
-      toast.error("আপডেট করা যায়নি");
+      toast.error("Order update failed");
     }
   }
 
@@ -740,80 +932,92 @@ function AdminOverview({ token, onNavigate, onOpenOrder }: { token: string; onNa
     finally { setSyncingSteadfast(false); }
   }
 
-  const orders = data?.recentOrders ?? [];
-  const paidRevenue = data?.payment?.PAID?.amount ?? 0;
-  const unpaidRevenue = data?.payment?.UNPAID?.amount ?? 0;
-  const pendingOrders = data?.pending ?? { count: 0, amount: 0 };
-  const todayOrders = { length: data?.today.count ?? 0 }; const todaySales = data?.today.gross ?? 0;
-  const yesterdayOrders = { length: data?.yesterday.count ?? 0 }; const yesterdaySales = data?.yesterday.gross ?? 0;
-  const pctChange = (a: number, b: number) => b ? `${a >= b ? "+" : ""}${Math.round((a - b) / b * 100)}%` : a ? "New" : "0%";
-  const statuses = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
-  const statusCount = (s: string) => data?.selectedStatusCounts?.[s] ?? 0;
-  const alertOrders = [...(data?.alerts.oldPending ?? []), ...(data?.alerts.deliveredUnpaid ?? []), ...(data?.alerts.confirmedUnsent ?? [])];
+  const orders = (data?.selectedOrders ?? []).slice(0, 5);
+  const alertOrders = [...(data?.alerts.confirmedUnsent ?? [])];
+  const pendingOverdue = data?.todayTodo?.oldPending?.count ?? data?.alerts.oldPending?.length ?? 0;
   const lowStock = data?.lowStock ?? [];
+  const hotProducts = data?.hotProducts ?? [];
+  const repeatCustomers = data?.repeatCustomers ?? [];
   const daily = data?.salesTrend.map((row) => ({ label: new Date(row.day).toLocaleDateString(undefined, { month: "short", day: "numeric" }), value: salesMode === "paid" ? row.paid : row.gross })) ?? [];
   const maxDaily = Math.max(1, ...daily.map((d) => d.value));
-  const productsSold: Record<string, number> = {}; const customerStats: Record<string, { name: string; count: number; total: number }> = {};
-  orders.forEach((o) => { (o.orderItems ?? []).forEach((item) => productsSold[item.name] = (productsSold[item.name] ?? 0) + item.qty); const name = o.shippingDetails?.name || "Guest"; const c = customerStats[o.customerId || name] ?? { name, count: 0, total: 0 }; c.count++; c.total += Number(o.totalAmount); customerStats[o.customerId || name] = c; });
-  const hotProducts = Object.entries(productsSold).sort((a,b) => b[1]-a[1]).slice(0, 5);
-  const repeatCustomers = Object.values(customerStats).filter((c) => c.count > 1).sort((a,b) => b.count-a.count).slice(0, 5);
-  const selectedOrders = data?.selectedOrders ?? [];
-  const selectedCheckouts = data?.selectedCheckouts ?? [];
-  const selectedDateCards = [
-    { key: "INCOMPLETE", label: "Incomplete Checkout", count: data?.incompleteCheckout?.count ?? selectedCheckouts.length, amount: data?.incompleteCheckout?.amount ?? 0, icon: <FiPhone size={20} />, tone: "text-rose-600 bg-rose-100", accent: "border-t-rose-500" },
-    ...["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "DELIVERED", "CANCELLED"].map((key) => ({ key, label: STATUS_LABEL[key] ?? key, count: typeof data?.selectedStatusCounts[key] === "object" ? data.selectedStatusCounts[key].count : Number(data?.selectedStatusCounts[key] ?? 0), amount: typeof data?.selectedStatusCounts[key] === "object" ? data.selectedStatusCounts[key].amount : data?.selectedStatusAmounts[key] ?? 0, icon: key === "IN_COURIER" ? <FiTruck size={20} /> : key === "DELIVERED" ? <FiCheck size={20} /> : key === "CANCELLED" ? <FiX size={20} /> : <FiClock size={20} />, tone: STATUS_COLORS[key] ?? "text-slate-700 bg-slate-100", accent: key === "CANCELLED" ? "border-t-rose-500" : "border-t-amber-500" })),
-    { key: "YESTERDAY", label: "Yesterday", count: data?.yesterdayNonCancelled ?? data?.yesterday.count ?? 0, amount: data?.priorDayAmount ?? data?.yesterday.amount ?? data?.yesterday.gross ?? 0, icon: <FiShoppingCart size={20} />, tone: "text-sky-700 bg-sky-100", accent: "border-t-sky-600" },
-    { key: "SELECTED_TOTAL", label: "Selected Date Orders", count: data?.selectedDateTotal.count ?? 0, amount: data?.selectedDateTotal.amount ?? 0, icon: <FiLayers size={20} />, tone: "text-slate-700 bg-slate-100", accent: "border-t-slate-700" },
+  type SummaryCard = { key: string; label: string; count: number; amount: number | null; icon: ReactNode; tone: string; urgency?: boolean };
+  const dailyCards: SummaryCard[] = [
+    { key: "INCOMPLETE", label: "Incomplete Orders", count: data?.todayTodo?.incomplete?.count ?? 0, amount: data?.todayTodo?.incomplete?.amount ?? 0, icon: <FiPhone size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "PENDING", label: "Pending Orders", count: data?.statusCounts.PENDING ?? 0, amount: null, icon: <FiClock size={20} />, tone: "text-amber-700 bg-amber-100", urgency: true },
+    { key: "CONFIRMED", label: "Confirmed Orders", count: data?.statusCounts.CONFIRMED ?? 0, amount: null, icon: <FiCheck size={20} />, tone: "text-orange-700 bg-orange-100", urgency: true },
+    { key: "HOLD", label: "Hold Orders", count: data?.statusCounts.HOLD ?? 0, amount: null, icon: <FiPauseCircle size={20} />, tone: "text-rose-700 bg-rose-100", urgency: true },
+    { key: "IN_COURIER", label: "In Courier Orders", count: data?.statusCounts.IN_COURIER ?? 0, amount: null, icon: <FiTruck size={20} />, tone: "text-sky-700 bg-sky-100" },
+    { key: "SELECTED_TOTAL", label: "Today's Orders", count: data?.today.count ?? 0, amount: data?.today.gross ?? 0, icon: <FiShoppingCart size={20} />, tone: "text-blue-700 bg-blue-100" },
+    { key: "YESTERDAY", label: "Yesterday's Orders", count: data?.yesterday.count ?? 0, amount: data?.yesterday.gross ?? 0, icon: <FiShoppingCart size={20} />, tone: "text-indigo-700 bg-indigo-100" },
   ];
-  const allTimeCards = [
-    { key: "TOTAL", label: "Total Orders", count: data?.totalOrders ?? 0, amount: data?.totalOrderAmount ?? 0, icon: <FiLayers size={20} />, tone: "text-blue-800 bg-blue-100", accent: "border-t-blue-800" },
-    { key: "ALL_CANCELLED", label: "Cancelled", count: data?.allCancelled?.count ?? data?.allTimeStatusCounts.CANCELLED?.count ?? 0, amount: data?.allCancelled?.amount ?? data?.allTimeStatusCounts.CANCELLED?.amount ?? 0, icon: <FiX size={20} />, tone: "text-rose-700 bg-rose-100", accent: "border-t-rose-600" },
-    { key: "PAID", label: "Paid Orders", count: data?.paidOrders.count ?? 0, amount: data?.paidOrders.amount ?? 0, icon: <FiDollarSign size={20} />, tone: "text-emerald-700 bg-emerald-100", accent: "border-t-emerald-600" },
-    { key: "PRODUCTS", label: "Products", count: data?.products ?? 0, amount: null, icon: <FiBox size={20} />, tone: "text-primary bg-primary/10", accent: "border-t-purple-600" },
+  const allTimeCards: SummaryCard[] = [
+    { key: "TOTAL", label: "Total Orders", count: data?.totalOrders ?? 0, amount: data?.totalOrderAmount ?? 0, icon: <FiLayers size={20} />, tone: "text-blue-800 bg-blue-100" },
+    { key: "PAID", label: "Paid Orders", count: data?.paidOrders.count ?? 0, amount: data?.paidOrders.amount ?? 0, icon: <FiDollarSign size={20} />, tone: "text-emerald-700 bg-emerald-100" },
+    { key: "ALL_CANCELLED", label: "Cancelled (All-time)", count: data?.allCancelled?.count ?? data?.allTimeStatusCounts.CANCELLED?.count ?? 0, amount: data?.allCancelled?.amount ?? data?.allTimeStatusCounts.CANCELLED?.amount ?? 0, icon: <FiX size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "PRODUCTS", label: "Products", count: data?.products ?? 0, amount: null, icon: <FiBox size={20} />, tone: "text-primary bg-primary/10" },
   ];
-  const dashboardCards = [...selectedDateCards, ...allTimeCards];
+  const dashboardCards = [...dailyCards, ...allTimeCards];
   const activeCard = dashboardCards.find((card) => card.key === activeMetric);
   const metricOrders = listData?.items ?? [];
-  const renderCards = (cards: typeof dashboardCards) => <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-5">{cards.map((card) => <button key={card.key} type="button" onClick={(event) => { cardTriggerRef.current = event.currentTarget; setActiveMetric(activeMetric === card.key ? null : card.key); setListRange(cards === allTimeCards ? "all" : "selected"); const d = new Date(`${selectedDate}T12:00:00+06:00`); if (card.key === "YESTERDAY") d.setDate(d.getDate() - 1); const initialDate = cards === allTimeCards ? "" : card.key === "YESTERDAY" ? d.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) : selectedDate; setListFrom(initialDate); setListTo(initialDate); }} className={`group flex min-h-[126px] min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-100 border-t-[3px] bg-white p-2.5 text-left shadow-sm transition hover:shadow-md sm:min-h-[142px] sm:p-3 dark:border-white/8 dark:bg-[#151522] ${card.accent}`}>
-    <span className="flex w-full min-w-0 items-start justify-between gap-2"><span className="min-w-0 truncate text-[11px] font-semibold leading-4 text-slate-700 sm:text-sm dark:text-slate-200">{card.label}</span><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-9 sm:w-9 ${card.tone}`}>{card.icon}</span></span>
-    <strong className="mt-1 block w-full truncate text-xl font-bold leading-6 tracking-tight text-slate-950 sm:text-2xl dark:text-white">{card.count.toLocaleString()}</strong>
-    <span className="mt-auto block w-full truncate border-t border-gray-100 pt-2 text-xs font-semibold text-slate-700 sm:text-sm dark:border-white/8 dark:text-slate-300">{card.amount == null ? (card.key === "PRODUCTS" ? "Catalog" : "—") : money(card.amount)}</span>
-    <span className="mt-1 block w-full text-[10px] font-semibold leading-4 text-primary sm:text-xs">View list →</span>
-  </button>)}</div>;
+  const openSummaryList = (card: SummaryCard, trigger: HTMLButtonElement) => {
+    cardTriggerRef.current = trigger;
+    setActiveMetric(card.key);
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+    const allTime = ["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "TOTAL", "PAID", "ALL_CANCELLED", "PRODUCTS"].includes(card.key);
+    const rangePreset = allTime ? "all" : card.key === "YESTERDAY" ? "yesterday" : card.key === "INCOMPLETE" ? "today" : "custom";
+    setListRange(rangePreset);
+    setListFrom(card.key === "YESTERDAY" ? "" : today);
+    setListTo(card.key === "YESTERDAY" ? "" : today);
+  };
+  const renderSummaryCards = (cards: SummaryCard[], section: "daily" | "lifetime") => dashboardLoading && !data
+    ? <div aria-label={`Loading ${section === "daily" ? "Today's Work" : "All-Time Stats"}`} className={`grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 ${section === "daily" ? "[&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1" : ""}`}>{Array.from({ length: cards.length }, (_, index) => <div key={index} className={`${section === "daily" && index === 0 ? "col-span-2 sm:col-span-1" : section === "daily" && index === cards.length - 1 ? "lg:col-span-2" : ""} min-h-[104px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/8`} />)}</div>
+    : <div className={`grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 ${section === "daily" ? "[&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1" : ""}`}>{cards.map((card) => <button key={card.key} type="button" onClick={(event) => openSummaryList(card, event.currentTarget)} className={`flex min-h-[104px] min-w-0 flex-col justify-between rounded-2xl border p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-[112px] sm:p-4 ${section === "daily" && card.key === "YESTERDAY" ? "lg:col-span-2" : ""} ${card.urgency && card.count > 0 ? "border-orange-200 bg-orange-50 dark:border-orange-400/30 dark:bg-orange-400/10" : "border-gray-100 bg-white dark:border-white/8 dark:bg-[#151522]"}`}>
+      <span className="flex w-full min-w-0 items-start justify-between gap-1.5"><span className="flex min-w-0 flex-1 flex-col items-start gap-1"><span className="line-clamp-2 break-words text-[13px] font-semibold leading-4 text-slate-700 dark:text-slate-200"><span className="sm:hidden">{card.key === "CONFIRMED" ? "Confirmed" : card.key === "YESTERDAY" ? "Yesterday" : card.key === "ALL_CANCELLED" ? "Cancelled" : card.label}</span><span className="hidden sm:inline">{card.label}</span></span>{card.key === "PENDING" && pendingOverdue > 0 && <span className="inline-flex max-w-full whitespace-nowrap rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold leading-3 text-amber-800">{pendingOverdue} over 2 days</span>}</span><FiChevronRight className="mt-1 hidden shrink-0 text-slate-400 sm:block" size={14} /><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${card.urgency && card.count > 0 ? "bg-orange-100 text-orange-700 dark:bg-orange-400/15 dark:text-orange-200" : card.tone}`}>{card.icon}</span></span>
+      <span className="mt-2 flex items-end justify-between gap-2"><strong className="text-2xl font-bold leading-none tracking-tight text-slate-950 dark:text-white sm:text-3xl">{card.count.toLocaleString()}</strong>{card.amount !== null && <span className="truncate text-sm font-bold text-slate-700 dark:text-slate-200">{money(card.amount)}</span>}</span>
+    </button>)}</div>;
+
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-gray-900 dark:text-white">Store overview</h2><p className="text-xs text-gray-400">Live store performance and action items</p></div><div className="flex flex-wrap gap-2">{[["Add Product","products"],["Create Order","orders"],["Add Coupon","coupons"]].map(([label, target])=><Button key={label} size="sm" variant="flat" onPress={()=>onNavigate(target as Section)}>{label}</Button>)}<Button size="sm" variant="flat" onPress={syncSteadfastFromOverview} isLoading={syncingSteadfast}><FiRefreshCw className={syncingSteadfast ? "animate-spin" : ""} /> Sync Steadfast</Button></div></div>
-      <section className="rounded-2xl border border-gray-100 dark:border-white/6 bg-gradient-to-br from-white to-slate-50 dark:from-white/5 dark:to-white/[0.02] p-4 sm:p-5">
-        <div className="space-y-6">
-          <section><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div className="min-w-0"><h3 className="font-bold text-gray-900 dark:text-white">Selected date</h3><p className="text-sm font-medium text-slate-600 dark:text-slate-300">{data?.selectedDateTotal.count ?? 0} orders | {money(data?.selectedDateTotal.amount ?? 0)} total order value</p><p className="text-xs text-slate-600 dark:text-slate-400">Status cards below add up to the selected date total. The previous-day and incomplete-checkout cards are separate.</p></div><label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Date <input type="date" value={selectedDate} onChange={(e) => { setSelectedDate(e.target.value); setActiveMetric(null); }} className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm dark:border-white/10 dark:bg-[#151522] dark:text-white" /></label></div>{renderCards(selectedDateCards)}</section>
-          <section><div className="mb-4"><h3 className="font-bold text-gray-900 dark:text-white">All time</h3><p className="text-sm text-slate-600 dark:text-slate-400">Lifetime order and payment totals.</p></div>{renderCards(allTimeCards)}</section>
-        </div>
-        {activeMetric && activeCard && <div className="fixed inset-0 z-[100] flex items-end bg-black/55 sm:items-center sm:justify-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveMetric(null); }}><div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="overview-list-title" className="flex h-[96dvh] max-h-[96dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-[#11111a] sm:h-[85vh] sm:max-h-[85vh] sm:rounded-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/8"><div className="min-w-0"><h4 id="overview-list-title" className="text-base font-bold text-gray-900 dark:text-white">{activeCard.label}</h4><p className="text-xs text-slate-600 dark:text-slate-400">{listRange === "all" ? "All dates" : listRange === "custom" ? `${listFrom || "Any date"} to ${listTo || "Today"}` : listRange === "selected" ? selectedDate : listRange}</p></div><button type="button" aria-label="Close order list" onClick={() => setActiveMetric(null)} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-white dark:hover:bg-white/10"><FiX size={20} /></button><div className="flex w-full flex-wrap items-center gap-2"><select aria-label="List date preset" value={listRange} onChange={e=>setListRange(e.target.value)} className="min-h-11 rounded-lg border px-3 text-sm"><option value="all">All dates</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7days">Last 7 days</option><option value="custom">Custom range</option><option value="selected">Selected date</option></select>{listRange === "custom" && <><input aria-label="From date" type="date" value={listFrom} onChange={e=>setListFrom(e.target.value)} className="min-h-11 min-w-0 rounded-lg border px-2 text-sm"/><input aria-label="To date" type="date" value={listTo} onChange={e=>setListTo(e.target.value)} className="min-h-11 min-w-0 rounded-lg border px-2 text-sm"/></>}<span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{listLoading ? "Loading…" : `${listData?.count ?? 0} ${activeMetric === "PRODUCTS" ? "products" : activeMetric === "INCOMPLETE" ? "checkouts" : "orders"} · ${money(listData?.amount ?? 0)}`}</span></div></div><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {listLoading ? <div className="grid min-h-48 place-items-center text-sm text-gray-500">Loading orders...</div> : listError ? <div role="alert" className="grid min-h-48 place-items-center text-sm text-rose-600">{listError}</div> : activeMetric === "INCOMPLETE" ? listData?.checkouts?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.checkouts.map((checkout) => <div key={checkout.sessionId} className="grid gap-2 px-4 py-4 text-sm sm:grid-cols-4"><div><p className="font-semibold">{checkout.name || "Guest"}</p><p className="text-xs text-gray-500">{checkout.phone || checkout.email || "No contact details"}</p></div><p className="text-gray-500">{checkout.address || "No address provided"}</p><p className="text-gray-500">{(checkout.items || []).map(item => item.name + " x " + item.qty).join(", ")}</p><p className="font-bold">{money(Number(checkout.total))}</p></div>)}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching checkouts</p> : activeMetric === "PRODUCTS" ? listData?.products?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.products.map(product => <div key={product.id} className="flex min-h-16 items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="truncate font-semibold">{product.name}</p><p className="text-xs text-gray-500">{product.sku || "No SKU"} ? {product.isActive ? "Active" : "Inactive"} ? Stock {product.stock}</p></div><b className="shrink-0">{money(product.price)}</b></div>)}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No products in the catalog.</p> : metricOrders.length ? <div className="overflow-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead className="sticky top-0 bg-gray-50 text-[10px] uppercase text-gray-500 dark:bg-[#191923]"><tr>{["Order", "Customer", "Date", "Total", "Payment", "Status", "Actions"].map(h => <th key={h} className="px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 dark:divide-white/6">{metricOrders.map(order => <tr key={order.id}><td className="px-3 py-3 font-mono font-bold text-primary">#{order.id.slice(0, 8)}</td><td className="px-3 py-3"><b className="block">{order.shippingDetails?.name || "Guest"}</b><span className="text-xs text-gray-500">{order.shippingDetails?.phone}</span></td><td className="whitespace-nowrap px-3 py-3 text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</td><td className="px-3 py-3 font-bold">{money(order.totalAmount)}</td><td className="px-3 py-3">{order.paymentStatus}</td><td className="px-3 py-3"><Select aria-label="Change order status" size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-w-36">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select></td><td className="px-3 py-3"><div className="flex items-center gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></td></tr>)}</tbody></table></div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching orders</p>}
-        </div></div></div>}
+    <div className="flex flex-col gap-6 pb-24 lg:pb-0">
+      <div className="order-1 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-gray-900 dark:text-white">Store overview</h2><p className="text-xs text-gray-400">Live store performance and action items</p></div><div className="flex w-full gap-2 sm:w-auto"><Button className="min-h-11 flex-1 font-semibold shadow-sm sm:flex-none" size="sm" color="primary" variant="solid" onPress={()=>onNavigate("products")}>Add Product</Button><Button className="min-h-11 flex-1 sm:flex-none" size="sm" variant="flat" onPress={syncSteadfastFromOverview} isLoading={syncingSteadfast}><FiRefreshCw className={syncingSteadfast ? "animate-spin" : ""} /> Sync Steadfast</Button></div></div>
+      {dashboardError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10"><span>Could not refresh dashboard data.</span><Button size="sm" className="min-h-11" onPress={load}>Retry</Button></div>}
+      <section aria-labelledby="todays-work-heading" className="order-1 space-y-3">
+        <div><h3 id="todays-work-heading" className="text-lg font-bold text-gray-900 dark:text-white">Today&apos;s Work</h3><p className="text-sm text-slate-500 dark:text-slate-400">Orders that need attention and recent daily activity.</p></div>
+        {renderSummaryCards(dailyCards, "daily")}
       </section>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4"><p className="text-xs text-gray-400">Delivered COD outstanding</p><p className="mt-1 text-xl font-bold">{money(data?.codOutstanding.amount ?? 0)}</p><p className="text-[11px] text-gray-400">{data?.codOutstanding.count ?? 0} delivered unpaid orders</p></div><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4 flex items-center justify-between"><div><p className="text-xs text-gray-400">Steadfast balance</p><p className="mt-1 text-xl font-bold">{sfBalance === null ? "—" : sfBalanceVisible ? money(sfBalance) : "৳ •••"}</p></div><div className="flex items-center gap-1"><Button size="sm" variant="flat" onPress={loadSfBalance}>Refresh</Button><Button isIconOnly size="sm" variant="light" aria-label={sfBalanceVisible ? "Hide Steadfast balance" : "Show Steadfast balance"} title={sfBalanceVisible ? "Hide balance" : "Show balance"} onPress={()=>setSfBalanceVisible((visible)=>!visible)} className="min-w-9 text-gray-600 dark:text-slate-300"><span className="flex items-center justify-center">{sfBalanceVisible ? <FiEyeOff size={16} strokeWidth={2.5} /> : <FiEye size={16} strokeWidth={2.5} />}</span></Button></div></div></div>
-      <div className="grid w-full grid-cols-1 gap-4">
-        <div className="w-full min-w-0 rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><div className="flex flex-wrap justify-between items-center gap-2 mb-4"><h3 className="font-bold text-gray-900 dark:text-white">{salesMode === "paid" ? "Paid sales trend" : "All orders (Gross)"}</h3><div className="flex gap-1">{([7,30] as const).map(n=><Button key={n} size="sm" variant={range===n?"solid":"light"} onPress={()=>setRange(n)}>{n} days</Button>)}{(["paid","gross"] as const).map(m=><Button key={m} size="sm" variant={salesMode===m?"flat":"light"} onPress={()=>setSalesMode(m)}>{m === "paid" ? "Paid" : "All orders (Gross)"}</Button>)}</div></div><div className="flex h-36 items-end gap-1">{daily.map((d,i)=><div key={i} title={`${d.label}: ${money(d.value)}`} className={`flex-1 rounded-t ${d.value ? "bg-primary/70 hover:bg-primary" : "bg-gray-200 dark:bg-white/10"}`} style={{height:`${Math.max(3,d.value/maxDaily*100)}%`}} />)}</div><div className="mt-2 flex justify-between text-[10px] text-gray-400"><span>{daily[0]?.label}</span><span>{daily.at(-1)?.label}</span></div>{!daily.some((d)=>d.value>0)&&<p className="text-center text-xs text-gray-400 mt-2">এই সময়ে কোনো {salesMode === "paid" ? "paid sale" : "order"} নেই</p>}</div>
+      <section aria-labelledby="all-time-stats-heading" className="order-2 space-y-3">
+        <div><h3 id="all-time-stats-heading" className="text-lg font-bold text-gray-900 dark:text-white">All-Time Stats</h3><p className="text-sm text-slate-500 dark:text-slate-400">Lifetime order, payment, and product totals.</p></div>
+        {renderSummaryCards(allTimeCards, "lifetime")}
+      </section>
+      <section aria-labelledby="date-range-heading" className="order-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/8 dark:bg-[#151522]">
+        <div className="min-w-0"><h3 id="date-range-heading" className="font-bold text-gray-900 dark:text-white">Date filter</h3><p className="text-sm text-slate-600 dark:text-slate-300">Filters Recent Orders and Sales trend. Orders in range: {data?.selectedDateTotal.count ?? 0} | {money(data?.selectedDateTotal.amount ?? 0)}</p></div>
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Date <input type="date" value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setOverviewPreset("date"); setActiveMetric(null); }} className="min-h-11 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm dark:border-white/10 dark:bg-[#151522] dark:text-white" /></label>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">{([ ["Today", 0], ["Yesterday", 1], ["Last 7 days", 7], ["This month", 30] ] as const).map(([label, days]) => <Button key={label} size="sm" className="min-h-11 w-full sm:w-auto" variant="flat" onPress={() => { const now = new Date(); if (days === 30) { now.setDate(1); setOverviewPreset("month"); } else if (days === 1) { now.setDate(now.getDate() - 1); setOverviewPreset("yesterday"); } else if (days === 7) { now.setDate(now.getDate() - 6); setOverviewPreset("7days"); } else setOverviewPreset("today"); setSelectedDate(now.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })); setActiveMetric(null); }}>{label}</Button>)}</div>
+        </div>
+      </section>
+        {activeMetric && activeCard && <div className="fixed inset-0 z-[100] flex items-end bg-black/55 sm:items-center sm:justify-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveMetric(null); }}><div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="overview-list-title" className="flex h-[96dvh] max-h-[96dvh] w-full max-w-[900px] flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-[#11111a] sm:h-[85vh] sm:max-h-[85vh] sm:rounded-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/8"><div className="min-w-0"><h4 id="overview-list-title" className="text-base font-bold text-gray-900 dark:text-white">{activeCard.label}</h4><p className="text-xs text-slate-600 dark:text-slate-400">{listRange === "all" ? "All dates" : listRange === "custom" ? `${listFrom || "Any date"} — ${listTo || "Any date"}` : listRange === "today" ? "Today" : listRange === "yesterday" ? "Yesterday" : "Last 7 days"}</p></div><button type="button" aria-label="Close order list" onClick={() => setActiveMetric(null)} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-white dark:hover:bg-white/10"><FiX size={20} /></button><div className="flex w-full min-w-0 flex-wrap items-center gap-2"><select aria-label="List date preset" value={listRange} onChange={e=>setListRange(e.target.value)} className="min-h-11 max-w-full rounded-lg border px-3 text-sm"><option value="all">All dates</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7days">Last 7 days</option><option value="custom">Custom From-To</option></select>{listRange === "custom" && <><input aria-label="From date" type="date" value={listFrom} onChange={e=>setListFrom(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"/><input aria-label="To date" type="date" value={listTo} onChange={e=>setListTo(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"/></>}<span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{listLoading ? "Loading..." : `${listData?.count ?? 0} ${activeMetric === "PRODUCTS" ? "products" : (activeMetric === "INCOMPLETE" || activeMetric === "TODO_INCOMPLETE") ? "checkouts" : "orders"} • ${money(listData?.amount ?? 0)}`}</span></div></div><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {listLoading ? <div className="grid min-h-48 place-items-center text-sm text-gray-500">Loading orders...</div> : listError ? <div role="alert" className="grid min-h-48 place-items-center text-sm text-rose-600">{listError}</div> : (activeMetric === "INCOMPLETE" || activeMetric === "TODO_INCOMPLETE") ? listData?.checkouts?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.checkouts.map((checkout) => { const wa = bdWa(checkout.phone); return <div key={checkout.sessionId} className="grid gap-2 px-4 py-4 text-sm sm:grid-cols-4"><div><p className="font-semibold">{checkout.name || "Guest"}</p><p className="text-xs text-gray-500">{checkout.phone || checkout.email || "No contact details"}</p><div className="mt-2 flex gap-2">{checkout.phone && <a className="inline-flex min-h-11 items-center rounded-lg bg-primary px-3 text-white" href={`tel:${checkout.phone}`}>Call</a>}{wa && <a className="inline-flex min-h-11 items-center rounded-lg bg-emerald-600 px-3 text-white" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}</div></div><p className="text-gray-500">{checkout.address || "No address provided"}</p><p className="text-gray-500">{(checkout.items || []).map(item => item.name + " x " + item.qty).join(", ")}</p><p className="font-bold">{money(Number(checkout.total))}</p></div>; })}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching checkouts</p> : activeMetric === "PRODUCTS" ? listData?.products?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.products.map(product => <div key={product.id} className="flex min-h-16 items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="truncate font-semibold">{product.name}</p><p className="text-xs text-gray-500">{product.sku || "No SKU"} · {product.isActive ? "Active" : "Inactive"} · Stock {product.stock}</p></div><b className="shrink-0">{money(product.price)}</b></div>)}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No products in the catalog.</p> : metricOrders.length ? <><div className="divide-y divide-gray-100 dark:divide-white/6 md:hidden">{metricOrders.map(order => <article key={order.id} className="space-y-3 px-4 py-4"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono font-bold text-primary">#{order.id.slice(0, 8)}</p><p className="truncate font-semibold">{order.shippingDetails?.name || "Guest"}</p><a className="block min-h-11 content-center text-sm text-primary" href={"tel:" + (order.shippingDetails?.phone || "")}>{order.shippingDetails?.phone || "No phone"}</a></div><div className="shrink-0 text-right"><p className="font-bold">{money(order.totalAmount)}</p><p className="text-xs">{order.paymentStatus}</p></div></div><p className="text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</p><Select aria-label={"Change status for order " + order.id.slice(0, 8)} size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-h-11 w-full">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select><div className="grid grid-cols-2 gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></article>)}</div><div className="hidden overflow-auto md:block"><table className="w-full min-w-[850px] text-left text-sm"><thead className="sticky top-0 bg-gray-50 text-[10px] uppercase text-gray-500 dark:bg-[#191923]"><tr>{["Order", "Customer", "Date", "Total", "Payment", "Status", "Actions"].map(h => <th key={h} className="px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 dark:divide-white/6">{metricOrders.map(order => <tr key={order.id}><td className="px-3 py-3 font-mono font-bold text-primary">#{order.id.slice(0, 8)}</td><td className="px-3 py-3"><b className="block">{order.shippingDetails?.name || "Guest"}</b><span className="text-xs text-gray-500">{order.shippingDetails?.phone}</span></td><td className="whitespace-nowrap px-3 py-3 text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</td><td className="px-3 py-3 font-bold">{money(order.totalAmount)}</td><td className="px-3 py-3">{order.paymentStatus}</td><td className="px-3 py-3"><Select aria-label={"Change status for order " + order.id.slice(0, 8)} size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-w-36">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select></td><td className="px-3 py-3"><div className="flex items-center gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></td></tr>)}</tbody></table></div></> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching orders</p>}
+        </div></div></div>}
+      <div className="order-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4"><p className="text-xs text-gray-400">Delivered COD outstanding</p><p className="mt-1 text-xl font-bold">{money(data?.codOutstanding.amount ?? 0)}</p><p className="text-[11px] text-gray-400">{data?.codOutstanding.count ?? 0} delivered unpaid orders</p></div><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4 flex items-center justify-between"><div><p className="text-xs text-gray-400">Steadfast balance</p><p className="mt-1 text-xl font-bold">{sfBalance === null ? "—" : sfBalanceVisible ? money(sfBalance) : "••••••"}</p></div><div className="flex items-center gap-1"><Button size="sm" variant="flat" onPress={loadSfBalance}>Refresh</Button><Button isIconOnly size="sm" variant="light" aria-label={sfBalanceVisible ? "Hide Steadfast balance" : "Show Steadfast balance"} title={sfBalanceVisible ? "Hide balance" : "Show balance"} onPress={()=>setSfBalanceVisible((visible)=>!visible)} className="min-w-9 text-gray-600 dark:text-slate-300"><span className="flex items-center justify-center">{sfBalanceVisible ? <FiEyeOff size={16} strokeWidth={2.5} /> : <FiEye size={16} strokeWidth={2.5} />}</span></Button></div></div></div>
+      <div className="order-5 grid w-full grid-cols-1 gap-4">
+        <div className="w-full min-w-0 rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><div className="flex flex-wrap justify-between items-center gap-2 mb-4"><h3 className="font-bold text-gray-900 dark:text-white">{salesMode === "paid" ? "Paid sales trend" : "All orders (Gross)"}</h3><div className="flex flex-wrap gap-1"><Button size="sm" className="min-h-11" variant={salesMode === "paid" ? "flat" : "light"} onPress={() => setSalesMode("paid")}>Paid</Button><Button size="sm" className="min-h-11" variant={salesMode === "gross" ? "flat" : "light"} onPress={() => setSalesMode("gross")}>Gross</Button></div></div>{!daily.some((d) => d.value > 0) ? <p className="grid min-h-12 place-items-center text-center text-xs text-gray-500">{salesMode === "paid" ? "No paid sales in this range" : "No orders in this range"}</p> : <><div className="flex h-36 items-end gap-1">{daily.map((d, i) => <div key={i} title={`${d.label}: ${money(d.value)}`} className={`flex-1 rounded-t ${d.value ? "bg-primary/70 hover:bg-primary" : "bg-gray-200 dark:bg-white/10"}`} style={{ height: `${Math.max(3, d.value / maxDaily * 100)}%` }} />)}</div><div className="mt-2 flex justify-between text-[10px] text-gray-400"><span>{daily[0]?.label}</span><span>{daily.at(-1)?.label}</span></div></>}</div>
 
       </div>
-      <div className="grid xl:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><h3 className="font-bold mb-3">Alerts · {alertOrders.length + lowStock.length}</h3>{lowStock.slice(0,4).map(p=><p key={p.id} className="text-xs py-1 text-amber-600">{p.stock===0?"Out of stock":"Low stock"}: {p.name} ({p.stock})</p>)}{alertOrders.slice(0,6).map(o=><p key={o.id} className="text-xs py-1 text-gray-500">#{o.id.slice(0,6)} · {o.status==="DELIVERED"?"Delivered, unpaid":o.status==="CONFIRMED"?"Confirmed, not sent":"Pending over 2 days"}</p>)}{!alertOrders.length&&!lowStock.length&&<p className="text-xs text-gray-400">No alerts</p>}<p className="text-xs text-gray-400 mt-2">Total orders: {data?.totalOrders ?? 0} · Customers: {data?.customers ?? 0}</p></div>
-        <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><h3 className="font-bold mb-3">Hot products</h3>{hotProducts.map(([n,q])=><p key={n} className="flex justify-between text-xs py-1"><span>{n}</span><b>{q} sold</b></p>)}{!hotProducts.length&&<p className="text-xs text-gray-400">No sales yet</p>}</div>
-        <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><h3 className="font-bold mb-3">Repeat customers</h3>{repeatCustomers.map((c,i)=><p key={i} className="flex justify-between text-xs py-1"><span>{c.name}</span><b>{c.count} orders</b></p>)}{!repeatCustomers.length&&<p className="text-xs text-gray-400">No repeat customers yet</p>}<p className="mt-3 text-xs text-gray-400">Pending reviews: {data?.pendingReviews ?? 0}</p></div>
-      </div>
+      <section aria-label="Alerts" className="order-6 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><h3 className="mb-3 font-bold">Alerts</h3>{lowStock.slice(0, 4).map((product) => <p key={product.id} className="py-1 text-xs text-amber-600">{product.stock === 0 ? "Out of stock" : "Low stock"}: {product.name} ({product.stock})</p>)}{alertOrders.slice(0, 6).map((order) => <p key={order.id} className="py-1 text-xs text-gray-500">#{order.id.slice(0, 6)} ? Confirmed, not sent</p>)}{!alertOrders.length && !lowStock.length && <p className="text-xs text-gray-400">No alerts</p>}</section>
+      <div className="order-7"><SetupChecklist config={config} compact trackingRevision={trackingRevision} /></div>
+      <details className="order-8 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><summary className="min-h-11 cursor-pointer content-center font-semibold">More insights</summary><div className="grid gap-4 pt-3 sm:grid-cols-2"><div><h3 className="mb-2 font-bold">Hot products</h3>{hotProducts.map(([name, qty]) => <p key={name} className="flex justify-between py-1 text-xs"><span>{name}</span><b>{qty} sold</b></p>)}{!hotProducts.length && <p className="text-xs text-gray-400">No sales yet</p>}</div><div><h3 className="mb-2 font-bold">Repeat customers</h3>{repeatCustomers.map((customer, index) => <p key={index} className="flex justify-between py-1 text-xs"><span>{customer.name}</span><b>{customer.count} orders</b></p>)}{!repeatCustomers.length && <p className="text-xs text-gray-400">No repeat customers yet</p>}</div></div></details>
 
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-5">
+      <div className="order-3 bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-display font-bold text-gray-900 dark:text-white">Recent Orders</h3>
-          <span className="text-xs text-gray-400 dark:text-slate-500">Manage status & payment</span>
+          <button type="button" className="min-h-11 text-xs font-semibold text-primary" onClick={() => onNavigate("orders")}>View all orders</button>
         </div>
 
         {!orders.length ? (
           <p className="text-sm text-gray-400 dark:text-slate-500">No orders placed yet.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <><div className="space-y-3 md:hidden">{orders.map((order) => { const phone = order.shippingDetails?.phone || ""; const wa = bdWa(phone); return <article key={order.id} className="rounded-xl border border-gray-100 p-3 dark:border-white/8"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono text-xs font-bold text-primary">#{order.id.slice(0, 8)}</p><p className="truncate text-sm font-semibold">{order.shippingDetails?.name ?? "Guest"}</p><p className="text-xs text-gray-500">{phone || "No phone"}</p></div><div className="shrink-0 text-right"><p className="whitespace-nowrap text-sm font-bold">{money(order.totalAmount)}</p><span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${order.paymentStatus === "PAID" ? "bg-emerald/10 text-emerald" : "bg-amber/10 text-amber"}`}>{order.paymentStatus}</span></div></div><p className="mt-2 text-xs text-gray-500">{new Date(order.createdAt).toLocaleDateString("en-US", { timeZone: "Asia/Dhaka" })}</p><Select aria-label={`Status for order ${order.id.slice(0, 8)}`} selectedKeys={[order.status]} onChange={(event) => updateOrderStatus(order.id, event.target.value, order.paymentStatus)} className="mt-2 min-h-11 w-full">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].map((status) => <SelectItem key={status}>{STATUS_LABEL[status] ?? status}</SelectItem>)}</Select><div className="mt-2 grid grid-cols-2 gap-2">{order.paymentStatus !== "PAID" && <Button size="sm" className="min-h-11" onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>Mark Paid</Button>}{phone && <a className="inline-flex min-h-11 items-center justify-center rounded-xl border px-3 text-sm font-semibold" href={`tel:${phone}`}>Call</a>}{wa && <a className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}</div></article>; })}<Button size="sm" variant="flat" className="min-h-11 w-full" onPress={() => onNavigate("orders")}>View all orders</Button></div><div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100 dark:border-white/8">
@@ -871,7 +1075,7 @@ function AdminOverview({ token, onNavigate, onOpenOrder }: { token: string; onNa
                 ))}
               </tbody>
             </table>
-          </div>
+          </div></>
         )}
       </div>
     </div>
@@ -1054,7 +1258,7 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
     <li key={n.id} className="py-1">
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/8 bg-white dark:bg-white/4 px-2 py-1.5" style={{ marginLeft: depth * 22 }}>
         <span className="w-6 text-right font-mono text-xs text-gray-300">{depth}</span>
-        <Input
+        <Input labelPlacement="outside"
           size="sm"
           aria-label="Menu item label"
           value={n.label}
@@ -1062,7 +1266,7 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
           className="w-44"
         />
         {n.type === "custom" && (
-          <Input
+          <Input labelPlacement="outside"
             size="sm"
             aria-label="Menu item link"
             value={n.href ?? ""}
@@ -1102,10 +1306,10 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
       </div>
 
       <div className="flex flex-wrap items-end gap-3 bg-white dark:bg-white/4 rounded-xl border border-gray-200 dark:border-white/8 p-4">
-        <Input label="Menu title" value={title} onValueChange={setTitle} className="max-w-xs" />
+        <Input labelPlacement="outside" label="Menu title" value={title} onValueChange={setTitle} className="max-w-xs" />
         <Select
           label="Add a category"
-          placeholder="Pick category…"
+          placeholder="Pick category..."
           className="max-w-xs"
           selectedKeys={pendingCat ? [pendingCat] : []}
           onSelectionChange={(keys) => setPendingCat(Array.from(keys)[0] as string || "")}
@@ -1135,7 +1339,7 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
         <>
           {!hasSavedMenu && (
             <p className="text-xs text-gray-400 dark:text-slate-500">
-              এগুলো বর্তমানে হোম পেজের হেডারে দেখানো হচ্ছে (অটো)। এডিট করে নিচের Save Menu-এ ক্লিক করুন।
+              নোট: ক্যাটাগরি বা সাব-ক্যাটাগরিতে ক্লিক করলে সেটি সিলেক্ট হবে (টিক নয়)। পরিবর্তন শেষে Save Menu-তে ক্লিক করুন।
             </p>
           )}
           <ul className="space-y-1">{items.map((n) => renderItem(n, 0))}</ul>
@@ -1155,10 +1359,16 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
 /* ==================== PRODUCTS ==================== */
 function AdminProducts({ token }: { token: string }) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [productsPage, setProductsPage] = useState(1);
+  const [productsHasMore, setProductsHasMore] = useState(false);
+  const [productsLoadingMore, setProductsLoadingMore] = useState(false);
+  const [archivedProducts, setArchivedProducts] = useState<{ id: string; name: string; deletedAt: string }[]>([]);
+  const [showArchivedProducts, setShowArchivedProducts] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [copySource, setCopySource] = useState<Product | null>(null);
   const [uploading, setUploading] = useState(false);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [mediaPickerLoading, setMediaPickerLoading] = useState(false);
@@ -1173,6 +1383,7 @@ function AdminProducts({ token }: { token: string }) {
   const [productSlug, setProductSlug] = useState("");
   const [productSlugEdited, setProductSlugEdited] = useState(false);
   const [basePrice, setBasePrice] = useState("");
+  const [salePriceValue, setSalePriceValue] = useState("");
   const [attributes, setAttributes] = useState<ProductAttribute[]>([]);
   const [variations, setVariations] = useState<Variation[]>([]);
   const [defaultVariationId, setDefaultVariationId] = useState<string | null>(null);
@@ -1180,6 +1391,23 @@ function AdminProducts({ token }: { token: string }) {
   const [expandedVar, setExpandedVar] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [productFilter, setProductFilter] = useState<"all" | "low" | "out" | "inactive">("all");
+  const [lowStockThreshold, setLowStockThreshold] = useState(() => {
+    if (typeof window === "undefined") return 5;
+    const saved = window.localStorage.getItem("epic-low-stock-threshold");
+    if (saved === null) return 5;
+    const stored = Number(saved);
+    return Number.isInteger(stored) && stored >= 0 ? stored : 5;
+  });
+  const [quickSaving, setQuickSaving] = useState<string | null>(null);
+  const [formStep, setFormStep] = useState(1);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [seoTitle, setSeoTitle] = useState("");
+  const [seoDescription, setSeoDescription] = useState("");
+  const [weight, setWeight] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [productErrors, setProductErrors] = useState<Record<string, string>>({});
+  const [formDirty, setFormDirty] = useState(false);
   const [generating, setGenerating] = useState(false);
 
   const variationKey = (v: Variation) =>
@@ -1188,33 +1416,49 @@ function AdminProducts({ token }: { token: string }) {
       .map((a) => `${a.attributeId}:${a.valueId}`)
       .join("|");
 
-  const load = () =>
+  const load = (page = 1, append = false) =>
     Promise.all([
-      api("/api/admin/products", token).then((r) => r.json()),
+      api(`/api/admin/products?page=${page}&limit=40${search.trim() ? `&q=${encodeURIComponent(search.trim())}` : ""}`, token).then((r) => r.json()),
       api("/api/admin/categories", token).then((r) => r.json()),
     ])
       .then(([p, c]) => {
-        if (Array.isArray(p)) setProducts(p);
+        if (Array.isArray(p.items)) { setProducts((current) => append ? [...current, ...p.items] : p.items); setProductsPage(page); setProductsHasMore(Boolean(p.hasMore)); }
         if (Array.isArray(c)) setCategories(c);
       })
-      .catch(() => {});
+      .catch(() => toast.error("Could not load products"));
 
   useEffect(() => {
     load();
-  }, [token]);
+  }, [token, search]);
+
+  useEffect(() => {
+    if (!creating || !formDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [creating, formDirty]);
 
   const filtered = products.filter(
     (p) =>
       (!categoryFilter || p.categoryId === categoryFilter || p.categoryLinks?.some((link) => link.categoryId === categoryFilter)) &&
-      (p.name.toLowerCase().includes(search.toLowerCase()) || p.category?.name.toLowerCase().includes(search.toLowerCase()))
+      (p.name.toLowerCase().includes(search.toLowerCase()) || p.category?.name.toLowerCase().includes(search.toLowerCase())) &&
+      (productFilter === "all" || (productFilter === "inactive" ? !p.isActive : productFilter === "out" ? p.stock <= 0 : p.manageStock !== false && p.stock > 0 && p.stock <= lowStockThreshold))
   );
 
   function startCreate() {
+    setFormDirty(false);
     setEditingProduct(null);
+    setCopySource(null);
     setSelectedCategoryIds([]);
     setProductName("");
     setProductSlug("");
     setProductSlugEdited(false);
+    setFormStep(1);
+    setProductErrors({});
+    setSeoTitle("");
+    setSeoDescription("");
+    setWeight("");
+    setAdvancedOpen(false);
     setGallery([]);
     setProductType("SIMPLE");
     setSameVariationPrice(true);
@@ -1222,6 +1466,7 @@ function AdminProducts({ token }: { token: string }) {
     setManualOutOfStock(false);
     setSku("");
     setBasePrice("");
+    setSalePriceValue("");
     setAttributes([]);
     setVariations([]);
     setDefaultVariationId(null);
@@ -1230,12 +1475,20 @@ function AdminProducts({ token }: { token: string }) {
     setCreating(true);
   }
 
-  function startEdit(p: Product) {
-    setEditingProduct(p);
+  function startEdit(p: Product, duplicate = false) {
+    setFormDirty(false);
+    setEditingProduct(duplicate ? null : p);
+    setCopySource(duplicate ? p : null);
     setSelectedCategoryIds(p.categoryLinks?.map((link) => link.categoryId) ?? [p.categoryId]);
-    setProductName(p.name);
-    setProductSlug(p.slug);
-    setProductSlugEdited(false);
+    setProductName(duplicate ? `${p.name} (Copy)` : p.name);
+    setProductSlug(duplicate ? slugFromName(`${p.name}-copy`) : p.slug);
+    setFormStep(1);
+    setProductErrors({});
+    setSeoTitle(p.seoTitle ?? "");
+    setSeoDescription(p.seoDescription ?? "");
+    setWeight(p.weight ?? "");
+    setAdvancedOpen(false);
+    setProductSlugEdited(duplicate);
     const details = Array.isArray(p.imagesDetails) && p.imagesDetails.length
       ? p.imagesDetails
       : p.images.map((url, i) => ({ id: "", url, altText: null as string | null, title: null as string | null, sortOrder: i, isFeatured: i === 0 }));
@@ -1254,8 +1507,9 @@ function AdminProducts({ token }: { token: string }) {
     setSameVariationPrice(Boolean(p.productType === "VARIABLE" && p.variations?.length && p.variations.every((v) => Math.abs(Number(v.price) - Number(p.price)) < 0.001)));
     setManageStockQty(p.manageStock !== false);
     setManualOutOfStock(p.manageStock === false && p.stock <= 0);
-    setSku(p.sku ?? "");
+    setSku(duplicate ? (p.sku ? `${p.sku}-COPY-${Date.now().toString().slice(-5)}`.slice(0, 100) : "") : p.sku ?? "");
     setBasePrice(String(p.price ?? ""));
+    setSalePriceValue(p.salePrice != null ? String(p.salePrice) : "");
     setAttributes(
       Array.isArray(p.attributes)
         ? p.attributes.map((a) => ({
@@ -1285,18 +1539,35 @@ function AdminProducts({ token }: { token: string }) {
 
   async function uploadFiles(files: File[]) {
     setUploading(true);
+    setUploadProgress(0);
     let added = 0;
-    const uploads = files.map(async (file) => {
+    const compress = async (file: File) => {
+      if (!file.type.startsWith("image/") || file.size < 900_000) return file;
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("Image compression failed")), "image/webp", 0.82));
+      return new File([blob], file.name.replace(/\.[^.]+$/, ".webp"), { type: "image/webp", lastModified: Date.now() });
+    };
+    const uploads = files.map(async (originalFile, fileIndex) => {
+      const file = await compress(originalFile);
       const preview = URL.createObjectURL(file);
       const form = new FormData();
       form.append("image", file);
-      const response = await fetch(apiUrl + "/api/admin/upload", { method: "POST", body: form });
-      const data = await response.json();
-      if (!response.ok) {
+      const data = await new Promise<{ url?: string; error?: string }>((resolve, reject) => {
+        const request = new XMLHttpRequest(); request.open("POST", apiUrl + "/api/admin/upload"); request.withCredentials = true;
+        request.upload.onprogress = (event) => { if (event.lengthComputable) setUploadProgress(Math.round(((fileIndex + event.loaded / event.total) / files.length) * 100)); };
+        request.onerror = () => reject(new Error("Image upload failed"));
+        request.onload = () => { let result: { url?: string; error?: string } = {}; try { result = JSON.parse(request.responseText); } catch {} if (request.status >= 200 && request.status < 300) resolve(result); else reject(new Error(result.error ?? "Image upload failed")); };
+        request.send(form);
+      });
+      if (!data.url) {
         URL.revokeObjectURL(preview);
-        throw new Error(data.error);
+        throw new Error(data.error ?? "Image upload failed");
       }
-      return { url: data.url as string, preview };
+      return { url: data.url, preview };
     });
     const results = await Promise.allSettled(uploads);
     for (const r of results) {
@@ -1311,6 +1582,7 @@ function AdminProducts({ token }: { token: string }) {
       }
     }
     setUploading(false);
+    setUploadProgress(0);
     if (added) toast.success(`${added} image${added > 1 ? "s" : ""} uploaded`);
   }
 
@@ -1554,9 +1826,28 @@ function AdminProducts({ token }: { token: string }) {
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if (!gallery.length) return toast.error("Upload at least one image first");
     const name = String(form.get("name") || "").trim();
-    if (!selectedCategoryIds.length) return toast.error("Select at least one category");
+    const rawPrice = String(form.get("price") ?? "").trim();
+    const errors: Record<string, string> = {};
+    if (name.length < 2) errors.name = "Enter a product name of at least 2 characters.";
+    if (!selectedCategoryIds.length) errors.category = "Choose at least one category.";
+    if (!rawPrice || !Number.isFinite(Number(rawPrice)) || Number(rawPrice) < 0) errors.price = "Enter a valid regular price.";
+    if (!gallery.length) errors.images = "Add at least one product image.";
+    const rawStock = String(form.get("stock") ?? "");
+    if (productType === "SIMPLE" && manageStockQty && rawStock && Number(rawStock) < 0) errors.stock = "Stock cannot be negative.";
+    const cleanVariationCount = variations.filter((variation) => variation.status === "active" && variation.attributes.length > 0).length;
+    if (productType === "VARIABLE" && (!attributes.some((attribute) => attribute.values.some((value) => value.value.trim())) || cleanVariationCount === 0)) errors.variations = "Add attributes and generate at least one active variation.";
+    setProductErrors(errors);
+    if (Object.keys(errors).length) {
+      const firstField = Object.keys(errors)[0];
+      setFormStep(firstField === "images" ? 2 : firstField === "stock" ? 3 : firstField === "variations" ? 4 : 1);
+      requestAnimationFrame(() => document.getElementById(`product-field-${firstField}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      toast.error(Object.values(errors)[0]);
+      return;
+    }
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const saveAsDraft = submitter?.value === "draft";
+    const publishNow = submitter?.value === "publish";
     const rawSlug = String(form.get("slug") || "");
     const slug = slugFromName(rawSlug || name) || `product-${Date.now()}`;
     const toBdtNumber = (raw: string | null) => {
@@ -1617,8 +1908,12 @@ function AdminProducts({ token }: { token: string }) {
       slug,
       description: descriptionText,
       longDescription: longDescriptionText,
+      seoTitle: seoTitle.trim() || null,
+      seoDescription: seoDescription.trim() || null,
+      isActive: saveAsDraft ? false : publishNow ? true : (editingProduct?.isActive ?? true),
       price,
       salePrice,
+      weight: weight ? Number(weight) : null,
       stock,
       manageStock: manageStockQty,
       images,
@@ -1632,7 +1927,7 @@ function AdminProducts({ token }: { token: string }) {
       const url = editingProduct ? `/api/admin/products/${editingProduct.id}` : "/api/admin/products";
       const method = editingProduct ? "PATCH" : "POST";
       const body = editingProduct
-        ? { name, slug, categoryId: selectedCategoryIds[0], categoryIds: selectedCategoryIds, description: descriptionText, longDescription: longDescriptionText, price, salePrice, stock, manageStock: manageStockQty, images, imageDetails, sku: sku.trim() || undefined, productType: productTypeValue, attributes: attributesPayload, variations: variationsPayload }
+        ? { name, slug, categoryId: selectedCategoryIds[0], categoryIds: selectedCategoryIds, description: descriptionText, longDescription: longDescriptionText, seoTitle: seoTitle.trim() || null, seoDescription: seoDescription.trim() || null, isActive: saveAsDraft ? false : publishNow ? true : editingProduct.isActive, price, salePrice, weight: weight ? Number(weight) : null, stock, manageStock: manageStockQty, images, imageDetails, sku: sku.trim() || undefined, productType: productTypeValue, attributes: attributesPayload, variations: variationsPayload }
         : payload;
       const response = await api(url, token, { method, body: JSON.stringify(body) });
       const data = await response.json();
@@ -1640,7 +1935,7 @@ function AdminProducts({ token }: { token: string }) {
         const detail = Array.isArray(data.details) ? ` — ${data.details.join(", ")}` : "";
         throw new Error(data.error + detail);
       }
-      toast.success(editingProduct ? "Product updated!" : "Product created!");
+      toast.success(saveAsDraft ? "Product saved as draft" : editingProduct ? "Product updated!" : "Product published!");
       setGallery([]);
       setEditingProduct(null);
       setCreating(false);
@@ -1658,13 +1953,53 @@ function AdminProducts({ token }: { token: string }) {
     } else toast.error("Update failed");
   }
 
+  async function quickSave(product: Product, patch: Record<string, unknown>) {
+    setQuickSaving(product.id);
+    try {
+      const response = await api(`/api/admin/products/${product.id}`, token, { method: "PATCH", body: JSON.stringify(patch) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Could not save quick edit");
+      toast.success("Product updated");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save product");
+    } finally { setQuickSaving(null); }
+  }
+
+  function changeThreshold(value: number) {
+    const next = Math.max(0, Math.floor(value || 0));
+    setLowStockThreshold(next);
+    try { window.localStorage.setItem("epic-low-stock-threshold", String(next)); } catch {}
+  }
+
+  function leaveProductForm() {
+    if (creating && formDirty && !window.confirm("Leave this product form? Your unsaved changes will be lost.")) return;
+    setEditingProduct(null); setCreating(false); setProductErrors({});
+  }
+
   async function deleteProduct(product: Product) {
     if (!confirm(`Delete "${product.name}"?`)) return;
     const response = await api("/api/admin/products/" + product.id, token, { method: "DELETE" });
     if (response.ok) {
-      toast.success("Product deleted");
+      toast.success("Product archived; restore it from Archived products");
       load();
     } else toast.error("Delete failed");
+  }
+
+  async function toggleArchivedProducts() {
+    const next = !showArchivedProducts;
+    setShowArchivedProducts(next);
+    if (!next) return;
+    const response = await api("/api/admin/products/archived", token);
+    const data = await response.json();
+    if (!response.ok) { toast.error(data.error || "Could not load archived products"); return; }
+    setArchivedProducts(Array.isArray(data) ? data : []);
+  }
+
+  async function restoreProduct(id: string) {
+    const response = await api(`/api/admin/products/${id}/restore`, token, { method: "POST" });
+    if (!response.ok) { toast.error("Could not restore product"); return; }
+    setArchivedProducts((items) => items.filter((item) => item.id !== id)); toast.success("Product restored"); load();
   }
 
   return (
@@ -1674,7 +2009,7 @@ function AdminProducts({ token }: { token: string }) {
           {(["list", "add"] as const).map((t) => (
             <button
               key={t}
-              onClick={() => (t === "add" ? startCreate() : setCreating(false))}
+              onClick={() => (t === "add" ? startCreate() : leaveProductForm())}
               className={`px-4 py-2 rounded-lg text-sm font-display font-semibold transition-all ${
                 creating === (t === "add")
                   ? "bg-white dark:bg-[#1a1a2e] text-gray-900 dark:text-white shadow-sm"
@@ -1686,7 +2021,8 @@ function AdminProducts({ token }: { token: string }) {
           ))}
         </div>
         {!creating && (
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Button size="sm" variant="bordered" className="min-h-11" onPress={toggleArchivedProducts}>{showArchivedProducts ? "Active products" : "Archived products"}</Button>
             <div className="flex items-center gap-2 h-9 px-3 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl">
               <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -1695,7 +2031,7 @@ function AdminProducts({ token }: { token: string }) {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, category..."
-                className="bg-transparent text-xs text-gray-700 dark:text-slate-200 placeholder-gray-400 dark:placeholder-slate-500 outline-none w-44"
+                className="w-full bg-transparent text-xs text-gray-700 outline-none placeholder-gray-400 dark:text-slate-200 dark:placeholder-slate-500 sm:w-44"
               />
             </div>
             <select
@@ -1711,6 +2047,12 @@ function AdminProducts({ token }: { token: string }) {
                 </option>
               ))}
             </select>
+            <select value={productFilter} onChange={(event) => setProductFilter(event.target.value as typeof productFilter)} aria-label="Filter product status" className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs dark:border-white/10 dark:bg-white/5">
+              <option value="all">All products</option><option value="low">Low stock</option><option value="out">Out of stock</option><option value="inactive">Inactive</option>
+            </select>
+            <label className="flex h-10 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-xs dark:border-white/10 dark:bg-white/5">
+              Low stock at <input aria-label="Low stock threshold" type="number" min="0" value={lowStockThreshold} onChange={(event) => changeThreshold(Number(event.target.value))} className="w-14 bg-transparent text-right outline-none" />
+            </label>
           </div>
         )}
       </div>
@@ -1721,17 +2063,23 @@ function AdminProducts({ token }: { token: string }) {
             <div className="mb-4 flex items-center gap-2 text-sm">
               <FiEdit2 className="text-primary" />
               <span className="font-semibold text-gray-800 dark:text-slate-100">Editing: {editingProduct.name}</span>
-              <button type="button" onClick={() => { setEditingProduct(null); setCreating(false); }} className="text-xs text-primary underline ml-2">cancel</button>
+              <button type="button" onClick={leaveProductForm} className="text-xs text-primary underline ml-2">cancel</button>
             </div>
           )}
-          <form key={editingProduct?.id ?? "new"} onSubmit={saveProduct} className="space-y-5">
+          <form key={editingProduct?.id ?? "new"} onSubmit={saveProduct} className="space-y-5" onClickCapture={() => setFormDirty(true)} onChange={() => { setFormDirty(true); setProductErrors({}); }}>
+            <div className="sticky top-0 z-20 -mx-2 rounded-xl bg-white/95 p-2 backdrop-blur dark:bg-[#11111a]/95 md:static md:bg-transparent md:p-0">
+              <div className="mb-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} onClick={() => setFormStep(index + 1)} className={`min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
+              <p className="mt-1 text-right text-[10px] text-gray-500">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} · data stays as you move between steps</p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <Input label="Product Name" name="name" isRequired placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />
-              <Input label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} />
+              <div id="product-field-name" className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
+              <div className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
               <Select
+                className={formStep === 1 ? "" : "hidden md:block"}
+                id="product-field-category"
                 label="Categories"
                 selectionMode="multiple"
-                isRequired
                 placeholder="Select one or more categories"
                 selectedKeys={new Set(selectedCategoryIds)}
                 onSelectionChange={(keys) => setSelectedCategoryIds(keys === "all" ? categoryOptions(categories).map((category) => category.id) : Array.from(keys).map(String))}
@@ -1741,9 +2089,10 @@ function AdminProducts({ token }: { token: string }) {
                   <SelectItem key={category.id}>{category.parentId ? `↳  ${category.name}` : category.name}</SelectItem>
                 ))}
               </Select>
-              <Input label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" isRequired placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />
-              <Input label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" defaultValue={editingProduct?.salePrice != null ? String(editingProduct.salePrice) : ""} />
-              {productType === "SIMPLE" ? <div className="flex flex-col justify-center gap-3">
+              {productErrors.category && <p className="text-xs text-rose-600">{productErrors.category}</p>}
+              <div id="product-field-price" className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />{productErrors.price && <p className="mt-1 text-xs text-rose-600">{productErrors.price}</p>}</div>
+              <div className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
+              {productType === "SIMPLE" ? <div id="product-field-stock" className={`flex flex-col justify-center gap-3 ${formStep === 3 ? "" : "hidden md:block"}`}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-gray-700 dark:text-slate-200">Track stock quantity</p>
@@ -1752,7 +2101,7 @@ function AdminProducts({ token }: { token: string }) {
                   <Switch size="sm" isSelected={manageStockQty} onValueChange={setManageStockQty} />
                 </div>
                 {manageStockQty ? (
-                  <Input label="Stock Qty" name="stock" type="number" defaultValue={String(editingProduct?.stock ?? 10)} />
+                  <Input labelPlacement="outside" label="Stock Qty" name="stock" type="number" min="0" defaultValue={String(editingProduct?.stock ?? 10)} />
                 ) : (
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-sm text-gray-600 dark:text-slate-300">Out of stock</span>
@@ -1762,22 +2111,27 @@ function AdminProducts({ token }: { token: string }) {
               </div> : <div className="flex items-center rounded-xl border border-gray-100 p-3 text-xs text-gray-500 dark:border-white/8 dark:text-slate-400">Stock is controlled per variation below.</div>}
             </div>
 
-            <RichTextEditor name="description" label="Short Description" placeholder="One or two crisp sentences for cards, search and quick glance…" defaultValue={editingProduct?.description ?? ""} />
-            <RichTextEditor name="longDescription" label="Long Description (Full Details)" placeholder="Extended description for the product page — materials, care, shipping, what's in the box…" defaultValue={editingProduct?.longDescription ?? ""} />
+            <div className={formStep === 5 ? "space-y-4" : "hidden md:block md:space-y-4"}>
+      <RichTextEditor name="description" label="Short Description" placeholder="One or two crisp sentences for cards, search and quick glance..." defaultValue={(editingProduct ?? copySource)?.description ?? ""} />
+              <RichTextEditor name="longDescription" label="Long Description (Full Details)" placeholder="Extended description for the product page — materials, care, shipping, what's in the box..." defaultValue={(editingProduct ?? copySource)?.longDescription ?? ""} />
+            <div className="rounded-xl border border-gray-200 p-3 dark:border-white/10"><button type="button" onClick={() => setAdvancedOpen((open) => !open)} className="min-h-11 font-semibold">{advancedOpen ? "−" : "+"} Advanced · SKU, weight and SEO</button>{advancedOpen && <div className="grid gap-3 pt-2 sm:grid-cols-2"><input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="Product SKU" aria-label="Product SKU" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><input type="number" min="0" step="0.001" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="Weight (kg)" aria-label="Weight (kg)" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><Input labelPlacement="outside" label="SEO title" value={seoTitle} onValueChange={setSeoTitle}/><Textarea label="SEO description" value={seoDescription} onValueChange={setSeoDescription}/></div>}</div>
+            </div>
 
-            <div>
+            <div id="product-field-images" className={formStep === 2 ? "" : "hidden md:block"}>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-gray-700 dark:text-slate-200">Product Images &amp; Gallery</span>
                 <span className="text-[10px] text-gray-400 dark:text-slate-500">★ = Featured (shown on cards &amp; default)</span>
               </div>
 
               <label className="border-2 border-dashed border-gray-200 dark:border-white/10 rounded-2xl p-6 text-center hover:border-primary/50 transition-colors cursor-pointer flex flex-col items-center gap-2">
-                <span className="text-2xl">📤</span>
+                <span className="text-2xl">🖼️</span>
                 <span className="text-sm text-gray-500 dark:text-slate-400">
-                  {uploading ? "Uploading…" : "Drop images here or click to upload (multiple allowed)"}
+                  {uploading ? "Uploading..." : "Drop images here or click to upload (multiple allowed)"}
                 </span>
                 <input type="file" accept="image/*" multiple onChange={pickImages} hidden />
               </label>
+              <label className="mt-2 flex min-h-11 items-center justify-center rounded-xl border px-3 text-xs font-semibold sm:hidden">Take photo<input type="file" accept="image/*" capture="environment" onChange={pickImages} className="sr-only" aria-label="Take a product photo" /></label>
+              {uploading && <div role="status" className="mt-2 text-xs text-primary">Compressing and uploading… {uploadProgress}%</div>}
 
               <button type="button" onClick={openMediaPicker} className="mt-3 h-10 w-full rounded-xl border border-primary/20 bg-primary/5 px-4 text-sm font-semibold text-primary transition hover:bg-primary/10 sm:w-auto">
                 {mediaPickerOpen ? "Hide image library" : "Choose from existing images"}
@@ -1785,7 +2139,7 @@ function AdminProducts({ token }: { token: string }) {
               {mediaPickerOpen && (
                 <div className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10">
                   <p className="mb-3 text-xs text-gray-500 dark:text-slate-400">Select an image to add it to this product gallery.</p>
-                  {mediaPickerLoading ? <p className="py-6 text-center text-sm text-gray-500">Loading image library…</p> : mediaItems.length ? (
+                  {mediaPickerLoading ? <p className="py-6 text-center text-sm text-gray-500">Loading image library...</p> : mediaItems.length ? (
                     <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
                       {mediaItems.map((image) => {
                         const selected = gallery.some((item) => item.url === image.url);
@@ -1842,7 +2196,8 @@ function AdminProducts({ token }: { token: string }) {
             </div>
 
             {/* Product Type & Variations */}
-            <div>
+            <div id="product-field-variations" className={formStep === 3 || formStep === 4 ? "" : "hidden md:block"}>
+              {productErrors.variations && <p className="mb-2 text-xs text-rose-600">{productErrors.variations}</p>}
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-gray-700 dark:text-slate-200">Product Type & Variations</span>
               </div>
@@ -1853,7 +2208,7 @@ function AdminProducts({ token }: { token: string }) {
                   <button
                     type="button"
                     onClick={() => setProductType("SIMPLE")}
-                    className={`flex-1 text-xs flex items-center justify-center gap-1.5 px-3 h-9 rounded-xl border font-semibold transition-colors ${
+                    className={`flex-1 text-xs flex items-center justify-center gap-1.5 px-3 min-h-11 rounded-xl border font-semibold transition-colors ${
                       productType === "SIMPLE"
                         ? "bg-primary/10 text-primary border-primary/30"
                         : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-slate-400 border-gray-200 dark:border-white/10 hover:border-primary/30"
@@ -1864,7 +2219,7 @@ function AdminProducts({ token }: { token: string }) {
                   <button
                     type="button"
                     onClick={() => setProductType("VARIABLE")}
-                    className={`flex-1 text-xs flex items-center justify-center gap-1.5 px-3 h-9 rounded-xl border font-semibold transition-colors ${
+                    className={`flex-1 text-xs flex items-center justify-center gap-1.5 px-3 min-h-11 rounded-xl border font-semibold transition-colors ${
                       productType === "VARIABLE"
                         ? "bg-primary/10 text-primary border-primary/30"
                         : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-slate-400 border-gray-200 dark:border-white/10 hover:border-primary/30"
@@ -1877,7 +2232,7 @@ function AdminProducts({ token }: { token: string }) {
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
                   placeholder="Product SKU (e.g. SHIRT-01) — basis for generated variation SKUs"
-                  className="text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 h-9 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400"
+                  className={`${productType === "VARIABLE" ? "" : "hidden"} text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 h-9 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400`}
                 />
               </div>
 
@@ -1900,11 +2255,11 @@ function AdminProducts({ token }: { token: string }) {
                   {/* Attributes */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">Product Attributes <span className="text-[10px] text-gray-400 dark:text-slate-500 font-normal">(Color, Size, Material…)</span></span>
+                      <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">Product Attributes <span className="text-[10px] text-gray-400 dark:text-slate-500 font-normal">(Color, Size, Material...)</span></span>
                       <button
                         type="button"
                         onClick={addAttribute}
-                        className="text-xs flex items-center gap-1 px-3 h-7 rounded-lg bg-primary/10 text-primary font-semibold hover:bg-primary/20 transition-colors"
+                        className="min-h-11 text-xs flex items-center gap-1 px-3 rounded-lg bg-primary/10 text-primary font-semibold hover:bg-primary/20 transition-colors"
                       >
                         <FiPlus size={13} /> Add Attribute
                       </button>
@@ -1912,7 +2267,7 @@ function AdminProducts({ token }: { token: string }) {
 
                     {attributes.length === 0 ? (
                       <p className="text-xs text-gray-400 dark:text-slate-500 border border-dashed border-gray-200 dark:border-white/10 rounded-xl p-3 text-center">
-                        Add attributes like Color and Size, fill in their values, then press “Generate Variations”.
+                        Add attributes like Color and Size, fill in their values, then press &quot;Generate Variations&quot;.
                       </p>
                     ) : (
                       <div className="space-y-3">
@@ -1965,7 +2320,7 @@ function AdminProducts({ token }: { token: string }) {
                                 </div>
                               ))}
                             </div>
-                            <button type="button" onClick={() => addAttributeValue(aIndex)} className="mt-2 text-xs flex items-center gap-1 px-2.5 h-6 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-slate-400 hover:text-primary transition-colors">
+                            <button type="button" onClick={() => addAttributeValue(aIndex)} className="mt-2 min-h-11 text-xs flex items-center gap-1 px-3 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-slate-400 hover:text-primary transition-colors">
                               <FiPlus size={12} /> Add value
                             </button>
                           </div>
@@ -1980,9 +2335,9 @@ function AdminProducts({ token }: { token: string }) {
                       type="button"
                       onClick={generateVariationsFromAttributes}
                       disabled={generating}
-                      className="px-4 h-9 rounded-xl bg-gradient-to-r from-primary to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 hover:shadow-lg hover:shadow-primary/30 transition-all disabled:opacity-50"
+                      className="min-h-11 px-4 rounded-xl bg-gradient-to-r from-primary to-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 hover:shadow-lg hover:shadow-primary/30 transition-all disabled:opacity-50"
                     >
-                      <FiShuffle size={13} className={generating ? "animate-spin" : ""} /> {generating ? "Generating…" : "Generate Variations"}
+                      <FiShuffle size={13} className={generating ? "animate-spin" : ""} /> {generating ? "Generating..." : "Generate Variations"}
                     </button>
                     {variations.length > 0 && (
                       <span className="text-xs text-gray-400 dark:text-slate-500">
@@ -2117,7 +2472,7 @@ function AdminProducts({ token }: { token: string }) {
                                       className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md transition-colors ${v.isDefault || defaultVariationId === v.id ? "bg-indigo-100/70 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" : "bg-gray-100 dark:bg-white/10 text-gray-400 dark:text-slate-500 hover:text-indigo-500"}`}
                                       title="Set as default (pre-selected on product page)"
                                     >
-                                      {v.isDefault || defaultVariationId === v.id ? "★ Default" : "☆ Default"}
+                                      {v.isDefault || defaultVariationId === v.id ? "★ Default" : "☆ Set default"}
                                     </button>
                                   </div>
                                 </div>
@@ -2128,7 +2483,7 @@ function AdminProducts({ token }: { token: string }) {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      if (!window.confirm(`Delete variation “${v.name || "(unnamed)"}”?`)) return;
+                                      if (!window.confirm(`Delete variation "${v.name || "(unnamed)"}"?`)) return;
                                       removeVariation(v.id);
                                       toast.success("Variation deleted");
                                     }}
@@ -2212,7 +2567,7 @@ function AdminProducts({ token }: { token: string }) {
                                         />
                                         Track stock quantity
                                       </label>
-                                      <p className="mt-1 text-[10px] text-gray-400 dark:text-slate-500">{v.manageStock ? "Orders reduce this variation’s stock." : "Off = unlimited stock while available."}</p>
+                                      <p className="mt-1 text-[10px] text-gray-400 dark:text-slate-500">{v.manageStock ? "Orders reduce this variation's stock." : "Off = unlimited stock while available."}</p>
                                     </div>
                                     {v.manageStock ? (
                                       <div className="w-full sm:w-32">
@@ -2253,7 +2608,7 @@ function AdminProducts({ token }: { token: string }) {
                                         }}
                                         className="w-full text-xs bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 outline-none text-gray-700 dark:text-slate-200"
                                       >
-                                        <option value="">Add gallery image…</option>
+                                        <option value="">Add gallery image...</option>
                                         {gallery.map((g, gi) => (
                                           <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` — ${g.altText}` : ""}`}</option>
                                         ))}
@@ -2294,32 +2649,42 @@ function AdminProducts({ token }: { token: string }) {
                   {variations.length === 0 && (
                     <p className="text-xs text-gray-400 dark:text-slate-500 border border-dashed border-gray-200 dark:border-white/10 rounded-xl p-3 text-center">
                       <FiBox size={14} className="inline mb-0.5 mr-1" />
-                      No variations yet — add attributes above and tap “Generate Variations”.
+                      No variations yet — add attributes above and tap &quot;Generate Variations&quot;.
                     </p>
                   )}
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-3 pt-4 border-t border-gray-100 dark:border-white/8">
-              <button
-                type="submit"
-                className="px-6 h-10 bg-gradient-to-r from-primary to-indigo-500 text-white font-display font-bold rounded-xl text-sm hover:shadow-lg hover:shadow-primary/30 transition-all"
-              >
-                {editingProduct ? "Save Changes" : "Create & Publish Product"}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setEditingProduct(null); setCreating(false); }}
-                className="px-6 h-10 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-slate-300 font-semibold rounded-xl text-sm hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
-              >
-                Cancel
-              </button>
+            {formStep === 6 && <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 md:mt-4"><h3 className="font-bold">Review product</h3><p className="mt-2 text-sm"><b>{productName || "Untitled product"}</b> · {categories.filter((category) => selectedCategoryIds.includes(category.id)).map((category) => category.name).join(", ") || "No category"}</p><p className="text-sm">৳ {basePrice || "0"}{productType === "VARIABLE" ? ` · ${variations.length} variations` : ` · stock ${manageStockQty ? "tracked" : "unlimited"}`}</p><p className="text-xs text-gray-500">{gallery.length} image(s) · {productType === "VARIABLE" ? "Variable" : "Simple"}</p></div>}
+            <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-gray-100 bg-white/95 py-3 backdrop-blur dark:border-white/8 dark:bg-[#11111a]/95 md:static md:bg-transparent">
+              {formStep > 1 && <button type="button" onClick={() => setFormStep((step) => step - 1)} className="min-h-11 rounded-xl border px-4 text-sm">Back</button>}
+              {formStep < 6 && <button type="button" onClick={() => setFormStep((step) => step === 3 && productType === "SIMPLE" ? 5 : step === 5 ? 6 : Math.min(6, step + 1))} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-white md:hidden">{formStep === 5 ? "Review" : "Continue"}</button>}
+              <div className="hidden items-center gap-2 md:flex"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>
+              {formStep === 6 && <div className="flex items-center gap-2 md:hidden"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>}
+              <button type="button" onClick={leaveProductForm} className="min-h-11 rounded-xl border px-4 text-sm">Cancel</button>
             </div>
           </form>
         </div>
+      ) : showArchivedProducts ? (
+        <section className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><h3 className="mb-3 font-bold">Archived products</h3>{archivedProducts.length ? <div className="divide-y divide-gray-100 dark:divide-white/8">{archivedProducts.map((item) => <div key={item.id} className="flex min-h-14 items-center justify-between gap-3 py-2"><span className="min-w-0 truncate text-sm">{item.name}<small className="block text-xs text-gray-500">Archived {new Date(item.deletedAt).toLocaleString()}</small></span><Button size="sm" variant="flat" className="min-h-11" onPress={() => restoreProduct(item.id)}>Restore</Button></div>)}</div> : <p className="text-sm text-gray-500">No archived products.</p>}</section>
       ) : (
-        <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 overflow-hidden">
+        <div className="space-y-3 md:hidden" aria-label="Product cards">
+          {!filtered.length && <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-gray-500">No products match these filters.</div>}
+          {filtered.map((product) => <article key={product.id} className="min-w-0 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm dark:border-white/8 dark:bg-white/4">
+            <div className="flex items-center gap-3"><img src={product.images[0] || "/product-placeholder.svg"} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover"/><div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{product.name}</h3><p className="truncate text-xs text-gray-500">{product.category?.name ?? "No category"}</p><div className="mt-1 flex flex-wrap gap-1"><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${product.isActive ? "bg-emerald/10 text-emerald" : "bg-gray-100 text-gray-500"}`}>{product.isActive ? "Published" : "Draft / Inactive"}</span>{product.manageStock !== false && product.stock <= lowStockThreshold && product.stock > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Low stock</span>}{product.stock <= 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">Out of stock</span>}</div></div></div>
+            <form className="mt-3 grid grid-cols-3 gap-2" onSubmit={(event) => { event.preventDefault(); const values = new FormData(event.currentTarget); const price = Number(values.get("price")); const saleRaw = String(values.get("salePrice") ?? ""); const stock = Number(values.get("stock")); if (!Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 0) return toast.error("Enter a valid price and non-negative whole stock quantity"); void quickSave(product, { price, salePrice: saleRaw ? Number(saleRaw) : null, stock, isActive: values.get("isActive") === "on" }); }}>
+              <label className="text-[10px] text-gray-500">Price<input name="price" type="number" min="0" step="0.01" defaultValue={product.price} aria-label={`${product.name} price`} className="mt-1 min-h-11 w-full rounded-lg border px-2 text-sm dark:border-white/10 dark:bg-white/5"/></label>
+              <label className="text-[10px] text-gray-500">Sale price<input name="salePrice" type="number" min="0" step="0.01" defaultValue={product.salePrice ?? ""} aria-label={`${product.name} sale price`} className="mt-1 min-h-11 w-full rounded-lg border px-2 text-sm dark:border-white/10 dark:bg-white/5"/></label>
+              <label className="text-[10px] text-gray-500">Stock<input name="stock" type="number" min="0" step="1" defaultValue={product.stock} aria-label={`${product.name} stock`} className="mt-1 min-h-11 w-full rounded-lg border px-2 text-sm dark:border-white/10 dark:bg-white/5"/></label>
+              <label className="col-span-3 flex min-h-11 items-center gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={product.isActive} className="h-5 w-5"/>Published / active</label>
+              <button type="submit" disabled={quickSaving === product.id} className="col-span-3 min-h-11 rounded-xl bg-primary text-sm font-bold text-white disabled:opacity-60">{quickSaving === product.id ? "Saving…" : "Save quick edit"}</button>
+            </form>
+            <div className="mt-2 grid grid-cols-3 gap-2"><button type="button" onClick={() => startEdit(product)} className="min-h-11 rounded-lg border text-xs font-semibold">Edit</button><button type="button" onClick={() => startEdit(product, true)} className="min-h-11 rounded-lg border text-xs font-semibold">Duplicate</button><Link href={productUrl(product.slug, product.name, product.id)} target="_blank" rel="noopener noreferrer" className="grid min-h-11 place-items-center rounded-lg border text-xs font-semibold">View</Link></div>
+          </article>)}
+        </div>
+      )}
+      {!creating && !showArchivedProducts && <div className="hidden overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-white/6 dark:bg-white/4 md:block">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 dark:bg-white/3">
@@ -2340,6 +2705,7 @@ function AdminProducts({ token }: { token: string }) {
                         <div>
                           <p className="font-medium text-gray-900 dark:text-white text-xs max-w-[220px] truncate">{p.name}</p>
                           <p className="text-xs text-gray-400 dark:text-slate-500 font-mono italic">{p.slug}</p>
+                          {p.manageStock !== false && p.stock > 0 && p.stock <= lowStockThreshold && <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Low stock</span>}
                         </div>
                       </div>
                     </td>
@@ -2347,7 +2713,7 @@ function AdminProducts({ token }: { token: string }) {
                     <td className="py-3 px-4 font-bold text-xs text-gray-900 dark:text-white">{money(p.salePrice ?? p.price)}</td>
                     <td className="py-3 px-4">
                       {p.manageStock === false ? (
-                        <span className={`font-mono text-xs font-bold ${p.stock <= 0 ? "text-rose-500" : "text-emerald"}`}>{p.stock <= 0 ? "Out" : "∞"}</span>
+                        <span className={`font-mono text-xs font-bold ${p.stock <= 0 ? "text-rose-500" : "text-emerald"}`}>{p.stock <= 0 ? "Out" : "In"}</span>
                       ) : (
                         <span className={`font-mono text-xs font-bold ${p.stock === 0 ? "text-rose-500" : p.stock < 20 ? "text-amber" : "text-emerald"}`}>{p.stock}</span>
                       )}
@@ -2369,6 +2735,7 @@ function AdminProducts({ token }: { token: string }) {
                         >
                           <FiEdit2 size={14} />
                         </button>
+                        <button type="button" onClick={() => startEdit(p, true)} className="icon-square-btn flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary dark:bg-white/5 dark:text-slate-400" title="Duplicate product" aria-label={`Duplicate ${p.name}`}><FiCopy size={14}/></button>
                         <Link
                           href={productUrl(p.slug, p.name, p.id)}
                           target="_blank"
@@ -2399,8 +2766,8 @@ function AdminProducts({ token }: { token: string }) {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        </div>}
+        {!creating && !showArchivedProducts && productsHasMore && <button type="button" disabled={productsLoadingMore} onClick={async () => { setProductsLoadingMore(true); await load(productsPage + 1, true); setProductsLoadingMore(false); }} className="min-h-11 w-full rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-700 dark:border-white/10 dark:bg-white/5 dark:text-white">{productsLoadingMore ? "Loading…" : "Load more products"}</button>}
     </div>
   );
 }
@@ -2681,8 +3048,8 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
 
       {creating && (
         <form onSubmit={createCategory} className="p-5 bg-gray-50 dark:bg-white/4 rounded-xl border border-gray-200 dark:border-white/8 space-y-4">
-          <Input label="Category Name" name="name" isRequired placeholder="e.g. T-Shirts, Men's Wear, Shoes..." />
-          <Input label="Slug (Optional – auto-generated if empty)" name="slug" placeholder="e.g. t-shirts" />
+          <Input labelPlacement="outside" label="Category Name" name="name" isRequired placeholder="e.g. T-Shirts, Men's Wear, Shoes..." />
+          <Input labelPlacement="outside" label="Slug (Optional — auto-generated if empty)" name="slug" placeholder="e.g. t-shirts" />
           <Select label="Parent Category (Optional)" aria-label="Parent category" selectedKeys={parentId ? [parentId] : []} onChange={(e) => setParentId(e.target.value)}>
             <>
               <SelectItem key="none" textValue="none">
@@ -2708,7 +3075,7 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
             {categoryMediaPickerId === "new" && (
               <div className="rounded-xl border border-gray-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900">
                 <p className="mb-3 text-xs text-gray-500 dark:text-slate-400">Choose an image from the media library.</p>
-                {categoryMediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images…</p> : categoryMediaItems.length ? (
+                {categoryMediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images...</p> : categoryMediaItems.length ? (
                   <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
                     {categoryMediaItems.map((image) => (
                       <button key={image.url} type="button" onClick={() => selectCategoryImage("new", image.url)} title={image.filename} aria-label={`Use ${image.filename} for this category`} className="relative aspect-square overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
@@ -2798,7 +3165,7 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
                         {categoryMediaPickerId === cat.id && (
                           <div className="rounded-xl border border-gray-200 p-3 dark:border-white/10">
                             <p className="mb-3 text-xs text-gray-500 dark:text-slate-400">Choose an image from the media library for this category.</p>
-                            {categoryMediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images…</p> : categoryMediaItems.length ? (
+                            {categoryMediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images...</p> : categoryMediaItems.length ? (
                               <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
                                 {categoryMediaItems.map((image) => (
                                   <button
@@ -2871,7 +3238,7 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
                         {categoryMediaPickerId === sub.id && (
                           <div className="w-full rounded-xl border border-gray-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900">
                             <p className="mb-3 text-xs text-gray-500 dark:text-slate-400">Choose an existing image for {sub.name}.</p>
-                            {categoryMediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images…</p> : categoryMediaItems.length ? (
+                            {categoryMediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images...</p> : categoryMediaItems.length ? (
                               <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
                                 {categoryMediaItems.map((image) => (
                                   <button key={image.url} type="button" onClick={() => selectCategoryImage(sub.id, image.url)} disabled={sub.image === image.url} title={image.filename} aria-label={`Use ${image.filename} as the category image`} className="relative aspect-square overflow-hidden rounded-lg border border-gray-200 disabled:opacity-60 dark:border-white/10">
@@ -2961,10 +3328,49 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
 }
 
 /* ==================== ORDERS (KANBAN) ==================== */
-function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpened }: { token: string; config: Config; isAdmin: boolean; initialOrderId?: string | null; onInitialOrderOpened?: () => void }) {
+function normalizeBangladeshPhone(value: string) {
+  const digits = value.replace(/\D/g, "");
+  const local = digits.startsWith("880") ? `0${digits.slice(3)}` : digits;
+  return /^01[3-9]\d{8}$/.test(local) ? `880${local.slice(1)}` : "";
+}
+
+function AdminOrderSourceReport({ token }: { token: string }) {
+  const [data, setData] = useState<{ sourceRows: { source: string; count: number; revenue: number }[]; campaignRows: { source: string; campaign: string; count: number; revenue: number }[]; campaignAvailable: boolean } | null>(null);
+  const [groupBy, setGroupBy] = useState<"source" | "campaign">("source");
+  const [error, setError] = useState(false);
+  const load = () => { setError(false); api("/api/admin/reports/orders-by-source", token).then((response) => { if (!response.ok) throw new Error("Report request failed"); return response.json(); }).then(setData).catch(() => setError(true)); };
+  useEffect(() => { load(); }, [token]);
+  const rows = groupBy === "campaign" ? (data?.campaignRows ?? []).map((row) => ({ ...row, label: row.campaign })) : (data?.sourceRows ?? []).map((row) => ({ ...row, label: row.source }));
+  return <section className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4 sm:p-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Orders by source</h2><p className="text-sm text-gray-500">Order count and revenue by traffic source.</p></div><div className="flex items-center gap-2"><label htmlFor="source-report-group" className="text-xs text-gray-500">Group by</label><Select id="source-report-group" aria-label="Group by" selectedKeys={[groupBy]} onChange={(event) => setGroupBy(event.target.value as "source" | "campaign")} className="w-36"><SelectItem key="source">Source</SelectItem>{data?.campaignAvailable ? <SelectItem key="campaign">Campaign</SelectItem> : null}</Select></div></div>{error ? <div className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">Could not load this report. <button className="min-h-11 underline" onClick={load}>Retry</button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-gray-100 dark:bg-white/5" /> : rows.length === 0 ? <p className="py-8 text-center text-sm text-gray-500">No order source data yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-sm"><thead><tr className="border-b text-left text-xs uppercase text-gray-500"><th className="py-3">{groupBy === "campaign" ? "Campaign" : "Source"}</th>{groupBy === "campaign" && <th className="py-3">Source</th>}<th className="py-3 text-right">Orders</th><th className="py-3 text-right">Revenue</th></tr></thead><tbody className="divide-y">{rows.map((row) => <tr key={`${row.source}:${row.label}`}><td className="py-3 font-medium">{row.label}</td>{groupBy === "campaign" && <td className="py-3 text-gray-500">{row.source}</td>}<td className="py-3 text-right">{row.count}</td><td className="py-3 text-right font-semibold">{money(row.revenue)}</td></tr>)}</tbody></table></div>}</section>;
+}
+
+function OrderSourceBadge({ order, treatFacebookAsPaid }: { order: Order; treatFacebookAsPaid: boolean }) {
+  const attribution = order.shippingDetails?._source;
+  const source = attribution?.source ?? "Direct";
+  const medium = displayOrderSourceMedium(attribution, treatFacebookAsPaid);
+  return <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">{source}{medium === "Paid" && <span className="rounded bg-violet-600 px-1 text-[9px] text-white">Ad</span>}</span>;
+}
+
+function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focusIncompleteCheckouts, initialOrderId, onInitialOrderOpened, language }: { token: string; config: Config; isAdmin: boolean; canViewIncompleteCheckouts: boolean; focusIncompleteCheckouts: boolean; initialOrderId?: string | null; onInitialOrderOpened?: () => void; language: "en" | "bn" }) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [allCount, setAllCount] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const [paidCount, setPaidCount] = useState(0);
+  const [todayCount, setTodayCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [paidFilter, setPaidFilter] = useState(false);
+  const [search, setSearch] = useState(initialOrderId ?? "");
+  const [datePreset, setDatePreset] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [abandonedCount, setAbandonedCount] = useState(0);
+  const incompleteCheckoutsRef = useRef<HTMLDivElement>(null);
   const [archivedOrders, setArchivedOrders] = useState<{ id: string; status: string; paymentStatus: string; totalAmount: string; deletedAt: string; courierName?: string | null; courierTrackingId?: string | null }[]>([]);
   const [abandoned, setAbandoned] = useState<{ sessionId: string; name?: string | null; phone?: string | null; email?: string | null; items: { name: string; qty: number; price: number }[]; total: string; updatedAt: string }[]>([]);
   const [view, setView] = useState<"kanban" | "table">(() => {
@@ -2982,19 +3388,70 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
   const [sfBalVisible, setSfBalVisible] = useState(false);
   const [loadingBal, setLoadingBal] = useState(false);
   const [detail, setDetail] = useState<Order | null>(null);
+  const [followUpDraft, setFollowUpDraft] = useState("");
+  const [statusHistory, setStatusHistory] = useState<{ id: string; fromStatus: string | null; toStatus: string; paymentStatus: string; createdAt: string; legacy?: boolean }[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [bulkStatus, setBulkStatus] = useState("");
+  const [bulkCourier, setBulkCourier] = useState("");
 
-  const load = () => {
-    api("/api/admin/orders", token)
-      .then((r) => r.json())
-      .then((res) => Array.isArray(res) && setOrders(res))
-      .catch(() => {});
-    api("/api/admin/abandoned-checkouts", token).then((r) => r.json()).then((res) => { if (Array.isArray(res?.items)) { setAbandoned(res.items); setAbandonedCount(Number(res.count) || 0); } }).catch(() => {});
-    api("/api/admin/orders/archived", token).then((r) => r.json()).then((res) => Array.isArray(res) && setArchivedOrders(res)).catch(() => {});
+  const getDateRange = () => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (datePreset === "today") return [today, today];
+    if (datePreset === "yesterday") { const d = new Date(today); d.setDate(d.getDate() - 1); return [d, d]; }
+    if (datePreset === "7days") { const d = new Date(today); d.setDate(d.getDate() - 6); return [d, today]; }
+    if (datePreset === "month") return [new Date(now.getFullYear(), now.getMonth(), 1), today];
+    if (datePreset === "custom") return [fromDate ? new Date(`${fromDate}T00:00:00`) : null, toDate ? new Date(`${toDate}T00:00:00`) : null];
+    return [null, null];
+  };
+
+  const load = async (append = false) => {
+    const nextPage = append ? page + 1 : 1;
+    setOrdersLoading(true); setOrdersError(false);
+    const params = new URLSearchParams({ page: String(nextPage), limit: "20" });
+    if (search.trim()) params.set("q", search.trim());
+    if (statusFilter !== "ALL") params.set("status", statusFilter);
+    if (paidFilter) params.set("paid", "true");
+    const [start, end] = getDateRange();
+    if (start) params.set("from", start.toLocaleDateString("en-CA"));
+    if (end) params.set("to", end.toLocaleDateString("en-CA"));
+    try {
+      const response = await api(`/api/admin/orders?${params}`, token);
+      if (!response.ok) throw new Error("Could not load orders");
+      const result = await response.json();
+      if (!Array.isArray(result.items)) throw new Error("Invalid order response");
+      setOrders((current) => append ? [...current, ...result.items] : result.items);
+      setTotalOrders(Number(result.total) || 0); setStatusCounts(result.statusCounts ?? {}); setPaidCount(Number(result.paidCount) || 0);
+      setAllCount(Number(result.allCount) || 0);
+      setTodayCount(Number(result.todayCount) || 0);
+      setPage(nextPage); setHasMore(Boolean(result.hasMore));
+    } catch { setOrdersError(true); toast.error("Could not load orders"); }
+    finally { setOrdersLoading(false); }
   };
 
   useEffect(() => {
-    load();
-  }, [token]);
+    setSelectedOrderIds([]);
+    const timer = window.setTimeout(() => { void load(); }, search ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [token, canViewIncompleteCheckouts, isAdmin, statusFilter, paidFilter, search, datePreset, fromDate, toDate]);
+
+  useEffect(() => {
+    if (canViewIncompleteCheckouts) api("/api/admin/abandoned-checkouts", token).then((r) => r.json()).then((res) => { if (Array.isArray(res?.items)) { setAbandoned(res.items); setAbandonedCount(Number(res.count) || 0); } }).catch(() => toast.error("Could not load incomplete checkouts"));
+    if (isAdmin) api("/api/admin/orders/archived", token).then((r) => r.json()).then((res) => Array.isArray(res) && setArchivedOrders(res)).catch(() => toast.error("Could not load archived orders"));
+  }, [token, canViewIncompleteCheckouts, isAdmin]);
+
+  useEffect(() => {
+    if (window.innerWidth < 768) setView("table");
+  }, []);
+
+  useEffect(() => {
+    if (!focusIncompleteCheckouts) return;
+    const timer = window.setTimeout(() => {
+      incompleteCheckoutsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      incompleteCheckoutsRef.current?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [focusIncompleteCheckouts]);
 
   useEffect(() => {
     if (!initialOrderId || !orders.length) return;
@@ -3003,12 +3460,33 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
     onInitialOrderOpened?.();
   }, [initialOrderId, orders]);
 
-  async function updateStatus(id: string, status: string, paymentStatus: string) {
-    const res = await api(`/api/admin/orders/${id}`, token, { method: "PATCH", body: JSON.stringify({ status, paymentStatus }) });
+  useEffect(() => {
+    if (!detail) { setStatusHistory([]); return; }
+    setHistoryLoading(true);
+    api(`/api/admin/orders/${detail.id}/status-history`, token).then((response) => response.json()).then((items) => {
+      if (Array.isArray(items)) setStatusHistory(items);
+      else throw new Error("Could not load status history");
+    }).catch(() => { setStatusHistory([]); toast.error("Could not load order status history"); }).finally(() => setHistoryLoading(false));
+  }, [detail?.id, token]);
+
+  async function updateStatus(id: string, status: string, paymentStatus: string, refresh = true, confirmActions = true) {
+    const previous = orders.find((order) => order.id === id);
+    if (confirmActions && status === "CANCELLED" && previous?.status !== "CANCELLED" && !window.confirm("Cancel this order? This changes its order status.")) return false;
+    if (confirmActions && (paymentStatus === "PAID" || previous?.paymentStatus === "PAID") && previous?.paymentStatus !== paymentStatus && !window.confirm(paymentStatus === "PAID" ? "Mark this order as paid?" : "Mark this order unpaid?")) return false;
+    let followUpAt: string | null | undefined;
+    if (status === "HOLD") { const entered = window.prompt("Optional follow-up date (YYYY-MM-DD); leave blank to skip", ""); if (entered === null) return false; if (entered && !/^\d{4}-\d{2}-\d{2}$/.test(entered)) { toast.error("Enter a date as YYYY-MM-DD"); return false; } followUpAt = entered || null; }
+    const res = await api(`/api/admin/orders/${id}`, token, { method: "PATCH", body: JSON.stringify({ status, paymentStatus, ...(status === "HOLD" ? { followUpAt } : {}) }) });
     if (res.ok) {
-      toast.success("অর্ডার স্ট্যাটাস আপডেট হয়েছে");
-      load();
-    } else toast.error("আপডেট করা যায়নি");
+      const updated = await res.json();
+      if (refresh) {
+        const snapshot = updated.undoSnapshot; if (snapshot && (snapshot.status !== status || snapshot.paymentStatus !== paymentStatus)) toast.custom((t) => <div className="flex items-center gap-3 rounded-xl bg-gray-900 px-4 py-3 text-sm text-white shadow-lg"><span>Order updated</span><button type="button" className="font-bold text-emerald-300 underline" onClick={async () => { toast.dismiss(t.id); const undo = await api(`/api/admin/orders/${id}/undo`, token, { method: "POST", body: JSON.stringify({ expectedStatus: status, expectedPaymentStatus: paymentStatus, expectedUpdatedAt: updated.updatedAt, restoreStatus: snapshot.status, restorePaymentStatus: snapshot.paymentStatus, restoreFollowUpAt: snapshot.followUpAt ?? null, restoreCourierName: snapshot.courierName ?? null, restoreCourierTrackingId: snapshot.courierTrackingId ?? null }) }); if (undo.ok) { toast.success("Order change undone"); load(); } else { const error = await undo.json().catch(() => ({})); toast.error(error.error || "Could not undo; order may have changed"); } }}>Undo</button></div>, { duration: 5000 });
+        load();
+      }
+      return true;
+    }
+    const data = await res.json().catch(() => ({}));
+    toast.error(data.error || "Could not update order");
+    return false;
   }
 
   async function deleteOrders(ids: string[]) {
@@ -3021,6 +3499,27 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
     const result = await response.json().catch(() => ({}));
     if (!response.ok) { toast.error(result.error || "Could not delete orders"); return; }
     setSelectedOrderIds([]); toast.success(`${result.deleted} order${result.deleted === 1 ? "" : "s"} archived; audit record saved`); load();
+  }
+
+  async function exportOrdersCsv() {
+    const params = new URLSearchParams();
+    const dhakaDate = (offsetDays = 0, monthStart = false) => {
+      const shifted = new Date(Date.now() + 6 * 60 * 60 * 1000);
+      if (monthStart) shifted.setUTCDate(1); else shifted.setUTCDate(shifted.getUTCDate() + offsetDays);
+      return shifted.toISOString().slice(0, 10);
+    };
+    if (datePreset === "today") { params.set("from", dhakaDate()); params.set("to", dhakaDate()); }
+    if (datePreset === "yesterday") { params.set("from", dhakaDate(-1)); params.set("to", dhakaDate(-1)); }
+    if (datePreset === "7days") { params.set("from", dhakaDate(-6)); params.set("to", dhakaDate()); }
+    if (datePreset === "month") { params.set("from", dhakaDate(0, true)); params.set("to", dhakaDate()); }
+    if (datePreset === "custom") { if (fromDate) params.set("from", fromDate); if (toDate) params.set("to", toDate); }
+    if (statusFilter !== "ALL" && statusFilter !== "PAID") params.set("status", statusFilter);
+    if (paidFilter || statusFilter === "PAID") params.set("paid", "true");
+    try {
+      const response = await api(`/api/admin/orders/export.csv?${params}`, token);
+      if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || "CSV export failed"); }
+      const url = URL.createObjectURL(await response.blob()); const link = document.createElement("a"); link.href = url; link.download = `orders-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(url); toast.success("Orders CSV exported with UTF-8 encoding");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "CSV export failed"); }
   }
 
   async function restoreOrder(id: string) {
@@ -3043,24 +3542,50 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
   const allParcels = orders.filter((o) => o.courierName);
   const courierTotalAmount = allParcels.reduce((s, o) => s + Number(o.totalAmount), 0);
 
-  async function sendToCourier(o: Order, key: string) {
+  async function sendToCourier(o: Order, key: string, refresh = true) {
     const c = couriers.find((x) => x.key === key);
-    if (!c) return;
+    if (!c) return false;
+    const phone = normalizeBangladeshPhone(o.shippingDetails?.phone ?? "");
+    const address = [o.shippingDetails?.address, o.shippingDetails?.district, o.shippingDetails?.division].filter(Boolean).join(", ").trim();
+    if (!phone) { toast.error(`#${o.id.slice(0, 6)}: valid Bangladesh phone is required`); return false; }
+    if (!address) { toast.error(`#${o.id.slice(0, 6)}: delivery address is required`); return false; }
     if (key === "steadfast") {
       const res = await api(`/api/admin/orders/${o.id}/send-steadfast`, token, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string; consignment?: { tracking_code?: string } };
       if (res.ok) {
-        toast.success(`#${o.id.slice(0, 6)} → Steadfast ${data.consignment?.tracking_code ?? ""}`);
-        load();
-      } else toast.error(data.error || "Steadfast এ পাঠানো যায়নি");
-      return;
+        toast.success(`#${o.id.slice(0, 6)} sent via Steadfast ${data.consignment?.tracking_code ?? ""}`);
+        if (refresh) load();
+      } else toast.error(`#${o.id.slice(0, 6)}: ${data.error || "Steadfast send failed"}`);
+      return res.ok;
     }
     const tracking = o.courierTrackingId || `${courierPrefix[c.key] ?? "PC"}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
     const res = await api(`/api/admin/orders/${o.id}`, token, { method: "PATCH", body: JSON.stringify({ status: "IN_COURIER", courierName: c.label, courierTrackingId: tracking }) });
     if (res.ok) {
-      toast.success(`#${o.id.slice(0, 6)} → ${c.label}`);
-      load();
-    } else toast.error("Sent করা যায়নি");
+      toast.success(`#${o.id.slice(0, 6)} sent via ${c.label}`);
+      if (refresh) load();
+    } else toast.error(`#${o.id.slice(0, 6)}: courier send failed`);
+    return res.ok;
+  }
+
+  async function applyBulkStatus() {
+    if (!bulkStatus || !selectedOrderIds.length) return;
+    if (!window.confirm(`Change status for ${selectedOrderIds.length} selected orders to ${STATUS_LABEL[bulkStatus] ?? bulkStatus}?`)) return;
+    const selected = orders.filter((order) => selectedOrderIds.includes(order.id));
+    const results = await Promise.all(selected.map(async (order) => ({ order, ok: await updateStatus(order.id, bulkStatus, order.paymentStatus, false, false) })));
+    const failures = results.filter((result) => !result.ok);
+    toast.success(`${results.length - failures.length} order(s) updated${failures.length ? `; ${failures.length} failed: ${failures.map((result) => `#${result.order.id.slice(0, 6)}`).join(", ")}` : ""}`);
+    setSelectedOrderIds([]); setBulkStatus(""); load();
+  }
+
+  async function applyBulkCourier() {
+    if (!bulkCourier || !selectedOrderIds.length) return;
+    if (!window.confirm(`Send ${selectedOrderIds.length} selected orders to ${bulkCourier}?`)) return;
+    const selected = orders.filter((order) => selectedOrderIds.includes(order.id));
+    const results = await Promise.all(selected.map(async (order) => ({ order, ok: await sendToCourier(order, bulkCourier, false) })));
+    const successes = results.filter((result) => result.ok).length;
+    const failures = results.filter((result) => !result.ok);
+    toast.success(`${successes} sent; ${failures.length} failed${failures.length ? ` (${failures.map((result) => `#${result.order.id.slice(0, 6)}`).join(", ")})` : ""}`);
+    setSelectedOrderIds([]); setBulkCourier(""); load();
   }
 
   const columns = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
@@ -3108,17 +3633,12 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
     return raw ? (sfStatusLabel[raw] ?? o.shippingDetails?.sfStatus ?? "Not synced") : "Not synced";
   };
 
-  const safeDate = (d: string) => {
-    const dt = new Date(d);
-    return isNaN(dt.getTime()) ? d : dt;
-  };
-  const today = new Date().setHours(0, 0, 0, 0);
   const stats = {
-    total: orders.length,
-    today: orders.filter((o) => new Date(safeDate(o.createdAt)).getTime() >= today).length,
-    cancelled: orders.filter((o) => o.status === "CANCELLED").length,
-    delivered: orders.filter((o) => o.status === "DELIVERED").length,
-    pending: orders.filter((o) => o.status === "PENDING").length,
+    total: totalOrders,
+    today: todayCount,
+    cancelled: statusCounts.CANCELLED ?? 0,
+    delivered: statusCounts.DELIVERED ?? 0,
+    pending: statusCounts.PENDING ?? 0,
     shipped: orders.filter((o) => o.status === "SHIPPED" || o.status === "IN_COURIER").length,
   };
   const sfAgg: Record<string, number> = {};
@@ -3135,7 +3655,7 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
       if (res.ok) {
         toast.success(`Status: ${sfStatusLabel[data.delivery_status ?? ""] ?? data.delivery_status}`);
         load();
-      } else toast.error(data.error || "Sync করা যায়নি");
+      } else toast.error(data.error || "Sync ব্যর্থ হয়েছে");
     } finally {
       setSyncing(null);
     }
@@ -3149,7 +3669,7 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
       if (res.ok) {
         toast.success(`${data.synced ?? 0} parcels synced`);
         load();
-      } else toast.error(data.error || "Sync করা যায়নি");
+      } else toast.error(data.error || "Sync ব্যর্থ হয়েছে");
     } finally {
       setSyncingAll(false);
     }
@@ -3161,7 +3681,7 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
       const res = await api("/api/admin/steadfast/balance", token);
       const data = (await res.json().catch(() => ({}))) as { error?: string; balance?: number };
       if (res.ok && typeof data.balance === "number") setSfBalance(data.balance);
-      else toast.error(data.error || "Balance load করা যায়নি");
+      else toast.error(data.error || "Balance load ব্যর্থ হয়েছে");
     } finally {
       setLoadingBal(false);
     }
@@ -3171,7 +3691,7 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
     const sd = o.shippingDetails ?? {};
     const items = o.orderItems ?? [];
     const win = window.open("", "_blank", "width=480,height=640");
-    if (!win) return toast.error("Browser popup ব্লক করছে");
+    if (!win) return toast.error("Order update failed");
     const row = (l: string, r: string) => `<tr><td style="padding:3px 0;color:#444">${l}</td><td style="padding:3px 0;text-align:right;font-weight:700">${r}</td></tr>`;
     const itemRows = items.map((it) => `<tr><td style="padding:2px 0;font-size:12px">${it.name}</td><td style="padding:2px 0;font-size:12px;text-align:right">${it.qty} x ${money(it.price)}</td></tr>`).join("");
     const isSf = o.courierName?.toLowerCase() === "steadfast";
@@ -3216,12 +3736,13 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
                 view === v ? "bg-white dark:bg-[#1a1a2e] text-gray-900 dark:text-white shadow-sm" : "text-gray-400 dark:text-slate-500"
               }`}
             >
-              {v === "kanban" ? "⊞ Kanban" : "≡ Table"}
+              {v === "kanban" ? "▦ Kanban" : "☰ Table"}
             </button>
           ))}
           <span className="px-3 py-1.5 text-xs font-semibold text-gray-400 dark:text-slate-500 self-center">{orders.length} orders</span>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isAdmin && <Button size="sm" variant="bordered" className="min-h-11" onPress={exportOrdersCsv}>Export orders to CSV</Button>}
           {couriers.some((c) => c.key === "steadfast") && (
             <>
               <Button size="sm" variant="flat" onPress={syncAllSteadfast} isLoading={syncingAll}>
@@ -3230,12 +3751,12 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
               <div
                 onClick={() => sfBalance === null && !loadingBal && fetchSfBalance()}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-white/4 border border-gray-100 dark:border-white/6 text-gray-600 dark:text-slate-300 cursor-pointer"
-                title="SteadFast একাউন্ট ব্যালেন্স (ক্লিক করে load করুন)"
+                title="SteadFast ব্যালেন্স (ক্লিক করে লোড করুন)"
               >
                 <FiBox size={12} className="text-primary" />
                 <span>SF Balance</span>
                 <span className="font-mono font-bold text-gray-900 dark:text-white">
-                  {loadingBal ? <FiRefreshCw size={12} className="animate-spin" /> : sfBalance !== null ? (sfBalVisible ? money(sfBalance) : "৳ •••") : "—"}
+                  {loadingBal ? <FiRefreshCw size={12} className="animate-spin" /> : sfBalance !== null ? (sfBalVisible ? money(sfBalance) : "••••••") : "—"}
                 </span>
                 <Button
                   isIconOnly
@@ -3255,8 +3776,33 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
         </div>
       </div>
 
-      {isAdmin && selectedOrderIds.length > 0 && <div className="flex justify-end"><Button size="sm" color="danger" onPress={() => deleteOrders(selectedOrderIds)}><FiTrash2 size={12} /> Delete {selectedOrderIds.length} selected</Button></div>}
-      {isAdmin && <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 overflow-hidden"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Abandoned checkouts</h3><p className="text-xs text-gray-400">{abandonedCount} unfinished checkout sessions</p></div>{abandoned.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Last activity","Customer","Contact","Items","Cart total"].map(h=><th key={h} className="text-left p-3 text-xs text-gray-400">{h}</th>)}</tr></thead><tbody>{abandoned.slice(0,20).map(c=><tr key={c.sessionId} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs">{new Date(c.updatedAt).toLocaleString()}</td><td className="p-3 text-xs">{c.name || "Guest"}</td><td className="p-3 text-xs">{c.phone || c.email || "—"}</td><td className="p-3 text-xs">{(c.items || []).map(i=>`${i.name} × ${i.qty}`).join(", ")}</td><td className="p-3 text-xs font-bold">{money(c.total)}</td></tr>)}</tbody></table></div>:<p className="p-4 text-xs text-gray-400">No abandoned checkouts recorded. A session appears after a shopper enters checkout details.</p>}</div>}
+      <section aria-label="Order filters" className="space-y-3 rounded-2xl border border-gray-100 bg-white p-3 dark:border-white/8 dark:bg-white/4">
+        <div role="tablist" aria-label="Order status" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+          {[{ key: "ALL", label: adminText("All"), count: allCount }, ...["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "DELIVERED", "CANCELLED"].map((key) => ({ key, label: adminText(STATUS_LABEL[key] ?? key), count: key === "IN_COURIER" ? (statusCounts.IN_COURIER ?? 0) + (statusCounts.SHIPPED ?? 0) : statusCounts[key] ?? 0 })), { key: "PAID", label: adminText("Paid"), count: paidCount }].map((tab) => {
+            const active = tab.key === "PAID" ? paidFilter : !paidFilter && statusFilter === tab.key;
+            return <button key={tab.key} type="button" role="tab" aria-selected={active} onClick={() => { if (tab.key === "PAID") { setPaidFilter((value) => !value); setStatusFilter("ALL"); } else { setPaidFilter(false); setStatusFilter(tab.key); } }} className={`min-h-11 shrink-0 rounded-xl px-3 text-xs font-semibold ${active ? "bg-primary text-white" : "bg-gray-50 text-gray-600 dark:bg-white/5 dark:text-slate-300"}`}>
+              {tab.label}<span className="ml-1.5 opacity-75">{tab.count}</span>
+            </button>;
+          })}
+        </div>
+        <div className="grid grid-cols-1 gap-2">
+          <Input labelPlacement="outside" aria-label="Search orders" value={search} onValueChange={setSearch} placeholder="Search order ID, phone, or name" size="sm" startContent={<FiEye size={14} />} />
+          <DatePresetButtons value={datePreset} onChange={setDatePreset} language={language} />
+        </div>
+        {datePreset === "custom" && <div className="grid grid-cols-2 gap-2"><input aria-label="Orders from date" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} className="min-h-11 min-w-0 rounded-xl border border-gray-200 px-3 text-sm dark:border-white/10 dark:bg-[#11111a]" /><input aria-label="Orders to date" type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} className="min-h-11 min-w-0 rounded-xl border border-gray-200 px-3 text-sm dark:border-white/10 dark:bg-[#11111a]" /></div>}
+        <p className="text-xs text-gray-500">Showing {orders.length} of {totalOrders} matching orders</p>
+      </section>
+
+      {selectedOrderIds.length > 0 && <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/20 bg-white p-3 shadow-lg dark:bg-[#11111a]">
+        <span className="mr-auto text-xs font-bold">{selectedOrderIds.length} selected</span>
+        <select aria-label="Bulk change status" value={bulkStatus} onChange={(event) => setBulkStatus(event.target.value)} className="min-h-11 rounded-lg border px-2 text-xs dark:bg-[#11111a]"><option value="">Change status</option>{columns.map((status) => <option key={status} value={status}>{STATUS_LABEL[status] ?? status}</option>)}</select>
+        <Button size="sm" className="min-h-11" isDisabled={!bulkStatus} onPress={applyBulkStatus}>Apply</Button>
+        <select aria-label="Bulk send to courier" value={bulkCourier} onChange={(event) => setBulkCourier(event.target.value)} className="min-h-11 rounded-lg border px-2 text-xs dark:bg-[#11111a]"><option value="">Send to courier</option>{couriers.map((courier) => <option key={courier.key} value={courier.key}>{courier.label}</option>)}</select>
+        <Button size="sm" className="min-h-11" isDisabled={!bulkCourier} onPress={applyBulkCourier}>Send selected</Button>
+        {isAdmin && <Button size="sm" color="danger" className="min-h-11" onPress={() => deleteOrders(selectedOrderIds)}><FiTrash2 size={12} /> Archive</Button>}
+        <Button size="sm" variant="light" className="min-h-11" onPress={() => setSelectedOrderIds([])}>Clear</Button>
+      </div>}
+      {canViewIncompleteCheckouts && <div ref={incompleteCheckoutsRef} id="incomplete-checkouts" tabIndex={-1} className="scroll-mt-4 rounded-2xl border border-gray-100 bg-white overflow-hidden dark:border-white/6 dark:bg-white/4"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Incomplete Checkouts</h3><p className="text-xs text-gray-400">{abandonedCount} unfinished checkout sessions</p></div>{abandoned.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Last activity","Customer","Contact","Items","Cart total"].map(h=><th key={h} className="text-left p-3 text-xs text-gray-400">{h}</th>)}</tr></thead><tbody>{abandoned.slice(0,20).map(c=><tr key={c.sessionId} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs">{new Date(c.updatedAt).toLocaleString()}</td><td className="p-3 text-xs">{c.name || "Guest"}</td><td className="p-3 text-xs">{c.phone || c.email || "—"}</td><td className="p-3 text-xs">{(c.items || []).map(i=>`${i.name} × ${i.qty}`).join(", ")}</td><td className="p-3 text-xs font-bold">{money(c.total)}</td></tr>)}</tbody></table></div>:<p className="p-4 text-xs text-gray-400">No incomplete checkout sessions recorded. A session appears after a shopper enters checkout details.</p>}</div>}
       {isAdmin && archivedOrders.length > 0 && <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 overflow-hidden"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Archived orders</h3><p className="text-xs text-gray-400">Soft deleted and retained in the database · restore to return to active orders</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{archivedOrders.map(o=><tr key={o.id} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs font-bold text-primary">#{o.id.slice(0,8)}</td><td className="p-3 text-xs">{STATUS_LABEL[o.status] ?? o.status}</td><td className="p-3 text-xs">{o.paymentStatus}</td><td className="p-3 text-xs">{money(o.totalAmount)}</td><td className="p-3 text-xs">{new Date(o.deletedAt).toLocaleString()}</td><td className="p-3 text-right"><Button size="sm" variant="flat" onPress={()=>restoreOrder(o.id)}>Restore</Button></td></tr>)}</tbody></table></div></div>}
 
       <button
@@ -3498,12 +4044,37 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
           })}
         </div>
       ) : (
-        <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 overflow-hidden">
+        <>
+        <div className="space-y-3 md:hidden" aria-label="Mobile order list">
+          {ordersLoading && orders.length === 0 && Array.from({ length: 4 }, (_, i) => <div key={i} className="h-56 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/5" />)}
+          {ordersError && <div className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">Could not load orders. <button className="min-h-11 underline" onClick={() => load()}>Retry</button></div>}
+          {!ordersLoading && !ordersError && orders.length === 0 && <div className="rounded-xl border border-dashed p-8 text-center text-sm">No orders match these filters.</div>}
+          {orders.map((o) => {
+            const phone = normalizeBangladeshPhone(o.shippingDetails?.phone ?? "");
+            const address = [o.shippingDetails?.address, o.shippingDetails?.district, o.shippingDetails?.division].filter(Boolean).join(", ");
+            const items = (o.orderItems ?? []).map((item) => item.name + " ? " + item.qty);
+            const nextStatus = o.status === "PENDING" ? "CONFIRMED" : o.status === "CONFIRMED" ? "IN_COURIER" : ["IN_COURIER", "SHIPPED"].includes(o.status) ? "DELIVERED" : o.status === "DELIVERED" && o.paymentStatus !== "PAID" ? "PAID" : "";
+            const nextLabel = nextStatus === "CONFIRMED" ? "Confirm" : nextStatus === "IN_COURIER" ? "Send to Courier" : nextStatus === "DELIVERED" ? "Mark Delivered" : nextStatus === "PAID" ? "Mark Paid" : "";
+            return <article key={o.id} role="button" tabIndex={0} onClick={(event) => { if ((event.target as HTMLElement).closest("button,a,input,select,[role='menu'],[role='menuitem']")) return; setDetail(o); }} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) setDetail(o); }} className="min-w-0 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/8 dark:bg-white/4">
+              <div className="flex items-start gap-2"><input type="checkbox" aria-label="Select order" className="mt-1 h-5 w-5" checked={selectedOrderIds.includes(o.id)} onChange={(event) => setSelectedOrderIds((ids) => event.target.checked ? [...ids, o.id] : ids.filter((id) => id !== o.id))}/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1"><strong>{o.shippingDetails?.name || "Guest"}</strong>{o.duplicateCount ? <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">Same-day duplicate</span> : null}{o.riskCount ? <span className="rounded-full bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700">Risk: {o.riskCount}</span> : null}</div><p className="break-all text-xs text-gray-500">{o.shippingDetails?.phone || "No phone"}</p></div><span className="shrink-0 font-mono text-[10px] text-primary">#{o.id}</span></div>
+              <div className="mt-2"><OrderSourceBadge order={o} treatFacebookAsPaid={Boolean(config.featureFlags.treatFacebookTrafficAsPaid)} /></div><p className="mt-3 line-clamp-2 text-xs text-gray-600">{address || "No shipping address"}</p><p className="mt-2 line-clamp-2 text-xs text-gray-600">{items.slice(0, 2).join(", ")}{items.length > 2 ? " +" + (items.length - 2) + " more" : ""}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2"><strong className="mr-auto">{money(o.totalAmount)}</strong><span className="rounded-full bg-gray-100 px-2 py-1 text-[10px] font-bold">{o.paymentStatus}</span><span className="rounded-full bg-gray-100 px-2 py-1 text-[10px] font-bold">{STATUS_LABEL[o.status] ?? o.status}</span></div><p className="mt-2 text-[11px] text-gray-400">{new Date(o.createdAt).toLocaleString()}</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">{phone ? <><a href={"tel:+" + phone} onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-600 text-xs font-bold text-white"><FiPhone className="mr-2"/>Call</a><a href={"https://wa.me/" + phone} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-green-600 text-xs font-bold text-white">WhatsApp</a></> : <p className="col-span-2 text-center text-xs text-rose-600">Missing or invalid Bangladesh phone</p>}
+                {nextStatus === "IN_COURIER" ? <Dropdown><DropdownTrigger><Button size="sm" className="min-h-11" isDisabled={!couriers.length}>Send to Courier</Button></DropdownTrigger><DropdownMenu aria-label="Choose courier" onAction={(key) => { void sendToCourier(o, String(key)); }}>{couriers.map((c) => <DropdownItem key={c.key}>{c.label}</DropdownItem>)}</DropdownMenu></Dropdown> : nextStatus ? <Button size="sm" className="min-h-11" onPress={() => nextStatus === "PAID" ? void updateStatus(o.id, o.status, "PAID") : void updateStatus(o.id, nextStatus, o.paymentStatus)}>{nextLabel}</Button> : <span/>}
+                <Dropdown><DropdownTrigger><Button size="sm" variant="flat" className="min-h-11">More</Button></DropdownTrigger><DropdownMenu aria-label="More order actions" onAction={(key) => { const st = String(key); if (st === "CANCELLED" && !window.confirm("Cancel this order?")) return; void updateStatus(o.id, st, o.paymentStatus); }}><DropdownItem key="HOLD">Move to Hold</DropdownItem><DropdownItem key="CANCELLED" className="text-danger">Cancel order</DropdownItem></DropdownMenu></Dropdown><Button size="sm" variant="flat" className="min-h-11" onPress={() => setDetail(o)}>Details</Button>
+              </div>
+            </article>;
+          })}
+          {hasMore && <Button className="min-h-11 w-full" variant="flat" isLoading={ordersLoading} onPress={() => load(true)}>Load more orders</Button>}
+        </div>
+        <div className="hidden overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-white/6 dark:bg-white/4 md:block">
+          {ordersError && <p className="p-4 text-sm text-rose-600">Could not load orders. <button onClick={() => load()}>Retry</button></p>}
+          {ordersLoading && orders.length === 0 && <div className="space-y-3 p-4">{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-gray-100" />)}</div>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 dark:bg-white/3 border-b border-gray-100 dark:border-white/8">
                 <tr>
-                  {isAdmin && <th className="px-3"><input aria-label="Select all visible orders" type="checkbox" checked={orders.length > 0 && selectedOrderIds.length === orders.length} onChange={(e)=>setSelectedOrderIds(e.target.checked?orders.map(o=>o.id):[])} /></th>}
+                  <th className="px-3"><input aria-label="Select all visible orders" type="checkbox" checked={orders.length > 0 && orders.every((order) => selectedOrderIds.includes(order.id))} onChange={(e)=>setSelectedOrderIds(e.target.checked?[...new Set([...selectedOrderIds,...orders.map(o=>o.id)])]:selectedOrderIds.filter((id)=>!orders.some((order)=>order.id===id)))} /></th>
                   {["Order ID", "Customer", "Date", "Total", "Payment", "Status", "Courier", ""].map((h) => (
                     <th key={h} className="py-3 px-4 text-left text-xs font-semibold text-gray-400 dark:text-slate-500 uppercase tracking-wider whitespace-nowrap">
                       {h}
@@ -3521,9 +4092,9 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
                         setDetail(o);
                       }}
                     >
-                    {isAdmin && <td className="py-3 px-3"><input type="checkbox" aria-label={`Select order ${o.id}`} checked={selectedOrderIds.includes(o.id)} onChange={(e)=>setSelectedOrderIds((prev)=>e.target.checked?[...prev,o.id]:prev.filter((id)=>id!==o.id))} /></td>}
+                    <td className="py-3 px-3"><input type="checkbox" aria-label={`Select order ${o.id}`} checked={selectedOrderIds.includes(o.id)} onChange={(e)=>setSelectedOrderIds((prev)=>e.target.checked?[...prev,o.id]:prev.filter((id)=>id!==o.id))} /></td>
                     <td className="py-3 px-4 text-xs text-primary font-bold">#{o.id.slice(0, 8)}</td>
-                    <td className="py-3 px-4 font-medium text-gray-800 dark:text-slate-200 text-xs">{o.shippingDetails?.name ?? "Guest"}</td>
+                    <td className="py-3 px-4 font-medium text-gray-800 dark:text-slate-200 text-xs"><div>{o.shippingDetails?.name ?? "Guest"}</div><div className="mt-1"><OrderSourceBadge order={o} treatFacebookAsPaid={Boolean(config.featureFlags.treatFacebookTrafficAsPaid)} /></div></td>
                     <td className="py-3 px-4 text-gray-400 dark:text-slate-500 text-xs whitespace-nowrap">{new Date(o.createdAt).toLocaleDateString()}</td>
                     <td className="py-3 px-4 font-bold text-xs text-gray-800 dark:text-slate-200">{money(o.totalAmount)}</td>
                     <td className="py-3 px-4">
@@ -3583,33 +4154,35 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
                 ))}
                 {!orders.length && (
                   <tr>
-                    <td colSpan={isAdmin ? 9 : 8} className="py-8 text-center text-sm text-gray-400 dark:text-slate-500">
-                      No orders placed yet.
+                    <td colSpan={9} className="py-8 text-center text-sm text-gray-400 dark:text-slate-500">
+                      {ordersLoading ? "Loading orders…" : "No orders match these filters."}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+          {hasMore && <div className="border-t border-gray-100 p-3 dark:border-white/8"><Button className="min-h-11 w-full" variant="flat" isLoading={ordersLoading} onPress={() => load(true)}>Load more orders</Button></div>}
         </div>
+        </>
       )}
 
       {detail && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50" onClick={() => setDetail(null)}>
+        <div role="presentation" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50" onClick={() => setDetail(null)} onKeyDown={(event) => { if (event.key === "Escape") setDetail(null); }}>
           <div
-            className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-white dark:bg-[#111118] rounded-t-2xl sm:rounded-2xl border border-gray-100 dark:border-white/8 shadow-2xl"
+            role="dialog" aria-modal="true" aria-labelledby="order-detail-title" className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-white dark:bg-[#111118] rounded-t-2xl sm:rounded-2xl border border-gray-100 dark:border-white/8 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100 dark:border-white/6 sticky top-0 bg-white dark:bg-[#111118] z-10">
               <div>
-                <p className="font-mono text-sm font-bold text-primary">ORDER #{detail.id.slice(0, 8).toUpperCase()}</p>
+                <p id="order-detail-title" className="font-mono text-sm font-bold text-primary">ORDER #{detail.id.slice(0, 8).toUpperCase()}</p>
                 <p className="text-[10px] text-gray-400 dark:text-slate-500 mt-0.5">Placed {new Date(detail.createdAt).toLocaleString("en-GB")}</p>
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => printOrder(detail)} className="grid place-items-center w-8 h-8 rounded-lg border border-gray-200 dark:border-white/10 text-gray-500 hover:text-primary hover:border-primary/40 transition-colors" title="Print">
                   <FiPrinter size={14} />
                 </button>
-                <button type="button" onClick={() => setDetail(null)} className="grid place-items-center w-8 h-8 rounded-lg border border-gray-200 dark:border-white/10 text-gray-500 hover:text-rose-500 transition-colors" title="Close">
+                <button type="button" aria-label="Close order details" onClick={() => setDetail(null)} className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-gray-200 dark:border-white/10 text-gray-500 hover:text-rose-500 transition-colors" title="Close">
                   <FiX size={16} />
                 </button>
               </div>
@@ -3627,6 +4200,12 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
                   </span>
                 )}
               </div>
+
+              {(() => {
+                const source = detail.shippingDetails?._source;
+                const optionalRows = [["Referrer", source?.referrer], ["Landing page", source?.landingPage], ["Click ID", source?.clickIdType && source.clickIdValue ? `${source.clickIdType}: ${source.clickIdValue}` : undefined]] as const;
+                return <div className="rounded-xl border border-gray-100 p-4 dark:border-white/6"><p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Order Source</p><div className="space-y-2 text-xs"><p className="flex justify-between gap-3"><span>Source</span><span className="font-semibold">{source?.source ?? "Direct"}{displayOrderSourceMedium(source, Boolean(config.featureFlags.treatFacebookTrafficAsPaid)) === "Paid" && <span className="ml-2 rounded bg-violet-600 px-1.5 py-0.5 text-[9px] text-white">Ad</span>}</span></p><p className="flex justify-between gap-3"><span>Medium</span><span>{displayOrderSourceMedium(source, Boolean(config.featureFlags.treatFacebookTrafficAsPaid))}</span></p>{([["Campaign", source?.campaign], ["Campaign ID", source?.campaignId], ["Ad set", source?.adSet], ["Ad", source?.ad], ["Placement", source?.placement]] as const).map(([label, value]) => <p key={label} className="flex justify-between gap-3"><span>{label}</span><span className="max-w-[65%] break-all text-right">{value || "–"}</span></p>)}{optionalRows.filter(([, value]) => value).map(([label, value]) => <p key={label} className="flex justify-between gap-3"><span>{label}</span><span className="max-w-[65%] break-all text-right">{value}</span></p>)}</div></div>;
+              })()}
 
               <div className="rounded-xl border border-gray-100 dark:border-white/6 p-4">
                 <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 dark:text-slate-500 mb-3">Customer Details</p>
@@ -3668,6 +4247,7 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
                 </div>
               </div>
 
+              {detail.status === "HOLD" && <div className="rounded-xl border border-violet-200 bg-violet-50 p-4 dark:border-violet-500/20 dark:bg-violet-500/5"><label className="block text-xs font-semibold">Optional Hold follow-up date<input type="date" value={followUpDraft || detail.followUpAt?.slice(0, 10) || ""} onChange={(event) => setFollowUpDraft(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border bg-white px-3 dark:bg-[#151522]" /></label><Button className="mt-2 min-h-11" size="sm" onPress={async () => { const response = await api(`/api/admin/orders/${detail.id}`, token, { method: "PATCH", body: JSON.stringify({ followUpAt: followUpDraft || null }) }); if (response.ok) { setDetail({ ...detail, followUpAt: followUpDraft ? `${followUpDraft}T00:00:00.000Z` : null }); toast.success("Follow-up date saved"); load(); } else toast.error("Could not save follow-up date"); }}>Save follow-up date</Button></div>}
               <div className="rounded-xl border border-gray-100 dark:border-white/6 p-4 space-y-3">
                 <div>
                   <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 dark:text-slate-500 mb-2">Change Status</p>
@@ -3697,6 +4277,10 @@ function AdminOrders({ token, config, isAdmin, initialOrderId, onInitialOrderOpe
                   </Dropdown>
                 </div>
               </div>
+              <div className="rounded-xl border border-gray-100 p-4 dark:border-white/6">
+                <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Status history</p>
+                {historyLoading ? <p className="text-xs text-gray-500">Loading history…</p> : <ol className="space-y-2">{statusHistory.map((entry) => <li key={entry.id} className="flex flex-wrap justify-between gap-2 text-xs"><span>{entry.fromStatus ? `${STATUS_LABEL[entry.fromStatus] ?? entry.fromStatus} → ` : "Created as "}{STATUS_LABEL[entry.toStatus] ?? entry.toStatus} · {entry.paymentStatus}{entry.legacy ? " (history tracking started from current status)" : ""}</span><time className="text-gray-400">{new Date(entry.createdAt).toLocaleString()}</time></li>)}</ol>}
+              </div>
             </div>
           </div>
         </div>
@@ -3720,7 +4304,7 @@ function Card({ title, action, children }: { title: string; action?: React.React
   );
 }
 
-function ListCard({ items, empty, render }: { items: unknown[]; empty: string; render: (item: any) => React.ReactNode }) {
+function ListCard<T>({ items, empty, render }: { items: T[]; empty: string; render: (item: T) => React.ReactNode }) {
   return (
     <div className="space-y-3">
       {items.length ? items.map((item, i) => <div key={i}>{render(item)}</div>) : <p className="text-sm text-gray-400 dark:text-slate-500">{empty}</p>}
@@ -3789,14 +4373,14 @@ function AdminCoupons({ token }: { token: string }) {
     >
       {creating && (
         <form onSubmit={createCoupon} className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5 p-5 bg-gray-50 dark:bg-white/4 rounded-xl border border-gray-200 dark:border-white/8">
-          <Input label="Coupon Code" name="code" placeholder="SAVE20" isRequired />
+          <Input labelPlacement="outside" label="Coupon Code" name="code" placeholder="SAVE20" isRequired />
           <Select label="Discount Type" name="type" defaultSelectedKeys={["PERCENTAGE"]}>
             <SelectItem key="PERCENTAGE">Percentage (%)</SelectItem>
             <SelectItem key="FLAT">Flat Amount (BDT)</SelectItem>
           </Select>
-          <Input label="Discount Value" name="value" type="number" isRequired placeholder="15" />
-          <Input label="Minimum Spend (BDT)" name="minSpend" type="number" placeholder="1000" />
-          <Input label="Usage Limit" name="usageLimit" type="number" placeholder="100" />
+          <Input labelPlacement="outside" label="Discount Value" name="value" type="number" isRequired placeholder="15" />
+          <Input labelPlacement="outside" label="Minimum Spend (BDT)" name="minSpend" type="number" placeholder="1000" />
+          <Input labelPlacement="outside" label="Usage Limit" name="usageLimit" type="number" placeholder="100" />
           <button type="submit" className="sm:col-span-2 h-10 bg-primary text-white font-display font-bold rounded-xl hover:bg-primary-dark transition-colors">
             Save Coupon
           </button>
@@ -3829,11 +4413,14 @@ function AdminCoupons({ token }: { token: string }) {
 /* ==================== REVIEWS ==================== */
 function AdminReviews({ token }: { token: string }) {
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewPage, setReviewPage] = useState(1);
+  const [reviewsHasMore, setReviewsHasMore] = useState(false);
+  const [reviewsLoadingMore, setReviewsLoadingMore] = useState(false);
 
-  const load = () => {
-    api("/api/admin/reviews", token)
+  const load = (page = 1, append = false) => {
+    api(`/api/admin/reviews?page=${page}&limit=30`, token)
       .then((r) => r.json())
-      .then((res) => Array.isArray(res) && setReviews(res))
+      .then((res) => { if (Array.isArray(res.items)) { setReviews((current) => append ? [...current, ...res.items] : res.items); setReviewPage(page); setReviewsHasMore(Boolean(res.hasMore)); } })
       .catch(() => {});
   };
 
@@ -3873,7 +4460,7 @@ function AdminReviews({ token }: { token: string }) {
                 ))}
               </div>
             </div>
-            {r.comment && <p className="mt-2 text-sm text-gray-600 dark:text-slate-400">"{r.comment}"</p>}
+            {r.comment && <p className="mt-2 text-sm text-gray-600 dark:text-slate-400">&quot;{r.comment}&quot;</p>}
             <div className="flex items-center gap-2 mt-3">
               <Button size="sm" color={r.isApproved ? "success" : "default"} variant={r.isApproved ? "solid" : "flat"} onPress={() => toggleApprove(r.id, r.isApproved)}>
                 {r.isApproved ? "Approved ✓" : "Pending Moderation"}
@@ -3885,6 +4472,7 @@ function AdminReviews({ token }: { token: string }) {
           </div>
         )}
       />
+      {reviewsHasMore && <button type="button" disabled={reviewsLoadingMore} onClick={async () => { setReviewsLoadingMore(true); await load(reviewPage + 1, true); setReviewsLoadingMore(false); }} className="min-h-11 w-full rounded-xl border text-sm font-semibold">{reviewsLoadingMore ? "Loading…" : "Load more reviews"}</button>}
     </Card>
   );
 }
@@ -3944,9 +4532,9 @@ function AdminStaff({ token }: { token: string }) {
     >
       {creating && (
         <form onSubmit={createStaff} className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5 p-5 bg-gray-50 dark:bg-white/4 rounded-xl border border-gray-200 dark:border-white/8">
-          <Input label="Staff Name" name="name" isRequired />
-          <Input label="Staff Email" name="email" type="email" isRequired />
-          <Input label="Password" name="password" type="password" minLength={8} isRequired />
+          <Input labelPlacement="outside" label="Staff Name" name="name" isRequired />
+          <Input labelPlacement="outside" label="Staff Email" name="email" type="email" isRequired />
+          <Input labelPlacement="outside" label="Password" name="password" type="password" minLength={12} isRequired description="At least 12 characters with uppercase, lowercase, a number, and a symbol." />
           <Select label="Staff Role Type" name="staffType" defaultSelectedKeys={["ORDER_MANAGER"]}>
             <SelectItem key="ORDER_MANAGER">Order Manager</SelectItem>
             <SelectItem key="PRODUCT_MANAGER">Product Manager</SelectItem>
@@ -3984,6 +4572,61 @@ function AdminStaff({ token }: { token: string }) {
 }
 
 /* ==================== MARKETING ==================== */
+type ActivityEntry = { id: string; actorId: string; actorName: string; actorEmail: string; action: string; entityType: string; entityId?: string | null; before?: unknown; after?: unknown; createdAt: string };
+function ActivityLogPage({ token }: { token: string }) {
+  const [items, setItems] = useState<ActivityEntry[]>([]);
+  const [actors, setActors] = useState<{ actorId: string; actorName: string; actorEmail: string }[]>([]);
+  const [user, setUser] = useState(""); const [type, setType] = useState(""); const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [error, setError] = useState("");
+  const [datePreset, setDatePreset] = useState("custom");
+  const applyDatePreset = (preset: string) => { setDatePreset(preset); const dhakaNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Dhaka" })); const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; const end = iso(dhakaNow); if (preset === "all") setFrom(""), setTo(""); else if (preset === "today") setFrom(end), setTo(end); else if (preset === "yesterday") { dhakaNow.setDate(dhakaNow.getDate() - 1); setFrom(iso(dhakaNow)); setTo(iso(dhakaNow)); } else if (preset === "7days") { const start = new Date(dhakaNow); start.setDate(start.getDate() - 6); setFrom(iso(start)); setTo(end); } else if (preset === "month") { setFrom(`${end.slice(0, 7)}-01`); setTo(end); } };
+  useEffect(() => {
+    const params = new URLSearchParams({ page: String(page) }); if (user) params.set("user", user); if (type) params.set("type", type); if (from) params.set("from", from); if (to) params.set("to", to);
+    api(`/api/admin/activity?${params}`, token).then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Could not load activity"); setItems(data.items); setActors(data.actors); setTotal(data.total); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "Could not load activity"));
+  }, [token, page, user, type, from, to]);
+  return <section className="space-y-4 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4 sm:p-6"><div><h2 className="text-lg font-bold">Activity Log</h2><p className="text-xs text-gray-500">Admin-only, read-only history of changes and exports.</p></div>
+    <DatePresetButtons value={datePreset} onChange={applyDatePreset} />
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-4"><select aria-label="Filter by user" value={user} onChange={(e) => { setUser(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"><option value="">All users</option>{actors.map((a) => <option key={a.actorId} value={a.actorId}>{a.actorName} ({a.actorEmail})</option>)}</select><select aria-label="Filter by activity type" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"><option value="">All activity</option>{["CREATE", "UPDATE", "STATUS_CHANGE", "MARK_PAID", "UNDO", "SOFT_DELETE", "RESTORE", "DELETE", "UPDATE_SETTINGS", "EXPORT"].map((v) => <option key={v}>{v}</option>)}</select><input aria-label="Activity from date" type="date" value={from} onChange={(e) => { setDatePreset("custom"); setFrom(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"/><input aria-label="Activity to date" type="date" value={to} onChange={(e) => { setDatePreset("custom"); setTo(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"/></div>
+    {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : !items.length ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No activity for these filters.</p> : <div className="space-y-2">{items.map((entry) => <article key={entry.id} className="rounded-xl border border-gray-100 p-3 dark:border-white/8"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-sm font-semibold">{entry.action} · {entry.entityType}{entry.entityId ? ` #${entry.entityId.slice(0, 10)}` : ""}</p><time className="text-xs text-gray-500">{new Date(entry.createdAt).toLocaleString()}</time></div><p className="mt-1 text-xs text-gray-500">{entry.actorName} ({entry.actorEmail})</p><details className="mt-2 text-xs"><summary className="cursor-pointer">Before / after values</summary><div className="grid gap-2 pt-2 sm:grid-cols-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 dark:bg-black/20">Before: {entry.before === undefined ? "—" : JSON.stringify(entry.before, null, 2)}</pre><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 dark:bg-black/20">After: {entry.after === undefined ? "—" : JSON.stringify(entry.after, null, 2)}</pre></div></details></article>)}</div>}
+    <div className="flex items-center justify-between"><span className="text-xs text-gray-500">{total} records · Page {page}</span><div className="flex gap-2"><Button size="sm" variant="bordered" isDisabled={page <= 1} onPress={() => setPage((v) => Math.max(1, v - 1))}>Previous</Button><Button size="sm" variant="bordered" isDisabled={page * 50 >= total} onPress={() => setPage((v) => v + 1)}>Next</Button></div></div>
+  </section>;
+}
+
+function AdminOfflineBanner() {
+  const [offline, setOffline] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    update(); window.addEventListener("online", update); window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+  if (!offline) return null;
+  return <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100"><span><b>You are offline.</b> Changes to orders or payments are not saved while offline.</span><Button size="sm" variant="flat" isLoading={retrying} className="min-h-11" onPress={async () => { setRetrying(true); try { const response = await fetch("/api/admin/config", { cache: "no-store" }); if (!response.ok) throw new Error(); window.location.reload(); } catch { toast.error("Still offline. Check your connection and retry."); } finally { setRetrying(false); } }}>Retry connection</Button></div>;
+}
+
+function InstallAdminApp() {
+  const [prompt, setPrompt] = useState<Event | null>(null);
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    const standalone = window.matchMedia("(display-mode: standalone)");
+    const updateInstalled = () => setInstalled(standalone.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
+    updateInstalled();
+    standalone.addEventListener("change", updateInstalled);
+    window.addEventListener("appinstalled", updateInstalled);
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/admin", updateViaCache: "none" }).catch(() => {});
+    const capture = (event: Event) => { event.preventDefault(); setPrompt(event); };
+    window.addEventListener("beforeinstallprompt", capture);
+    return () => { standalone.removeEventListener("change", updateInstalled); window.removeEventListener("appinstalled", updateInstalled); window.removeEventListener("beforeinstallprompt", capture); };
+  }, []);
+  if (installed) return null;
+  return <Button size="sm" variant="flat" className="min-h-11" onPress={async () => {
+    if (prompt && "prompt" in prompt) {
+      const installEvent = prompt as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+      await installEvent.prompt(); await installEvent.userChoice; setPrompt(null); return;
+    }
+    toast("To install, use your browser menu and choose Install app or Add to Home Screen.", { duration: 5000 });
+  }}>Install app</Button>;
+}
+
 function PushNotificationSetup() {
   const [state, setState] = useState<"loading" | "ready" | "enabled" | "unsupported" | "unconfigured">("loading");
   const [sound, setSound] = useState<"off" | "beep" | "chime">("off");
@@ -3992,11 +4635,12 @@ function PushNotificationSetup() {
     const savedSound = localStorage.getItem("store-order-sound");
     setSound(savedSound === "beep" || savedSound === "chime" ? savedSound : "off");
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) { setState("unsupported"); return; }
-    fetch("/api/admin/push/key").then(async (r) => r.ok ? r.json() : null).then(async (data) => {
+    fetch("/api/admin/push/key", { cache: "no-store" }).then(async (r) => r.ok ? r.json() : null).then(async (data) => {
       if (!data?.enabled || !data.publicKey) { setState("unconfigured"); return; }
-      const registration = await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/admin", updateViaCache: "none" });
       const subscription = await registration.pushManager.getSubscription();
-      setState(subscription ? "enabled" : "ready");
+      const status = await fetch("/api/admin/push/status", { cache: "no-store" }).then((response) => response.ok ? response.json() : null);
+      setState(subscription && status?.subscribed ? "enabled" : "ready");
     }).catch(() => setState("ready"));
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== "store:new-order-push") return;
@@ -4021,9 +4665,9 @@ function PushNotificationSetup() {
   async function togglePush() {
     setBusy(true);
     try {
-      const keyResponse = await fetch("/api/admin/push/key"); const keyData = await keyResponse.json();
+      const keyResponse = await fetch("/api/admin/push/key", { cache: "no-store" }); const keyData = await keyResponse.json();
       if (!keyData.enabled) { setState("unconfigured"); return; }
-      const registration = await navigator.serviceWorker.register("/sw.js");
+      const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/admin", updateViaCache: "none" });
       let subscription = await registration.pushManager.getSubscription();
       if (subscription) {
         await fetch("/api/admin/push/subscribe", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }) });
@@ -4039,33 +4683,54 @@ function PushNotificationSetup() {
     } catch (error) { toast.error(error instanceof Error ? error.message : "Could not update notifications"); }
     finally { setBusy(false); }
   }
-  return <div className="flex items-center gap-2">
-    {state === "unconfigured" ? <span className="hidden xl:inline text-xs text-amber-600">Push setup needed</span> : state === "unsupported" ? null : <Button size="sm" variant={state === "enabled" ? "flat" : "bordered"} isLoading={busy} onPress={togglePush} startContent={<FiBell size={14} />}>{state === "enabled" ? "Notifications on" : "Enable order alerts"}</Button>}
-    <label className="hidden sm:flex items-center gap-1.5 text-xs text-gray-500" title="Choose a sound when this admin dashboard is open">Sound<select aria-label="Order alert sound" value={sound} onChange={(e) => { const value = e.target.value as "off" | "beep" | "chime"; setSound(value); localStorage.setItem("store-order-sound", value); }} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs dark:bg-[#151522]"><option value="off">Off</option><option value="beep">Beep</option><option value="chime">Chime</option></select></label>
+  async function testNotification() {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/push/test", { method: "POST", cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not send test notification");
+      toast.success("Test notification sent. Check this device.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not send test notification"); }
+    finally { setBusy(false); }
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    {state === "unconfigured" ? <span className="text-xs text-amber-600">Push setup needed · configure VAPID keys</span> : state === "unsupported" ? <span className="text-xs text-slate-500">Push unsupported in this browser</span> : <Button size="sm" variant={state === "enabled" ? "flat" : "bordered"} isLoading={busy} onPress={togglePush} startContent={<FiBell size={14} />}>{state === "enabled" ? "Turn notifications off" : "Enable notifications"}</Button>}
+    {state === "enabled" && <Button size="sm" variant="flat" className="min-h-11" isLoading={busy} onPress={testNotification}>Test notification</Button>}
+    <label className="flex min-h-11 items-center gap-1.5 text-xs text-gray-500" title="Choose a sound when this admin dashboard is open">Sound<select aria-label="Order alert sound" value={sound} onChange={(e) => { const value = e.target.value as "off" | "beep" | "chime"; setSound(value); localStorage.setItem("store-order-sound", value); }} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs dark:bg-[#151522]"><option value="off">Off</option><option value="beep">Beep</option><option value="chime">Chime</option></select></label>
   </div>;
 }
 
-function MarketingChatSettings({ config, save, saving }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean }) {
+function MarketingChatSettings({ config, save, saving, onTrackingSaved, onTrackingDirty }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean; onTrackingSaved: () => void; onTrackingDirty: (dirty: boolean) => void }) {
   const chat = config.chatConfig ?? {};
   const [chatEnabled, setChatEnabled] = useState(chat.enabled !== false);
+  const [chatError, setChatError] = useState("");
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const waNumber = String(f.get("waNumber") ?? "").replace(/[\s()+-]/g, "");
+    const phone = String(f.get("phone") ?? "").replace(/[\s()+-]/g, "");
+    setChatError("");
+    const validBdPhone = (value: string) => !value || /^(?:01[3-9]\d{8}|8801[3-9]\d{8})$/.test(value);
+    if (!validBdPhone(waNumber)) { setChatError("Enter a Bangladesh mobile number (01XXXXXXXXX or 8801XXXXXXXXX)."); toast.error("Enter a Bangladesh mobile number (01XXXXXXXXX or 8801XXXXXXXXX)."); return; }
+    if (!validBdPhone(phone)) { setChatError("Enter a valid Bangladesh support phone number."); toast.error("Enter a valid Bangladesh support phone number."); return; }
+    const messengerUrl = String(f.get("messengerUrl") ?? "").trim();
+    if (messengerUrl) { try { if (new URL(messengerUrl).protocol !== "https:") throw new Error(); } catch { setChatError("Enter a valid HTTPS Messenger URL."); toast.error("Enter a valid HTTPS Messenger URL."); return; } }
     save({
       chatConfig: {
         enabled: chatEnabled,
-        whatsapp: { enabled: true, number: f.get("waNumber") || undefined, template: f.get("waTemplate") || undefined },
-        messenger: { enabled: true, url: f.get("messengerUrl") || undefined },
-        phone: f.get("phone") || undefined,
+        whatsapp: { enabled: true, number: waNumber || undefined, template: f.get("waTemplate") || undefined },
+        messenger: { enabled: true, url: messengerUrl || undefined },
+        phone: phone || undefined,
       },
     });
   }
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <TrackingSettingsTabs />
+      <TrackingSettingsTabs onSaved={onTrackingSaved} onDirty={onTrackingDirty} />
       <form onSubmit={submit} className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+        {chatError && <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{chatError}</p>}
         <div className="mt-5 pt-5 border-t border-gray-100 dark:border-white/8">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-display font-bold text-gray-900 dark:text-white">Floating Customer Chat Widget</h3>
@@ -4075,14 +4740,14 @@ function MarketingChatSettings({ config, save, saving }: { config: Config; save:
             </label>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="WhatsApp Number" name="waNumber" defaultValue={chat.whatsapp?.number} placeholder="8801712345678" description="যেকোনো ফরম্যাটে দিন (017..., +880..., 880...) — নিজেই সঠিক হবে" />
-            <Input label="WhatsApp Message Template" name="waTemplate" defaultValue={chat.whatsapp?.template} placeholder="Hello, I want to order..." />
-            <Input label="Facebook Messenger Page URL" name="messengerUrl" defaultValue={chat.messenger?.url} placeholder="https://m.me/yourpage" />
-            <Input label="Support Phone Number" name="phone" defaultValue={chat.phone} placeholder="01712345678" />
+            <Input labelPlacement="outside" label="WhatsApp Number" name="waNumber" defaultValue={chat.whatsapp?.number} placeholder="8801712345678" description="Use a Bangladesh mobile number. Find it in WhatsApp Business profile settings." />
+            <Input labelPlacement="outside" label="WhatsApp Message Template" name="waTemplate" defaultValue={chat.whatsapp?.template} placeholder="Hello, I want to order..." />
+            <Input labelPlacement="outside" type="url" label="Facebook Messenger Page URL" name="messengerUrl" defaultValue={chat.messenger?.url} placeholder="https://m.me/yourpage" description="Copy the page link from your Facebook Page or Meta Business Suite." />
+            <Input labelPlacement="outside" type="tel" label="Support Phone Number" name="phone" defaultValue={chat.phone} placeholder="01712345678" description="Use a Bangladesh mobile number customers can call." />
           </div>
         </div>
         <button type="submit" className="mt-6 px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-          {saving ? "Saving…" : "Save Marketing & Chat Settings"}
+          {saving ? "Saving..." : "Save Marketing & Chat Settings"}
         </button>
       </form>
     </div>
@@ -4120,6 +4785,7 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
           <ToggleRow label="Bottom quick nav (mobile)" description="ON: mobile visitors see a fixed bottom bar on the home page with Home, Shop, Bag and Profile for one-tap navigation. OFF: hides it." selected={flags.bottomNav} onChange={(bottomNav) => save({ featureFlags: { ...flags, bottomNav } })} />
           <ToggleRow label="Call button on product page" description="Show the call button using the Support Phone Number in Marketing & Chat settings." selected={Boolean(flags.productCallButton)} onChange={(productCallButton) => save({ featureFlags: { ...flags, productCallButton } })} />
           <ToggleRow label="WhatsApp order button on product page" description="Show a WhatsApp order button using the WhatsApp Number in Marketing & Chat settings." selected={Boolean(flags.productWhatsappButton)} onChange={(productWhatsappButton) => save({ featureFlags: { ...flags, productWhatsappButton } })} />
+          <ToggleRow label="Treat Facebook traffic as paid ads" description="Display eligible Facebook traffic as Paid in order source details and reports." selected={Boolean(flags.treatFacebookTrafficAsPaid)} onChange={(treatFacebookTrafficAsPaid) => save({ featureFlags: { ...flags, treatFacebookTrafficAsPaid } })} />
           <ToggleRow label="Order IP Rate Limit" description="Protect against repeated automated spam orders." selected={config.enableIpLimit} onChange={(enableIpLimit) => save({ enableIpLimit })} />
         </div>
       </div>
@@ -4127,8 +4793,8 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
       <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Identity & Rate Limiting</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Store Name" defaultValue={config.storeName} onBlur={(e) => e.target.value !== config.storeName && save({ storeName: e.target.value })} />
-          <Input type="number" label="Cooldown Minutes" defaultValue={String(config.cooldownMinutes)} onBlur={(e) => save({ cooldownMinutes: Number(e.target.value) })} />
+          <Input labelPlacement="outside" label="Store Name" defaultValue={config.storeName} onBlur={(e) => e.target.value !== config.storeName && save({ storeName: e.target.value })} />
+          <Input labelPlacement="outside" type="number" label="Cooldown Minutes" defaultValue={String(config.cooldownMinutes)} onBlur={(e) => save({ cooldownMinutes: Number(e.target.value) })} />
         </div>
       </div>
 
@@ -4558,7 +5224,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               <h2 className="font-display text-lg font-bold text-gray-900 dark:text-white">Homepage Settings</h2>
               <p className="mt-1 max-w-2xl text-sm text-gray-500 dark:text-slate-400">Control which categories appear and how their products are displayed.</p>
             </div>
-            {homepageCategoriesDirty && <button type="button" onClick={saveHomepageCategories} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving…" : "Save changes"}</button>}
+            {homepageCategoriesDirty && <button type="button" onClick={saveHomepageCategories} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving..." : "Save changes"}</button>}
           </div>
           <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {([ ["manual", "Manual setup", "Choose categories, order and display for each one."], ["automatic", "Automatic setup", "Show every category that has active products. New categories join automatically."] ] as const).map(([mode, title, description]) => (
@@ -4577,7 +5243,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             <summary><span>Automatic defaults</span><span className="homepage-settings-summary-value">{homepageCategories.defaultProductLimit === null ? "All products" : `${homepageCategories.defaultProductLimit} products`} · {homepageCategories.defaultDisplayStyle} · {homepageCategories.defaultOrder === "alphabetical" ? "A-Z" : "Newest first"}</span></summary>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <Input type="number" min={1} max={50} label="Default products per category" value={String(homepageCategories.defaultProductLimit ?? 8)} isDisabled={homepageCategories.defaultProductLimit === null} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultProductLimit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })); setHomepageCategoriesDirty(true); }} />
+              <Input labelPlacement="outside" type="number" min={1} max={50} label="Default products per category" value={String(homepageCategories.defaultProductLimit ?? 8)} isDisabled={homepageCategories.defaultProductLimit === null} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultProductLimit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })); setHomepageCategoriesDirty(true); }} />
               <Switch className="mt-2" size="sm" isSelected={homepageCategories.defaultProductLimit === null} onValueChange={(unlimited) => { setHomepageCategories((current) => ({ ...current, defaultProductLimit: unlimited ? null : 8 })); setHomepageCategoriesDirty(true); }} color="primary">Show all products</Switch>
             </div>
             <Select label="Default display mode" selectedKeys={[homepageCategories.defaultDisplayStyle]} onSelectionChange={(keys) => { const value = Array.from(keys as Set<string>)[0]; if (value === "grid" || value === "slider" || value === "loop") { setHomepageCategories((current) => ({ ...current, defaultDisplayStyle: value, ...(value === "loop" ? { defaultAuto: true, defaultLoop: true } : {}) })); setHomepageCategoriesDirty(true); } }}>
@@ -4588,8 +5254,8 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             </Select>
           </div>
           {homepageCategories.defaultDisplayStyle !== "grid" && <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
-            <Input type="number" min={1} max={60} label="Auto-slide seconds" value={String(homepageCategories.defaultSeconds)} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultSeconds: Math.max(1, Math.min(60, Math.floor(Number(value) || 3))) })); setHomepageCategoriesDirty(true); }} />
-            {(["mobile", "tablet", "desktop"] as const).map((device) => <Input key={device} type="number" min={1} max={12} label={`Per view — ${device}`} value={String(homepageCategories.defaultPerView[device])} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultPerView: { ...current.defaultPerView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })); setHomepageCategoriesDirty(true); }} />)}
+            <Input labelPlacement="outside" type="number" min={1} max={60} label="Auto-slide seconds" value={String(homepageCategories.defaultSeconds)} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultSeconds: Math.max(1, Math.min(60, Math.floor(Number(value) || 3))) })); setHomepageCategoriesDirty(true); }} />
+            {(["mobile", "tablet", "desktop"] as const).map((device) => <Input labelPlacement="outside" key={device} type="number" min={1} max={12} label={`Per view — ${device}`} value={String(homepageCategories.defaultPerView[device])} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultPerView: { ...current.defaultPerView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })); setHomepageCategoriesDirty(true); }} />)}
             <div className="flex flex-wrap items-center gap-4 sm:col-span-4">
               {homepageCategories.defaultDisplayStyle === "slider" && <Switch isSelected={homepageCategories.defaultAuto} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultAuto: value })); setHomepageCategoriesDirty(true); }} color="primary">Auto-slide</Switch>}
               {homepageCategories.defaultDisplayStyle === "slider" && <Switch isSelected={homepageCategories.defaultLoop} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultLoop: value })); setHomepageCategoriesDirty(true); }} color="primary">Loop</Switch>}
@@ -4638,7 +5304,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                       <summary>Section settings</summary>
                       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Input type="number" min={1} max={50} label="Products to show" value={String(limit ?? homepageCategories.defaultProductLimit ?? 8)} isDisabled={limit === null} onValueChange={(value) => updateHomepageCategory(category.id, { productLimit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })} />
+                        <Input labelPlacement="outside" type="number" min={1} max={50} label="Products to show" value={String(limit ?? homepageCategories.defaultProductLimit ?? 8)} isDisabled={limit === null} onValueChange={(value) => updateHomepageCategory(category.id, { productLimit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })} />
                         <div className="mt-2 flex flex-wrap items-center gap-3">
                           <Switch size="sm" isSelected={limit === null} onValueChange={(unlimited) => updateHomepageCategory(category.id, { productLimit: unlimited ? null : homepageCategories.defaultProductLimit ?? 8 })} color="primary">Show all</Switch>
                           {entry?.productLimit !== undefined && <button type="button" onClick={() => updateHomepageCategory(category.id, { productLimit: undefined })} className="text-xs font-semibold text-primary hover:underline">Use default</button>}
@@ -4648,8 +5314,8 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                         <SelectItem key="grid">Grid</SelectItem><SelectItem key="slider">Slider</SelectItem><SelectItem key="loop">Loop auto-sliding carousel</SelectItem>
                       </Select>
                       {style !== "grid" && <>
-                        <Input type="number" min={1} max={60} label="Auto-slide seconds" value={String(seconds)} onValueChange={(value) => updateHomepageCategory(category.id, { seconds: Math.max(1, Math.min(60, Math.floor(Number(value) || 3))) })} />
-                        {(["mobile", "tablet", "desktop"] as const).map((device) => <Input key={device} type="number" min={1} max={12} label={`Per view — ${device}`} value={String(perView[device])} onValueChange={(value) => updateHomepageCategory(category.id, { perView: { ...perView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })} />)}
+                        <Input labelPlacement="outside" type="number" min={1} max={60} label="Auto-slide seconds" value={String(seconds)} onValueChange={(value) => updateHomepageCategory(category.id, { seconds: Math.max(1, Math.min(60, Math.floor(Number(value) || 3))) })} />
+                        {(["mobile", "tablet", "desktop"] as const).map((device) => <Input labelPlacement="outside" key={device} type="number" min={1} max={12} label={`Per view — ${device}`} value={String(perView[device])} onValueChange={(value) => updateHomepageCategory(category.id, { perView: { ...perView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })} />)}
                         <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
                           {style === "slider" && <Switch size="sm" isSelected={auto} onValueChange={(value) => updateHomepageCategory(category.id, { auto: value })} color="primary">Auto-slide</Switch>}
                           {style === "slider" && <Switch size="sm" isSelected={loop} onValueChange={(value) => updateHomepageCategory(category.id, { loop: value })} color="primary">Loop</Switch>}
@@ -4665,21 +5331,21 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             </div>
           )}
           <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">Preview: {homepageCategories.mode === "automatic" ? "active categories with products" : "shown categories in the order above"} · {homepageCategories.defaultProductLimit === null ? "all products" : `up to ${homepageCategories.defaultProductLimit} products by default`} · {homepageCategories.defaultDisplayStyle}</p>
-          {homepageCategoriesDirty && <div className="mt-4 flex justify-end"><button type="button" onClick={saveHomepageCategories} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving…" : "Save changes"}</button></div>}
+          {homepageCategoriesDirty && <div className="mt-4 flex justify-end"><button type="button" onClick={saveHomepageCategories} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving..." : "Save changes"}</button></div>}
         </div>
         <details className="border-t border-gray-100 dark:border-white/10">
           <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-gray-800 dark:text-slate-200">Popular products section</summary>
           <div className="space-y-4 px-5 pb-5 sm:px-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input label="Eyebrow" placeholder="আমাদের জনপ্রিয় কালেকশন" value={popularProducts.eyebrow ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, eyebrow: value })); setPopularProductsDirty(true); }} />
-              <Input label="Heading" placeholder="স্টোরের সেরা পণ্য সমূহ" value={popularProducts.title ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, title: value })); setPopularProductsDirty(true); }} />
-              <Input type="number" label="Products to show" min={1} max={50} value={String(popularProducts.limit ?? 8)} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, limit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })); setPopularProductsDirty(true); }} />
+              <Input labelPlacement="outside" label="Eyebrow" placeholder="উপরে ছোট টেক্সট" value={popularProducts.eyebrow ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, eyebrow: value })); setPopularProductsDirty(true); }} />
+              <Input labelPlacement="outside" label="Heading" placeholder="পপুলার প্রোডাক্ট সেকশন শিরোনাম" value={popularProducts.title ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, title: value })); setPopularProductsDirty(true); }} />
+              <Input labelPlacement="outside" type="number" label="Products to show" min={1} max={50} value={String(popularProducts.limit ?? 8)} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, limit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })); setPopularProductsDirty(true); }} />
               <Select label="Display style" selectedKeys={[popularProducts.mode ?? "slider"]} onSelectionChange={(keys) => { const mode = Array.from(keys as Set<string>)[0]; if (mode === "slider" || mode === "grid") { setPopularProducts((current) => ({ ...current, mode })); setPopularProductsDirty(true); } }}>
                 <SelectItem key="slider">Slider</SelectItem><SelectItem key="grid">Grid</SelectItem>
               </Select>
             </div>
             {popularProducts.mode !== "grid" && <Switch isSelected={popularProducts.auto !== false} onValueChange={(auto) => { setPopularProducts((current) => ({ ...current, auto })); setPopularProductsDirty(true); }} color="primary">Auto-slide</Switch>}
-            {popularProductsDirty && <div className="flex justify-end"><button type="button" onClick={savePopularProducts} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving…" : "Save changes"}</button></div>}
+            {popularProductsDirty && <div className="flex justify-end"><button type="button" onClick={savePopularProducts} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving..." : "Save changes"}</button></div>}
           </div>
         </details>
         <details open className="border-t border-gray-100 dark:border-white/10">
@@ -4691,7 +5357,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           <div>
             <h3 className="font-display font-bold text-gray-900 dark:text-white">Shop by Category</h3>
             <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">
-              Choose which categories or sub-categories appear in the home page “Shop by Category” section. Changes apply after saving.
+              Choose which categories or sub-categories appear in the home page &quot;Shop by Category&quot; section. Changes apply after saving.
             </p>
           </div>
           {catShowDirty && (
@@ -4743,10 +5409,10 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               </SelectItem>
             ))}
           </Select>}
-          <Input type="number" label="Categories to show on home page" min={1} max={50} value={String(catShow.maxCategories ?? 8)} onValueChange={(v) => { setCatShow((s) => ({ ...s, maxCategories: Math.max(1, Math.min(50, Math.floor(Number(v) || 1))) })); setCatShowDirty(true); }} />
-          <Input label="Eyebrow" placeholder="SHOP BY CATEGORY" value={catShow.eyebrow ?? ""} onValueChange={(v) => { setCatShow((s) => ({ ...s, eyebrow: v })); setCatShowDirty(true); }} />
-          <Input label="Title" placeholder="Curated collections," value={catShow.title ?? ""} onValueChange={(v) => { setCatShow((s) => ({ ...s, title: v })); setCatShowDirty(true); }} />
-          <Input label="Accent (highlighted)" placeholder="organized for you." value={catShow.accent ?? ""} onValueChange={(v) => { setCatShow((s) => ({ ...s, accent: v })); setCatShowDirty(true); }} />
+          <Input labelPlacement="outside" type="number" label="Categories to show on home page" min={1} max={50} value={String(catShow.maxCategories ?? 8)} onValueChange={(v) => { setCatShow((s) => ({ ...s, maxCategories: Math.max(1, Math.min(50, Math.floor(Number(v) || 1))) })); setCatShowDirty(true); }} />
+          <Input labelPlacement="outside" label="Eyebrow" placeholder="SHOP BY CATEGORY" value={catShow.eyebrow ?? ""} onValueChange={(v) => { setCatShow((s) => ({ ...s, eyebrow: v })); setCatShowDirty(true); }} />
+          <Input labelPlacement="outside" label="Title" placeholder="Curated collections," value={catShow.title ?? ""} onValueChange={(v) => { setCatShow((s) => ({ ...s, title: v })); setCatShowDirty(true); }} />
+          <Input labelPlacement="outside" label="Accent (highlighted)" placeholder="organized for you." value={catShow.accent ?? ""} onValueChange={(v) => { setCatShow((s) => ({ ...s, accent: v })); setCatShowDirty(true); }} />
           <Select
             label="Display mode"
             selectedKeys={[catShow.mode ?? "grid"]}
@@ -4757,7 +5423,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             <SelectItem key="loop">Loop — auto-sliding carousel</SelectItem>
           </Select>
           {(catShow.mode === "carousel" || catShow.mode === "loop") && (
-            <Input
+            <Input labelPlacement="outside"
               type="number"
               label="Auto-slide seconds"
               min={1}
@@ -4769,7 +5435,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
         </div>
         {(catShow.mode === "carousel" || catShow.mode === "loop") && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Input
+            <Input labelPlacement="outside"
               type="number"
               label="Per view — mobile"
               min={1}
@@ -4777,7 +5443,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               value={String(catShow.perView?.mobile ?? 2)}
               onValueChange={(v) => { setCatShow((s) => ({ ...s, perView: { ...(s.perView ?? { mobile: 2, tablet: 4, desktop: 6 }), mobile: Number(v) || 2 } })); setCatShowDirty(true); }}
             />
-            <Input
+            <Input labelPlacement="outside"
               type="number"
               label="Per view — tablet"
               min={1}
@@ -4785,7 +5451,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               value={String(catShow.perView?.tablet ?? 4)}
               onValueChange={(v) => { setCatShow((s) => ({ ...s, perView: { ...(s.perView ?? { mobile: 2, tablet: 4, desktop: 6 }), tablet: Number(v) || 4 } })); setCatShowDirty(true); }}
             />
-            <Input
+            <Input labelPlacement="outside"
               type="number"
               label="Per view — desktop"
               min={1}
@@ -4831,7 +5497,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             disabled={saving}
             className="flex items-center gap-2 px-4 h-9 bg-primary text-white text-sm font-bold rounded-xl hover:bg-primary-dark transition-all disabled:opacity-60 shadow-sm"
           >
-            {saving ? "Saving…" : "Save Layout"}
+            {saving ? "Saving..." : "Save Layout"}
           </button>
         </div>
         <div className="space-y-3">
@@ -4880,13 +5546,13 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input label="Badge" placeholder="বিশেষ কালেকশন" value={p.badge ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, badge: v } : b))); setPromosDirty(true); }} />
-              <Input label="Accent (highlighted text)" placeholder="ঐতিহ্যের ছোঁয়া" value={p.accent ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, accent: v } : b))); setPromosDirty(true); }} />
-              <Input label="Title" placeholder="ঈদে পরুন" value={p.title ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
-              <Input label="Subtitle" placeholder="বিশেষ ডিজাইনের পণ্য এখন আপনার জন্য" value={p.subtitle ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
-              <Input label="Button label" placeholder="কালেকশন দেখুন →" value={p.buttonLabel ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLabel: v } : b))); setPromosDirty(true); }} />
-              <Input label="Button link" placeholder="#shop" value={p.buttonLink ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLink: v } : b))); setPromosDirty(true); }} />
-              <Input label="Image URL" placeholder="https://…" value={p.image ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, image: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
+              <Input labelPlacement="outside" label="Badge" placeholder="ছোট ব্যাজ টেক্সট" value={p.badge ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, badge: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Accent (highlighted text)" placeholder="হাইলাইট করা অংশ" value={p.accent ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, accent: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Title" placeholder="প্রধান শিরোনাম" value={p.title ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
+              <Input labelPlacement="outside" label="Subtitle" placeholder="ছোট বিবরণ লিখুন" value={p.subtitle ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
+              <Input labelPlacement="outside" label="Button label" placeholder="বাটনের লেখা" value={p.buttonLabel ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLabel: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Button link" placeholder="#shop" value={p.buttonLink ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLink: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Image URL" placeholder="https://..." value={p.image ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, image: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
               {p.image && (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img src={p.image} alt="" className="h-24 w-36 object-cover rounded-lg border border-gray-100" />
@@ -4902,7 +5568,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           <div>
             <h3 className="font-display font-bold text-gray-900 dark:text-white">Trust Badges</h3>
             <p className="text-xs text-gray-400 dark:text-slate-500 mt-1">
-              The 4 trust badge strip on the Catalog home. Click "Add Badge" to create new badges.
+              The 4 trust badge strip on the Catalog home. Click &quot;Add Badge&quot; to create new badges.
             </p>
           </div>
           {trustDirty && (
@@ -4943,8 +5609,8 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                 <SelectItem key="headset">Headset</SelectItem>
                 <SelectItem key="chat">Chat</SelectItem>
               </Select>
-              <Input label="Title" placeholder="নিরাপদ পেমেন্ট" value={t.title ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setTrustDirty(true); }} />
-              <Input label="Subtitle" placeholder="ক্যাশ অন ডেলিভারি / বিকাশ / ব্যাংক" value={t.subtitle ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setTrustDirty(true); }} />
+              <Input labelPlacement="outside" label="Title" placeholder="শিরোনাম" value={t.title ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setTrustDirty(true); }} />
+              <Input labelPlacement="outside" label="Subtitle" placeholder="ছোট বিবরণ" value={t.subtitle ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setTrustDirty(true); }} />
             </div>
           </div>
         ))}
@@ -4965,7 +5631,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           <div>
             <h3 className="font-display font-bold text-gray-900 dark:text-white">Customer Testimonials</h3>
             <p className="text-xs text-gray-400 dark:text-slate-500 mt-1">
-              The "Customer Chronicles" reviews section. Turn it off, edit copy, or add your own reviews.
+              The &quot;Customer Chronicles&quot; reviews section. Turn it off, edit copy, or add your own reviews.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -4986,10 +5652,10 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Eyebrow" placeholder="CUSTOMER CHRONICLES" value={testimonials.eyebrow ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, eyebrow: v })); setTestimonialsDirty(true); }} />
-          <Input label="Subtitle" placeholder="Real stories from customers…" value={testimonials.subtitle ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, subtitle: v })); setTestimonialsDirty(true); }} />
-          <Input label="Title" placeholder="Loved by" value={testimonials.title ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, title: v })); setTestimonialsDirty(true); }} />
-          <Input label="Accent (highlighted)" placeholder="thousands." value={testimonials.accent ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, accent: v })); setTestimonialsDirty(true); }} />
+          <Input labelPlacement="outside" label="Eyebrow" placeholder="CUSTOMER CHRONICLES" value={testimonials.eyebrow ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, eyebrow: v })); setTestimonialsDirty(true); }} />
+          <Input labelPlacement="outside" label="Subtitle" placeholder="Real stories from customers..." value={testimonials.subtitle ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, subtitle: v })); setTestimonialsDirty(true); }} />
+          <Input labelPlacement="outside" label="Title" placeholder="Loved by" value={testimonials.title ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, title: v })); setTestimonialsDirty(true); }} />
+          <Input labelPlacement="outside" label="Accent (highlighted)" placeholder="thousands." value={testimonials.accent ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, accent: v })); setTestimonialsDirty(true); }} />
         </div>
         {(testimonials.items ?? []).map((item, i) => (
           <div key={i} className="rounded-xl border border-gray-100 dark:border-white/6 p-4 space-y-3">
@@ -5041,9 +5707,9 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <Input label="Name" placeholder="Tasnim Mahbub" value={item.name ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, name: v } : x)) })); setTestimonialsDirty(true); }} />
-              <Input label="Initials" placeholder="TM" value={item.init ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, init: v } : x)) })); setTestimonialsDirty(true); }} />
-              <Input label="Role" placeholder="Verified Buyer • Dhaka" value={item.role ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, role: v } : x)) })); setTestimonialsDirty(true); }} />
+              <Input labelPlacement="outside" label="Name" placeholder="Tasnim Mahbub" value={item.name ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, name: v } : x)) })); setTestimonialsDirty(true); }} />
+              <Input labelPlacement="outside" label="Initials" placeholder="TM" value={item.init ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, init: v } : x)) })); setTestimonialsDirty(true); }} />
+              <Input labelPlacement="outside" label="Role" placeholder="Verified Buyer • Dhaka" value={item.role ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, role: v } : x)) })); setTestimonialsDirty(true); }} />
               <div className="min-w-0">
                 <label className="text-xs font-semibold text-gray-500 dark:text-slate-400 block mb-1.5">Rating (1–5)</label>
                 <input
@@ -5055,7 +5721,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                   className="h-10 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 text-sm outline-none focus:border-primary/50"
                 />
               </div>
-              <Textarea label="Quote" placeholder="The product felt premium…" value={item.quote ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, quote: v } : x)) })); setTestimonialsDirty(true); }} className="sm:col-span-4" />
+              <Textarea label="Quote" placeholder="The product felt premium..." value={item.quote ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, quote: v } : x)) })); setTestimonialsDirty(true); }} className="sm:col-span-4" />
             </div>
           </div>
         ))}
@@ -5100,19 +5766,19 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
         {/* Brand */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Brand</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Brand name" placeholder={config.storeName} value={footer.brand ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, brand: v })); setFooterDirty(true); }} description="Leave empty to use the store name." />
-          <Input label="Logo image URL" placeholder="https://…/logo.png" value={footer.logo ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, logo: v })); setFooterDirty(true); }} description="Leave empty to use the store logo." />
+          <Input labelPlacement="outside" label="Brand name" placeholder={config.storeName} value={footer.brand ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, brand: v })); setFooterDirty(true); }} description="Leave empty to use the store name." />
+          <Input labelPlacement="outside" label="Logo image URL" placeholder="https://.../logo.png" value={footer.logo ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, logo: v })); setFooterDirty(true); }} description="Leave empty to use the store logo." />
         </div>
-        <Input label="Slogan" placeholder="এখানে আপনার স্লোগান লিখুন — মান, বিশ্বাস আর সেবার প্রতিশ্রুতি।" value={footer.slogan ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, slogan: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Slogan" placeholder="আপনার স্টোরের স্লোগান লিখুন" value={footer.slogan ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, slogan: v })); setFooterDirty(true); }} />
 
         {/* Social */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Social links</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Facebook URL" placeholder="https://facebook.com/yourpage" value={footer.social?.facebook ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), facebook: v } })); setFooterDirty(true); }} />
-          <Input label="YouTube URL" placeholder="https://youtube.com/@yourchannel" value={footer.social?.youtube ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), youtube: v } })); setFooterDirty(true); }} />
-          <Input label="Instagram URL" placeholder="https://instagram.com/yourpage" value={footer.social?.instagram ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), instagram: v } })); setFooterDirty(true); }} />
-          <Input label="WhatsApp link/number" placeholder="https://wa.me/8801XXXXXXXXX or 8801…" value={footer.social?.whatsapp ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), whatsapp: v } })); setFooterDirty(true); }} />
-          <Input label="Phone (call button)" placeholder="+880 1XXX-XXXXXX" value={footer.social?.phone ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), phone: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Facebook URL" placeholder="https://facebook.com/yourpage" value={footer.social?.facebook ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), facebook: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="YouTube URL" placeholder="https://youtube.com/@yourchannel" value={footer.social?.youtube ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), youtube: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Instagram URL" placeholder="https://instagram.com/yourpage" value={footer.social?.instagram ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), instagram: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="WhatsApp link/number" placeholder="https://wa.me/8801XXXXXXXXX or 8801..." value={footer.social?.whatsapp ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), whatsapp: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Phone (call button)" placeholder="+880 1XXX-XXXXXX" value={footer.social?.phone ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, social: { ...(f.social ?? {}), phone: v } })); setFooterDirty(true); }} />
         </div>
 
         {/* Categories */}
@@ -5125,13 +5791,13 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
         {footer.showCategories !== false && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input label="Category heading" placeholder="ক্যাটাগরি" value={footer.categoryTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryTitle: v })); setFooterDirty(true); }} />
-              <Input type="number" label="Max categories" min={1} max={20} value={String(footer.categoryLimit ?? 6)} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryLimit: Number(v) || 6 })); setFooterDirty(true); }} description="Used when no manual categories are set below (auto from store)." />
+              <Input labelPlacement="outside" label="Category heading" placeholder="ক্যাটাগরি" value={footer.categoryTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryTitle: v })); setFooterDirty(true); }} />
+              <Input labelPlacement="outside" type="number" label="Max categories" min={1} max={20} value={String(footer.categoryLimit ?? 6)} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryLimit: Number(v) || 6 })); setFooterDirty(true); }} description="Used when no manual categories are set below (auto from store)." />
             </div>
             {(footer.categories ?? []).map((c, i) => (
               <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3">
-                <Input label="Category label" placeholder="ক্যাটাগরি ১" value={c.label ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, label: v } : x)) })); setFooterDirty(true); }} />
-                <Input label="URL" placeholder="/categories/slug" value={c.url ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, url: v } : x)) })); setFooterDirty(true); }} />
+                <Input labelPlacement="outside" label="Category label" placeholder="ক্যাটাগরি নাম" value={c.label ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, label: v } : x)) })); setFooterDirty(true); }} />
+                <Input labelPlacement="outside" label="URL" placeholder="/categories/slug" value={c.url ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, url: v } : x)) })); setFooterDirty(true); }} />
                 <div className="flex items-end pb-1">
                   <button type="button" onClick={() => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).filter((_, bi) => bi !== i) })); setFooterDirty(true); }} className="text-xs text-red-500 font-semibold hover:underline">
                     Remove
@@ -5151,21 +5817,21 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
 
         {/* Contact */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Contact</p>
-        <Input label="Contact heading" placeholder="যোগাযোগ" value={footer.contactTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contactTitle: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Contact heading" placeholder="যোগাযোগ" value={footer.contactTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contactTitle: v })); setFooterDirty(true); }} />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Input label="Address" placeholder="ঢাকা, বাংলাদেশ" value={footer.contact?.address ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), address: v } })); setFooterDirty(true); }} />
-          <Input label="Phone" placeholder="+880 1XXX-XXXXXX" value={footer.contact?.phone ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), phone: v } })); setFooterDirty(true); }} />
-          <Input label="Email" placeholder="info@example.com" value={footer.contact?.email ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), email: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Address" placeholder="ঠিকানা লিখুন" value={footer.contact?.address ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), address: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Phone" placeholder="+880 1XXX-XXXXXX" value={footer.contact?.phone ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), phone: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Email" placeholder="info@example.com" value={footer.contact?.email ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), email: v } })); setFooterDirty(true); }} />
         </div>
 
         {/* Bottom */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Bottom bar</p>
-        <Input label="Copyright text" placeholder="© 2026 EPIC Store. All rights reserved." value={footer.copyright ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, copyright: v })); setFooterDirty(true); }} />
-        <Input label="Design credit" placeholder="Designed by Epic Optimize" value={footer.credit ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, credit: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Copyright text" placeholder="© 2026 EPIC Store. All rights reserved." value={footer.copyright ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, copyright: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Design credit" placeholder="Designed by Epic Optimize" value={footer.credit ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, credit: v })); setFooterDirty(true); }} />
         {(footer.links ?? []).map((l, i) => (
           <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3">
-            <Input label="Label" placeholder="Privacy Notice" value={l.label ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, links: (f.links ?? []).map((x, xi) => (xi === i ? { ...x, label: v } : x)) })); setFooterDirty(true); }} />
-            <Input label="URL" placeholder="/ or #shop or https://…" value={l.url ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, links: (f.links ?? []).map((x, xi) => (xi === i ? { ...x, url: v } : x)) })); setFooterDirty(true); }} />
+            <Input labelPlacement="outside" label="Label" placeholder="Privacy Notice" value={l.label ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, links: (f.links ?? []).map((x, xi) => (xi === i ? { ...x, label: v } : x)) })); setFooterDirty(true); }} />
+            <Input labelPlacement="outside" label="URL" placeholder="/ or #shop or https://..." value={l.url ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, links: (f.links ?? []).map((x, xi) => (xi === i ? { ...x, url: v } : x)) })); setFooterDirty(true); }} />
             <div className="flex items-end pb-1">
               <button
                 type="button"
@@ -5200,7 +5866,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
       <div hidden>
       {sections.length === 0 && (
         <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-8 text-center text-sm text-gray-400">
-          No custom sections yet. Click “Add Section” — otherwise the storefront shows one carousel per category.
+          No custom sections yet. Click &quot;Add Section&quot; — otherwise the storefront shows one carousel per category.
         </div>
       )}
 
@@ -5218,7 +5884,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Section Title (optional)" placeholder="e.g. Summer Essentials" value={s.title ?? ""} onValueChange={(v) => update(s.id, { title: v })} />
+            <Input labelPlacement="outside" label="Section Title (optional)" placeholder="e.g. Summer Essentials" value={s.title ?? ""} onValueChange={(v) => update(s.id, { title: v })} />
             <Select
               label="Display Mode"
               selectedKeys={[s.mode]}
@@ -5229,13 +5895,13 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               <SelectItem key="responsive">Responsive (mobile grid, PC carousel)</SelectItem>
               <SelectItem key="infinite">Infinite carousel (auto-loop)</SelectItem>
             </Select>
-            <Input type="number" min={1} max={50} label="Products in this section" value={String(s.productLimit ?? 8)} onValueChange={(v) => update(s.id, { productLimit: Math.max(1, Math.min(50, Math.floor(Number(v) || 8))) })} />
+            <Input labelPlacement="outside" type="number" min={1} max={50} label="Products in this section" value={String(s.productLimit ?? 8)} onValueChange={(v) => update(s.id, { productLimit: Math.max(1, Math.min(50, Math.floor(Number(v) || 8))) })} />
           </div>
 
           <div>
             <Select
               label="Categories (one or more)"
-              placeholder="Search and select categories…"
+              placeholder="Search and select categories..."
               description="Pick one category to show only those products — or pick several to combine them in this section."
               selectionMode="multiple"
               selectedKeys={s.categoryIds}
@@ -5263,7 +5929,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               Auto-slide
             </Switch>
             <div className="min-w-0">
-              <Input type="number" min={1} max={60} label="Seconds" value={String(s.seconds)} onValueChange={(v) => update(s.id, { seconds: Math.max(1, Math.min(60, Number(v) || 1)) })} />
+              <Input labelPlacement="outside" type="number" min={1} max={60} label="Seconds" value={String(s.seconds)} onValueChange={(v) => update(s.id, { seconds: Math.max(1, Math.min(60, Number(v) || 1)) })} />
             </div>
             <Switch isSelected={s.pagination} onValueChange={(v) => update(s.id, { pagination: v })} color="primary" className="gap-2 min-w-0">
               Pagination dots
@@ -5274,13 +5940,13 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-4">
-            <Input type="number" step="0.5" min="0.5" label="Per view (Mobile)" value={String(s.perView.mobile)} onValueChange={(v) => update(s.id, { perView: { ...s.perView, mobile: Math.max(0.5, Number(v) || 1) } })} />
-            <Input type="number" step="0.5" min="0.5" label="Per view (Tablet)" value={String(s.perView.tablet)} onValueChange={(v) => update(s.id, { perView: { ...s.perView, tablet: Math.max(0.5, Number(v) || 1) } })} />
-            <Input type="number" step="0.5" min="0.5" label="Per view (Desktop)" value={String(s.perView.desktop)} onValueChange={(v) => update(s.id, { perView: { ...s.perView, desktop: Math.max(0.5, Number(v) || 1) } })} />
+            <Input labelPlacement="outside" type="number" step="0.5" min="0.5" label="Per view (Mobile)" value={String(s.perView.mobile)} onValueChange={(v) => update(s.id, { perView: { ...s.perView, mobile: Math.max(0.5, Number(v) || 1) } })} />
+            <Input labelPlacement="outside" type="number" step="0.5" min="0.5" label="Per view (Tablet)" value={String(s.perView.tablet)} onValueChange={(v) => update(s.id, { perView: { ...s.perView, tablet: Math.max(0.5, Number(v) || 1) } })} />
+            <Input labelPlacement="outside" type="number" step="0.5" min="0.5" label="Per view (Desktop)" value={String(s.perView.desktop)} onValueChange={(v) => update(s.id, { perView: { ...s.perView, desktop: Math.max(0.5, Number(v) || 1) } })} />
           </div>
 
           <Switch isSelected={s.showViewAll} onValueChange={(v) => update(s.id, { showViewAll: v })} color="primary">
-            Show “View All” link
+            Show &quot;View All&quot; link
           </Switch>
         </div>
       ))}
@@ -5290,7 +5956,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
         onClick={submit}
         className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors"
       >
-        {saving ? "Saving…" : "Save Home Layout"}
+        {saving ? "Saving..." : "Save Home Layout"}
       </button>
       </div>
     </div>
@@ -5338,9 +6004,9 @@ function PaymentSettings({ save, saving, config }: { save: (payload: object) => 
             <SelectItem key="sandbox">Sandbox (Test)</SelectItem>
             <SelectItem key="live">Live (Production)</SelectItem>
           </Select>
-          <Input className="sm:col-span-2" name="bkashCallback" label="Callback URL" placeholder="https://store.com/api/payment/bkash/callback" defaultValue={config.paymentConfig?.bkash?.callbackUrl ?? ""} />
-          <Input name="bkashKey" label="App Key" defaultValue={config.paymentConfig?.bkash?.appKey ?? ""} />
-          <Input name="bkashSecret" label="App Secret" type="password" defaultValue={config.paymentConfig?.bkash?.appSecret ?? ""} />
+          <Input labelPlacement="outside" className="sm:col-span-2" type="url" name="bkashCallback" label="Callback URL" placeholder="https://store.com/api/payment/bkash/callback" defaultValue={config.paymentConfig?.bkash?.callbackUrl ?? ""} description="Use the callback endpoint shown for this store in your bKash merchant dashboard." />
+          <SecretRevealInput name="bkashKey" label="App Key" scope="payments" field="bkash.appKey" saved={config.paymentConfig?.bkash?.appKey} />
+          <SecretRevealInput name="bkashSecret" label="App Secret" scope="payments" field="bkash.appSecret" saved={config.paymentConfig?.bkash?.appSecret} />
         </div>
       </GatewayCard>
 
@@ -5350,9 +6016,9 @@ function PaymentSettings({ save, saving, config }: { save: (payload: object) => 
             <SelectItem key="sandbox">Sandbox (Test)</SelectItem>
             <SelectItem key="live">Live (Production)</SelectItem>
           </Select>
-          <Input className="sm:col-span-2" name="nagadCallback" label="Callback URL" defaultValue={config.paymentConfig?.nagad?.callbackUrl ?? ""} />
-          <Input name="nagadMerchant" label="Merchant ID" defaultValue={config.paymentConfig?.nagad?.merchantId ?? ""} />
-          <Input name="nagadNumber" label="Merchant Number" defaultValue={config.paymentConfig?.nagad?.merchantNumber ?? ""} />
+          <Input labelPlacement="outside" className="sm:col-span-2" type="url" name="nagadCallback" label="Callback URL" defaultValue={config.paymentConfig?.nagad?.callbackUrl ?? ""} description="Use the callback endpoint registered in your Nagad merchant account." />
+          <Input labelPlacement="outside" name="nagadMerchant" label="Merchant ID" defaultValue={config.paymentConfig?.nagad?.merchantId ?? ""} description="Find in your Nagad merchant portal." />
+          <Input labelPlacement="outside" name="nagadNumber" label="Merchant Number" defaultValue={config.paymentConfig?.nagad?.merchantNumber ?? ""} description="Your Nagad merchant payment number." />
         </div>
       </GatewayCard>
 
@@ -5362,13 +6028,13 @@ function PaymentSettings({ save, saving, config }: { save: (payload: object) => 
             <SelectItem key="sandbox">Sandbox (Test)</SelectItem>
             <SelectItem key="live">Live (Production)</SelectItem>
           </Select>
-          <Input name="sslStore" label="Store ID" defaultValue={config.paymentConfig?.sslcommerz?.storeId ?? ""} />
-          <Input name="sslPassword" type="password" label="Store Password" defaultValue={config.paymentConfig?.sslcommerz?.storePassword ?? ""} />
+          <Input labelPlacement="outside" name="sslStore" label="Store ID" defaultValue={config.paymentConfig?.sslcommerz?.storeId ?? ""} description="Copy the Store ID from the SSLCommerz dashboard." />
+          <SecretRevealInput name="sslPassword" label="Store Password" scope="payments" field="sslcommerz.storePassword" saved={config.paymentConfig?.sslcommerz?.storePassword} />
         </div>
       </GatewayCard>
 
       <button type="submit" className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-        {saving ? "Saving…" : "Save Payment Settings"}
+        {saving ? "Saving..." : "Save Payment Settings"}
       </button>
     </form>
   );
@@ -5413,9 +6079,9 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
   });
 
   const [slides, setSlides] = useState<SlideData[]>(() => {
-    const raw = current.slides;
+    const raw = current.slides as SlideData[] | undefined;
     if (raw && raw.length > 0) {
-      return raw.map((s: any) => ({
+      return raw.map((s) => ({
         id: s.id || crypto.randomUUID(),
         image: s.image ?? "",
         badge: s.badge ?? "",
@@ -5450,9 +6116,9 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
   const latestConfigRef = useRef(config);
   latestConfigRef.current = config;
   useEffect(() => {
-    const raw = latestConfigRef.current.heroBannerConfig?.slides;
+    const raw = latestConfigRef.current.heroBannerConfig?.slides as SlideData[] | undefined;
     if (raw && raw.length > 0) {
-      setSlides(raw.map((s: any) => ({
+      setSlides(raw.map((s) => ({
         id: s.id || crypto.randomUUID(),
         image: s.image ?? "",
         badge: s.badge ?? "",
@@ -5561,16 +6227,17 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           </div>
           <Switch isSelected={enabled} onValueChange={setEnabled} color="primary" />
         </div>
-        <Input label="Top announcement text" placeholder="e.g. ঈদ ও উৎসব কালেকশন…" value={announceText} onValueChange={setAnnounceText} description="The message shown above the header." />
+        <Input labelPlacement="outside" label="Top announcement text" placeholder="e.g. নতুন কালেকশন লাইভ" value={announceText} onValueChange={setAnnounceText} description="The message shown above the header." />
         {announceText && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
-            <Input label="Badge pill text" placeholder="Festive Drop 2026" value={announceBadge} onValueChange={setAnnounceBadge} />
-            <Input label="Link text" placeholder="Explore Drops" value={announceLinkLabel} onValueChange={setAnnounceLinkLabel} />
-            <Input label="Link URL" placeholder="#categories" value={announceLink} onValueChange={setAnnounceLink} />
+            <Input labelPlacement="outside" label="Badge pill text" placeholder="Festive Drop 2026" value={announceBadge} onValueChange={setAnnounceBadge} />
+            <Input labelPlacement="outside" label="Link text" placeholder="Explore Drops" value={announceLinkLabel} onValueChange={setAnnounceLinkLabel} />
+            <Input labelPlacement="outside" label="Link URL" placeholder="#categories" value={announceLink} onValueChange={setAnnounceLink} />
           </div>
         )}
         <Input
           type="number"
+          labelPlacement="outside"
           label="Hero carousel seconds (auto-slide interval)"
           min={2}
           max={30}
@@ -5583,14 +6250,14 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-gray-800 dark:text-slate-200">Floating trending badge</p>
-              <p className="text-xs text-gray-400 dark:text-slate-500">Small "Trending Item" card floating on the banner. Turn off to hide on your store.</p>
+              <p className="text-xs text-gray-400 dark:text-slate-500">Small &quot;Trending Item&quot; card floating on the banner. Turn off to hide on your store.</p>
             </div>
             <Switch isSelected={pillEnabled} onValueChange={setPillEnabled} color="primary" />
           </div>
           {pillEnabled && (
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input label="Top line" placeholder="e.g. Trending Item" value={pillTop} onValueChange={setPillTop} />
-              <Input label="Bottom line" placeholder="e.g. Rated 4.9 ★ by customers" value={pillBottom} onValueChange={setPillBottom} />
+              <Input labelPlacement="outside" label="Top line" placeholder="e.g. Trending Item" value={pillTop} onValueChange={setPillTop} />
+              <Input labelPlacement="outside" label="Bottom line" placeholder="e.g. Rated 4.9 ★ by customers" value={pillBottom} onValueChange={setPillBottom} />
             </div>
           )}
         </div>
@@ -5621,7 +6288,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
             <div className="space-y-2">
               <label className="flex items-center gap-2 px-4 h-10 bg-gray-900 dark:bg-white/10 text-white text-xs font-bold rounded-xl cursor-pointer hover:bg-gray-700 transition-colors">
                 <FiBox size={14} />
-                {slide.uploading ? "Uploading…" : "Upload Image"}
+                {slide.uploading ? "Uploading..." : "Upload Image"}
                 <input type="file" accept="image/*" className="hidden" onChange={(e) => handleUpload(slide.id, e)} disabled={slide.uploading} />
               </label>
               <button type="button" onClick={() => toggleMediaPicker(slide.id)} className="flex items-center gap-2 px-3 h-9 rounded-lg border border-primary/20 text-xs font-semibold text-primary hover:bg-primary/5">
@@ -5636,7 +6303,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           </div>
           {mediaPickerSlide === slide.id && (
             <div className="rounded-xl border border-gray-100 p-3 dark:border-white/10">
-              {mediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images…</p> : mediaError ? <p role="alert" className="py-5 text-center text-sm text-rose-600">{mediaError}</p> : mediaItems.length ? (
+              {mediaLoading ? <p className="py-5 text-center text-sm text-gray-500">Loading images...</p> : mediaError ? <p role="alert" className="py-5 text-center text-sm text-rose-600">{mediaError}</p> : mediaItems.length ? (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {mediaItems.map((image) => <button type="button" key={image.url} onClick={() => { updateSlide(slide.id, { image: image.url }); setMediaPickerSlide(null); }} className={`overflow-hidden rounded-lg border-2 ${slide.image === image.url ? "border-primary" : "border-transparent"}`} title={image.filename}>
                     <img src={image.url} alt={image.altText ?? image.filename} className="h-20 w-full object-cover" />
@@ -5647,14 +6314,14 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Badge" placeholder="e.g. নতুন কালেকশন" value={slide.badge} onValueChange={(v) => updateSlide(slide.id, { badge: v })} />
-            <Input label="Title (first line)" placeholder="Objects for" value={slide.title} onValueChange={(v) => updateSlide(slide.id, { title: v })} />
-            <Input className="sm:col-span-2" label="Title (accent line)" placeholder="a softer daily life." value={slide.accent} onValueChange={(v) => updateSlide(slide.id, { accent: v })} />
-            <Textarea className="sm:col-span-2" label="Subtitle" minRows={2} placeholder="Thoughtfully curated premium pieces…" value={slide.subtitle} onValueChange={(v) => updateSlide(slide.id, { subtitle: v })} />
-            <Input label="Primary button text" placeholder="Explore Collection" value={slide.buttonLabel} onValueChange={(v) => updateSlide(slide.id, { buttonLabel: v })} />
-            <Input label="Primary button link" placeholder="#shop or /products/slug or https://…" value={slide.buttonLink} onValueChange={(v) => updateSlide(slide.id, { buttonLink: v })} />
-            <Input label="Secondary button text" placeholder="Shop by Category" value={slide.secondaryLabel} onValueChange={(v) => updateSlide(slide.id, { secondaryLabel: v })} />
-            <Input label="Secondary button link" placeholder="#categories" value={slide.secondaryLink} onValueChange={(v) => updateSlide(slide.id, { secondaryLink: v })} />
+            <Input labelPlacement="outside" label="Badge" placeholder="e.g. নতুন কালেকশন" value={slide.badge} onValueChange={(v) => updateSlide(slide.id, { badge: v })} />
+            <Input labelPlacement="outside" label="Title (first line)" placeholder="Objects for" value={slide.title} onValueChange={(v) => updateSlide(slide.id, { title: v })} />
+            <Input labelPlacement="outside" className="sm:col-span-2" label="Title (accent line)" placeholder="a softer daily life." value={slide.accent} onValueChange={(v) => updateSlide(slide.id, { accent: v })} />
+            <Textarea className="sm:col-span-2" label="Subtitle" minRows={2} placeholder="Thoughtfully curated premium pieces..." value={slide.subtitle} onValueChange={(v) => updateSlide(slide.id, { subtitle: v })} />
+            <Input labelPlacement="outside" label="Primary button text" placeholder="Explore Collection" value={slide.buttonLabel} onValueChange={(v) => updateSlide(slide.id, { buttonLabel: v })} />
+            <Input labelPlacement="outside" label="Primary button link" placeholder="#shop or /products/slug or https://..." value={slide.buttonLink} onValueChange={(v) => updateSlide(slide.id, { buttonLink: v })} />
+            <Input labelPlacement="outside" label="Secondary button text" placeholder="Shop by Category" value={slide.secondaryLabel} onValueChange={(v) => updateSlide(slide.id, { secondaryLabel: v })} />
+            <Input labelPlacement="outside" label="Secondary button link" placeholder="#categories" value={slide.secondaryLink} onValueChange={(v) => updateSlide(slide.id, { secondaryLink: v })} />
           </div>
         </div>
       ))}
@@ -5673,7 +6340,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           onClick={submit}
           className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors"
         >
-          {saving ? "Saving…" : "Save Hero Banners"}
+          {saving ? "Saving..." : "Save Hero Banners"}
         </button>
         {!enabled && <span className="text-xs text-gray-400">Hero banner is currently hidden.</span>}
         <span className="text-xs text-gray-400">{slides.length} banner{slides.length !== 1 ? "s" : ""}</span>
@@ -5683,11 +6350,29 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
 }
 
 /* ==================== DELIVERY ==================== */
+function SecretRevealInput({ name, label, scope, field, saved }: { name: string; label: string; scope: string; field: string; saved?: string }) {
+  const [value, setValue] = useState("");
+  const [revealed, setRevealed] = useState(false);
+  const hasSaved = Boolean(saved);
+  const hint = scope === "payments" ? "Find this credential in the matching gateway merchant dashboard/API credential page." : scope === "courier" ? "Find this credential in the courier provider's merchant API settings." : scope === "storage" ? "Find this key in your object storage access management page." : "Find this password in your mailbox provider's SMTP setup settings.";
+  async function reveal() {
+    if (revealed) { setRevealed(false); return; }
+    if (!value && hasSaved) {
+      try { const response = await fetch(`/api/admin/config/reveal/${scope}/${field.replaceAll(".", "-")}`, { cache: "no-store" }); const data = await response.json(); if (!response.ok) throw new Error(data.error); setValue(data.value); }
+      catch (error) { toast.error(error instanceof Error ? error.message : "Could not reveal saved secret"); return; }
+    }
+    setRevealed(true);
+  }
+  return <div className="space-y-1"><Input labelPlacement="outside" name={name} label={label} value={value} onValueChange={setValue} type={revealed ? "text" : "password"} placeholder={hasSaved ? "Saved secret (leave blank to keep)" : "Enter secret"} /><Button type="button" size="sm" variant="light" className="min-h-10" onPress={reveal}>{revealed ? "Hide secret" : hasSaved ? "Reveal saved secret" : "Show entry"}</Button><p className="text-xs text-gray-500">{hint} Stored encrypted. Leave blank to keep the saved value.</p></div>;
+}
+
 function DeliverySettings({ save, saving, config, token }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config; token: string }) {
   const [steadfast, setSteadfast] = useState(Boolean(config.courierConfig?.steadfast?.enabled));
   const [pathao, setPathao] = useState(Boolean(config.courierConfig?.pathao?.enabled));
   const [redx, setRedx] = useState(Boolean(config.courierConfig?.redx?.enabled));
   const [testSending, setTestSending] = useState(false);
+  const [courierTest, setCourierTest] = useState("");
+  const [deliveryError, setDeliveryError] = useState("");
   const [shippingOptions, setShippingOptions] = useState<{ id: string; name: string; charge: string }[]>(
     (config.shippingConfig?.options ?? []).map((option, index) => ({ id: option.id ?? `shipping-${index}`, name: option.name ?? "", charge: option.charge != null ? String(option.charge) : "" })),
   );
@@ -5695,19 +6380,36 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
+    setDeliveryError("");
+    const host = String(f.get("emailHost") ?? "").trim();
+    const port = Number(f.get("emailPort"));
+    const fromEmail = String(f.get("fromEmail") ?? "").trim();
+    if (host && (!Number.isInteger(port) || port < 1 || port > 65535)) { setDeliveryError("SMTP port must be between 1 and 65535."); toast.error("SMTP port must be between 1 and 65535."); return; }
+    if (host && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) { setDeliveryError("Enter a valid sender email address."); toast.error("Enter a valid sender email address."); return; }
+    if (shippingOptions.some((option) => option.name.trim() && (!Number.isFinite(Number(option.charge)) || Number(option.charge) < 0 || Number(option.charge) > 100000))) { setDeliveryError("Each shipping charge must be between 0 and 100,000 BDT."); return; }
     save({
-      emailConfig: f.get("emailHost")
-        ? { host: f.get("emailHost"), port: Number(f.get("emailPort")), user: f.get("emailUser"), pass: f.get("emailPass"), fromEmail: f.get("fromEmail") }
+      emailConfig: host
+        ? { host, port, user: f.get("emailUser"), pass: f.get("emailPass"), fromEmail }
         : undefined,
       courierConfig: {
         steadfast: { enabled: steadfast, apiKey: f.get("steadfastKey") || undefined, secretKey: f.get("steadfastSecret") || undefined },
-        pathao: { enabled: pathao, clientId: f.get("pathaoId") || undefined, clientSecret: f.get("pathaoSecret") || undefined, clientEmail: f.get("pathaoEmail") || undefined },
+        pathao: { enabled: pathao, mode: f.get("pathaoMode") || "sandbox", clientId: f.get("pathaoId") || undefined, clientSecret: f.get("pathaoSecret") || undefined, clientEmail: f.get("pathaoEmail") || undefined, password: f.get("pathaoPassword") || undefined },
         redx: { enabled: redx, apiKey: f.get("redxKey") || undefined },
       },
       shippingConfig: {
         options: shippingOptions.filter((option) => option.name.trim()).map((option) => ({ ...option, name: option.name.trim(), charge: Number(option.charge) || 0 })),
       },
     });
+  }
+
+  async function testCourier(provider: "steadfast" | "pathao" | "redx") {
+    setCourierTest(`${provider}:testing`);
+    try {
+      const response = await fetch(apiUrl + "/api/admin/test-courier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Courier connection failed");
+      setCourierTest(`${provider}:${data.message}`); toast.success(data.message);
+    } catch (error) { const message = error instanceof Error ? error.message : "Courier connection failed"; setCourierTest(`${provider}:${message}`); toast.error(message); }
   }
 
   function ToggleRow({ label, description, selected, onChange, children }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void; children?: React.ReactNode }) {
@@ -5727,14 +6429,15 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
 
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
+      {deliveryError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deliveryError}</p>}
       <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Email SMTP</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input name="emailHost" label="SMTP Host" placeholder="smtp.gmail.com" defaultValue={config.emailConfig?.host ?? ""} />
-          <Input name="emailPort" type="number" label="SMTP Port" defaultValue={config.emailConfig ? String(config.emailConfig.port) : "587"} />
-          <Input name="emailUser" label="SMTP User" defaultValue={config.emailConfig?.user ?? ""} />
-          <Input name="emailPass" type="password" label="SMTP Password" defaultValue={config.emailConfig?.pass ?? ""} />
-          <Input className="sm:col-span-2" name="fromEmail" type="email" label="Sender Email" defaultValue={config.emailConfig?.fromEmail ?? ""} />
+          <Input labelPlacement="outside" name="emailHost" label="SMTP Host" placeholder="smtp.gmail.com" defaultValue={config.emailConfig?.host ?? ""} description="Find the SMTP hostname in your email provider's mail client settings." />
+          <Input labelPlacement="outside" name="emailPort" type="number" min={1} max={65535} label="SMTP Port" defaultValue={config.emailConfig ? String(config.emailConfig.port) : "587"} description="Use the port provided by your email host, commonly 465 or 587." />
+          <Input labelPlacement="outside" name="emailUser" label="SMTP User" defaultValue={config.emailConfig?.user ?? ""} description="Usually the full mailbox email address." />
+          <SecretRevealInput name="emailPass" label="SMTP Password" scope="email" field="pass" saved={config.emailConfig?.pass} />
+          <Input labelPlacement="outside" className="sm:col-span-2" name="fromEmail" type="email" label="Sender Email" defaultValue={config.emailConfig?.fromEmail ?? ""} description="Must be an address permitted by your SMTP account." />
         </div>
         <button
           type="button"
@@ -5772,20 +6475,28 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         <div className="space-y-1">
           <ToggleRow label="Steadfast Courier API" description="Automate order shipments via Steadfast Courier." selected={steadfast} onChange={setSteadfast}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input name="steadfastKey" label="API Key" defaultValue={config.courierConfig?.steadfast?.apiKey ?? ""} />
-              <Input name="steadfastSecret" type="password" label="Secret Key" defaultValue={config.courierConfig?.steadfast?.secretKey ?? ""} />
+              <SecretRevealInput name="steadfastKey" label="API Key" scope="courier" field="steadfast.apiKey" saved={config.courierConfig?.steadfast?.apiKey} />
+              <SecretRevealInput name="steadfastSecret" label="Secret Key" scope="courier" field="steadfast.secretKey" saved={config.courierConfig?.steadfast?.secretKey} />
+              <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("steadfast")}>Test Steadfast connection</Button>
+              {courierTest.startsWith("steadfast:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(10)}</p>}
             </div>
           </ToggleRow>
           <ToggleRow label="Pathao Courier API" description="Automate order shipments via Pathao Logistics." selected={pathao} onChange={setPathao}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input name="pathaoId" label="Client ID" defaultValue={config.courierConfig?.pathao?.clientId ?? ""} />
-              <Input name="pathaoEmail" label="Client Email" defaultValue={config.courierConfig?.pathao?.clientEmail ?? ""} />
-              <Input name="pathaoSecret" type="password" label="Client Secret" defaultValue={config.courierConfig?.pathao?.clientSecret ?? ""} />
+              <Select name="pathaoMode" label="API mode" defaultSelectedKeys={[config.courierConfig?.pathao?.mode ?? "sandbox"]}><SelectItem key="sandbox">Sandbox</SelectItem><SelectItem key="live">Live</SelectItem></Select>
+              <Input labelPlacement="outside" name="pathaoId" label="Client ID" defaultValue={config.courierConfig?.pathao?.clientId ?? ""} description="Find credentials in the Pathao merchant API portal." />
+              <Input labelPlacement="outside" name="pathaoEmail" type="email" label="Account Email" defaultValue={config.courierConfig?.pathao?.clientEmail ?? ""} />
+              <SecretRevealInput name="pathaoSecret" label="Client Secret" scope="courier" field="pathao.clientSecret" saved={config.courierConfig?.pathao?.clientSecret} />
+              <SecretRevealInput name="pathaoPassword" label="Account Password" scope="courier" field="pathao.password" saved={config.courierConfig?.pathao?.password} />
+              <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("pathao")}>Test Pathao connection</Button>
+              {courierTest.startsWith("pathao:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(7)}</p>}
             </div>
           </ToggleRow>
           <ToggleRow label="RedX Courier API" description="Automate order shipments via RedX." selected={redx} onChange={setRedx}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input name="redxKey" label="API Key" defaultValue={config.courierConfig?.redx?.apiKey ?? ""} />
+              <SecretRevealInput name="redxKey" label="API Access Token" scope="courier" field="redx.apiKey" saved={config.courierConfig?.redx?.apiKey} />
+              <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("redx")}>Test RedX connection</Button>
+              {courierTest.startsWith("redx:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(5)}</p>}
             </div>
           </ToggleRow>
         </div>
@@ -5796,8 +6507,8 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">Add named delivery choices and charges for customers to select at checkout.</p>
         <div className="space-y-3 mb-5">
           {shippingOptions.map((option, index) => <div key={option.id} className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto] gap-3 items-end">
-            <Input label="Option name shown at checkout" placeholder="Inside Dhaka" value={option.name} onValueChange={(name) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, name } : item))} />
-            <Input type="number" min={0} label="Charge (৳)" value={option.charge} onValueChange={(charge) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, charge } : item))} />
+            <Input labelPlacement="outside" label="Option name shown at checkout" placeholder="Inside Dhaka" value={option.name} onValueChange={(name) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, name } : item))} />
+            <Input labelPlacement="outside" type="number" min={0} label="Charge (৳)" value={option.charge} onValueChange={(charge) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, charge } : item))} />
             <button type="button" onClick={() => setShippingOptions((prev) => prev.filter((_, i) => i !== index))} className="h-10 px-3 text-sm font-semibold text-danger hover:bg-danger/5 rounded-xl">Remove</button>
           </div>)}
           <button type="button" onClick={() => setShippingOptions((prev) => [...prev, { id: `shipping-${Date.now()}`, name: "", charge: "" }])} className="inline-flex items-center gap-1.5 px-4 h-9 text-sm font-semibold text-primary border border-primary/30 rounded-xl hover:bg-primary/5 transition">+ Add Shipping Option</button>
@@ -5807,7 +6518,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
       <FailedEmails token={token} />
 
       <button type="submit" className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-        {saving ? "Saving…" : "Save Delivery Settings"}
+        {saving ? "Saving..." : "Save Delivery Settings"}
       </button>
     </form>
   );
@@ -5898,14 +6609,18 @@ type MediaItem = { id: string; url: string; filename: string; size: number; modi
 
 function MediaLibrary({ token }: { token: string }) {
   const [items, setItems] = useState<MediaItem[]>([]);
+  const [mediaPage, setMediaPage] = useState(1);
+  const [mediaHasMore, setMediaHasMore] = useState(false);
+  const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const refresh = async () => {
-    const response = await api("/api/admin/media", token);
+  const refresh = async (page = 1, append = false) => {
+    const response = await api(`/api/admin/media?page=${page}&limit=40`, token);
     if (!response.ok) throw new Error((await response.json()).error ?? "Could not load media");
-    setItems(await response.json());
+    const result = await response.json();
+    setItems((current) => append ? [...current, ...result.items] : result.items); setMediaPage(page); setMediaHasMore(Boolean(result.hasMore));
   };
   useEffect(() => { refresh().catch((error) => toast.error(error.message)).finally(() => setLoading(false)); }, []);
 
@@ -5955,22 +6670,23 @@ function MediaLibrary({ token }: { token: string }) {
   return <section className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-5">
       <div><h2 className="font-display text-xl font-bold text-gray-900 dark:text-white">Media Library</h2><p className="mt-1 text-sm text-gray-500 dark:text-slate-400">{selectedId ? "Image details" : `${items.length} images`}</p></div>
-      <div className="flex items-center gap-2">{selectedId && <button type="button" onClick={() => setSelectedId(null)} className="h-10 rounded-xl border border-gray-200 px-3 text-sm font-semibold dark:border-white/10">← All images</button>}<label className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-white sm:px-4 ${uploading ? "pointer-events-none opacity-60" : ""}`}><FiUpload />{uploading ? "Uploading…" : "Upload"}<input type="file" accept="image/*" multiple className="hidden" onChange={upload} disabled={uploading} /></label></div>
+      <div className="flex items-center gap-2">{selectedId && <button type="button" onClick={() => setSelectedId(null)} className="h-10 rounded-xl border border-gray-200 px-3 text-sm font-semibold dark:border-white/10">← All images</button>}<label className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-white sm:px-4 ${uploading ? "pointer-events-none opacity-60" : ""}`}><FiUpload />{uploading ? "Uploading..." : "Upload"}<input type="file" accept="image/*" multiple className="hidden" onChange={upload} disabled={uploading} /></label></div>
     </div>
-    {loading ? <p className="p-8 text-center text-sm text-gray-500">Loading media…</p> : !items.length ? <div className="rounded-2xl border border-dashed border-gray-300 p-12 text-center text-sm text-gray-500 dark:border-white/10">No images yet. Upload an image here or add one while editing a product.</div> :
+    {loading ? <p className="p-8 text-center text-sm text-gray-500">Loading media...</p> : !items.length ? <div className="rounded-2xl border border-dashed border-gray-300 p-12 text-center text-sm text-gray-500 dark:border-white/10">No images yet. Upload an image here or add one while editing a product.</div> :
       <div className={selectedId ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6"}>{items.filter((item) => !selectedId || item.id === selectedId).map((item) => <article key={item.id} onClick={() => !selectedId && setSelectedId(item.id)} onKeyDown={(event) => { if (!selectedId && (event.key === "Enter" || event.key === " ")) setSelectedId(item.id); }} role="button" tabIndex={0} className={`overflow-hidden border border-gray-100 bg-white dark:border-white/6 dark:bg-white/4 ${selectedId ? "rounded-2xl" : "aspect-square cursor-pointer rounded-xl p-1.5 transition hover:border-primary hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary sm:rounded-2xl sm:p-2"}`}>
         <div className={selectedId ? "grid min-w-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]" : "h-full w-full"}>
           <div className={`flex items-center justify-center bg-gray-50 dark:bg-black/20 ${selectedId ? "min-h-56 p-4 sm:min-h-80" : "h-full w-full rounded-lg p-1"}`}><img src={item.url} alt={selectedId ? item.altText || item.filename : ""} loading="lazy" className={selectedId ? "max-h-[55vh] max-w-full rounded-lg object-contain" : "h-full w-full rounded-lg object-contain"} /></div>
           <div className={`${selectedId ? "space-y-3 p-4 sm:p-6" : "hidden"}`}>
             <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-gray-800 dark:text-slate-100" title={item.filename}>{item.filename}</p><p className="text-xs text-gray-400">{(item.size / 1024).toFixed(1)} KB · {new Date(item.modifiedAt).toLocaleDateString()}</p></div><button type="button" onClick={() => remove(item)} disabled={busy === item.id} aria-label="Delete image" className="rounded-lg p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-50"><FiTrash2 /></button></div>
             <div className="flex gap-2"><input readOnly value={item.url} className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-2 text-xs text-gray-600 dark:border-white/10 dark:bg-black/20 dark:text-slate-300" /><button type="button" onClick={() => copy(item.url)} title="Copy image URL" className="rounded-lg border border-gray-200 px-3 text-primary hover:bg-primary/5 dark:border-white/10"><FiCopy /></button></div>
-            <Input size="sm" label="Title" value={item.title ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, title: value } : entry))} />
-            <Input size="sm" label="Alt text" value={item.altText ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, altText: value } : entry))} />
+            <Input labelPlacement="outside" size="sm" label="Title" value={item.title ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, title: value } : entry))} />
+            <Input labelPlacement="outside" size="sm" label="Alt text" value={item.altText ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, altText: value } : entry))} />
             <Textarea size="sm" label="Description" minRows={2} value={item.description ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, description: value } : entry))} />
-            <button type="button" onClick={() => save(item)} disabled={busy === item.id} className="h-9 rounded-lg bg-primary px-4 text-xs font-bold text-white disabled:opacity-50">{busy === item.id ? "Saving…" : "Save details"}</button>
+            <button type="button" onClick={() => save(item)} disabled={busy === item.id} className="h-9 rounded-lg bg-primary px-4 text-xs font-bold text-white disabled:opacity-50">{busy === item.id ? "Saving..." : "Save details"}</button>
           </div>
         </div>
       </article>)}</div>}
+    {mediaHasMore && <button type="button" disabled={mediaLoadingMore} onClick={async () => { setMediaLoadingMore(true); try { await refresh(mediaPage + 1, true); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not load media"); } finally { setMediaLoadingMore(false); } }} className="min-h-11 w-full rounded-xl border text-sm font-semibold">{mediaLoadingMore ? "Loading…" : "Load more media"}</button>}
   </section>;
 }
 
@@ -6021,24 +6737,24 @@ function StorageSettings({ save, saving, configured, storage }: {
 
         {provider === "local" ? (
           <div className="grid grid-cols-1 gap-4">
-            <Input isRequired name="folderPath" label="Absolute Upload Folder Path" placeholder="/home/hosting-user/domains/your-domain/uploads/products" defaultValue={storage?.folderPath ?? ""} />
+            <Input labelPlacement="outside" isRequired name="folderPath" label="Absolute Upload Folder Path" placeholder="/home/hosting-user/domains/your-domain/uploads/products" defaultValue={storage?.folderPath ?? ""} description="Choose a writable persistent folder in your hosting control panel, outside the app deployment folder." />
             <p className="text-xs text-gray-500 dark:text-slate-400">Use a writable absolute folder outside public_html and the app deployment folder, so deploys do not replace uploaded images.</p>
-            <Input isRequired name="publicBaseUrl" label="Public Base URL" placeholder="https://your-domain.com/uploads/products" defaultValue={storage?.publicBaseUrl ?? ""} />
-            <p className="text-xs text-gray-500 dark:text-slate-400">Use this site's HTTPS URL ending in /uploads/products. The app serves files from the absolute folder above.</p>
+            <Input labelPlacement="outside" isRequired type="url" name="publicBaseUrl" label="Public Base URL" placeholder="https://your-domain.com/uploads/products" defaultValue={storage?.publicBaseUrl ?? ""} description="Public HTTPS URL for uploaded images; must end in /uploads/products." />
+            <p className="text-xs text-gray-500 dark:text-slate-400">Use this site&apos;s HTTPS URL ending in /uploads/products. The app serves files from the absolute folder above.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input className="sm:col-span-2" name="endpoint" label="Endpoint URL" defaultValue={storage?.endpoint ?? ""} />
-            <Input name="region" label="Region" defaultValue={storage?.region ?? ""} />
-            <Input name="bucket" label="Bucket Name" defaultValue={storage?.bucket ?? ""} />
-            <Input name="accessKeyId" label="Access Key ID" defaultValue={storage?.accessKeyId ?? ""} />
-            <Input name="secretAccessKey" type="password" label="Secret Access Key" defaultValue={storage?.secretAccessKey ?? ""} />
-            <Input name="objPublicUrl" label="Public Base URL (Optional)" defaultValue={storage?.publicBaseUrl ?? ""} />
+            <Input labelPlacement="outside" className="sm:col-span-2" type="url" name="endpoint" label="Endpoint URL" defaultValue={storage?.endpoint ?? ""} description="Copy the S3-compatible endpoint from your object storage console." />
+            <Input labelPlacement="outside" name="region" label="Region" defaultValue={storage?.region ?? ""} description="Use the region shown for the bucket." />
+            <Input labelPlacement="outside" name="bucket" label="Bucket Name" defaultValue={storage?.bucket ?? ""} description="Enter the exact bucket name from the storage console." />
+            <Input labelPlacement="outside" name="accessKeyId" label="Access Key ID" defaultValue={storage?.accessKeyId ?? ""} description="Create or copy an access key in storage access management." />
+            <SecretRevealInput name="secretAccessKey" label="Secret Access Key" scope="storage" field="secretAccessKey" saved={storage?.secretAccessKey} />
+            <Input labelPlacement="outside" type="url" name="objPublicUrl" label="Public Base URL (Optional)" defaultValue={storage?.publicBaseUrl ?? ""} description="Public URL configured for this bucket, if enabled." />
           </div>
         )}
 
         <button type="submit" className="mt-6 px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-          {saving ? "Saving…" : "Save Storage Settings"}
+          {saving ? "Saving..." : "Save Storage Settings"}
         </button>
       </div>
     </form>
@@ -6110,14 +6826,14 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input label="Label" value={fields[key].label} onValueChange={(v) => setField(key, { label: v })} />
-              <Input label="Placeholder" value={fields[key].placeholder} onValueChange={(v) => setField(key, { placeholder: v })} />
+              <Input labelPlacement="outside" label="Label" value={fields[key].label} onValueChange={(v) => setField(key, { label: v })} />
+              <Input labelPlacement="outside" label="Placeholder" value={fields[key].placeholder} onValueChange={(v) => setField(key, { placeholder: v })} />
             </div>
           </div>
         ))}
 
         <button type="submit" className="mt-6 px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-          {saving ? "Saving…" : "Save Checkout Form"}
+          {saving ? "Saving..." : "Save Checkout Form"}
         </button>
       </div>
     </form>

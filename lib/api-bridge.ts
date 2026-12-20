@@ -31,7 +31,7 @@ export type Upstream = {
 let apiHandle: Promise<Server> | null = null;
 const isWindows = process.platform === "win32";
 const socketPath = isWindows ? null : path.join(os.tmpdir(), `epic-store-${process.pid}.sock`);
-let activePort = Number(process.env.API_BRIDGE_PORT || 41235);
+const activePort = Number(process.env.API_BRIDGE_PORT || 41235);
 
 async function loadApiApp() {
   const apiModule = await import("../api/server");

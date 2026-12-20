@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Viewport } from "next";
 import type { CSSProperties } from "react";
 import { Toaster } from "react-hot-toast";
 import { MarketingScripts, type PublicTrackingSettings } from "../components/marketing-scripts";
@@ -6,6 +7,7 @@ import { StoreBottomNav } from "../components/store-bottom-nav";
 import { SiteHeader } from "../components/site-header";
 import { StoreChatWidget } from "../components/store-chat-widget";
 import { StoreTheme } from "../components/store-theme";
+import { OrderSourceTracker } from "../components/order-source-tracker";
 import { internalApiUrl } from "../lib/internal-api";
 import "./globals.css";
 
@@ -16,6 +18,13 @@ export const metadata: Metadata = {
     template: "%s | আমাদের স্টোর",
   },
   description: "সেরা মানের পণ্য সংগ্রহ করুন। দ্রুত ডেলিভারি, নিরাপদ পেমেন্ট এবং সহজ রিটার্ন পলিসি।",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#4f46e5",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 type ThemeSettings = { primaryColor?: string; secondaryColor?: string; font?: string };
@@ -71,6 +80,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         {tracking?.googleSiteVerification ? <meta name="google-site-verification" content={tracking.googleSiteVerification} /> : null}
         {tracking?.fbDomainVerification ? <meta name="facebook-domain-verification" content={tracking.fbDomainVerification} /> : null}
         <link rel="apple-touch-icon" href="/icon-192.png" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="YesFashion Admin" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -81,6 +93,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body style={style}>
         <Toaster position="top-center" toastOptions={{ duration: 3000, style: { borderRadius: '12px', background: '#0f172a', color: '#fff' } }} />
         <StoreTheme />
+        <OrderSourceTracker />
         <SiteHeader />
         {children}
         <StoreBottomNav />

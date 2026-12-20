@@ -22,11 +22,16 @@ process.env.UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(rootDir, "public"
 const compiledApi = path.join(rootDir, "dist", "server.js");
 
 function loadApiApp() {
-  if (dev) return require("./api/server.ts").default;
+  let apiModule;
+  if (dev) apiModule = require("./api/server.ts");
+  else {
   if (!fs.existsSync(compiledApi)) {
     throw new Error("dist/server.js is missing. Run `npm run build` before `npm start`.");
   }
-  return require(compiledApi).default;
+    apiModule = require(compiledApi);
+  }
+  apiModule.startBackgroundJobs?.();
+  return apiModule.default;
 }
 
 function loadPrisma() {
