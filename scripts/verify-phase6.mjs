@@ -40,10 +40,10 @@ function run(cmd, argv, env = {}) {
 
 async function record(id, status, evidence) {
   const current = (await readFile(progressPath, "utf8"));
-  const row = new RegExp(`^\\| ${id} \\| (TODO|PASS|FAIL|NOT VERIFIED) \\|.*$`, "m");
+  const row = new RegExp(`^\\| ${id} \\| ([^|]+) \\| (TODO|PASS|FAIL|NOT VERIFIED) \\| ([^|]+) \\| ([^|]+) \\|$`, "m");
   const safe = redact(JSON.stringify(evidence)).replaceAll("|", "/").slice(0, 600);
   if (!row.test(current)) throw new Error(`Missing progress row ${id}`);
-  const updated = current.replace(row, `| ${id} | ${status} | ${safe} | ${execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim()} |`);
+  const updated = current.replace(row, (_line, name) => `| ${id} | ${name.trim()} | ${status} | ${safe} | ${execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim()} |`);
   await writeFile(progressPath, updated, "utf8");
   if (!noCommit) {
     execFileSync("git", ["add", "docs/phase6-progress.md"]);
