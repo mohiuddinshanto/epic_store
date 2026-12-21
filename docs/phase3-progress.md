@@ -16,7 +16,7 @@ Statuses below track the required automated Phase 3 runner results. Evidence fro
 
 | ID | Status | Exact proof command | Last evidence | Commit |
 |---|---|---|---|---|
-| M1 Local to Local restore CLI | FAIL | `node scripts/test-restore-cli-matrix.mjs --case=M1 --confirm-db=phase3_m1_test` with disposable URL override | Restore CLI returned success; harness comparison failed because it compared numeric target counts to manifest `{source, exported}` objects. Correcting the harness and rerunning on a fresh clone. | 9ee52c2 |
+| M1 Local to Local restore CLI | PASS | `node scripts/test-restore-cli-matrix.mjs --case=M1 --confirm-db=phase3_m1_test` with `DATABASE_URL` overridden in process | Fresh clone; 35 tables / 1,469 rows; app status 200; restored image status 200; settings verified; archive SHA-256 `ecd87235826bd346e924adbf1d2b91eafb2e98a422d10ed1038c064aaceb1cc7`; restore 2,187 ms; peak RSS 79 MiB | pending |
 | M2 Local to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M2` | Not yet run in this runner | 80149749 |
 | M3 S3 to Local restore CLI | TODO | `npm run verify:phase3 -- --only M3` | Not yet run in this runner | 80149749 |
 | M4 S3 to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M4` | Not yet run in this runner | 80149749 |
