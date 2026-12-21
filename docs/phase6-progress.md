@@ -6,7 +6,7 @@ Phase 6 closes with a 100k local end-to-end restore drill, the Local/S3 emulator
 
 | ID | Check | Status | Evidence | Commit |
 |---|---|---|---|---|
-| E1 | 100,000-order Local backup and restore drill, three consecutive runs | TODO | pending | pending |
+| E1 | 100,000-order Local backup and restore drill, three consecutive runs | PASS | {"runs":[{"targetDb":"phase6_verify_test","tablesMatched":33,"totalMatchedRows":1598662,"orders":100000,"archiveBytes":29162402,"backupMs":40735,"backupPeakRssMiB":92.2,"restoreMs":146173,"restorePeakRssMiB":103.8,"dashboard":200,"ordersList":200,"orderSearch":200},{"targetDb":"phase6_verify_test","tablesMatched":33,"totalMatchedRows":1598662,"orders":100000,"archiveBytes":29162402,"backupMs":38925,"backupPeakRssMiB":90.9,"restoreMs":145507,"restorePeakRssMiB":102.8,"dashboard":200,"ordersList":200,"orderSearch":200},{"targetDb":"phase6_verify_test","tablesMatched":33,"totalMatchedRows":159866 | 0e30198 |
 | E2 | Local/S3 emulator migration matrix M1-M4 | TODO | pending | pending |
 | B1 | API and Next production builds | TODO | pending | pending |
 | A1 | Branch diff and npm audit review | TODO | pending | pending |
