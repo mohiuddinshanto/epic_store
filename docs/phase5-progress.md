@@ -6,7 +6,7 @@ Branch: `backup-system`
 
 | ID | Status | Exact proof command | Last evidence | Commit |
 |---|---|---|---|---|
-| UI1 Auth matrix (401 anon, 403 staff, 200 admin) on every route | TODO | `node scripts/verify-phase5.mjs --only UI1 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI1 Auth matrix (401 anon, 403 staff, 200 admin) on every route | PASS | `node scripts/verify-phase5.mjs --only UI1 --confirm-db=phase5_verify_test` | {"status":"PASS","check":"UI1","database":"phase5_verify_test","UI1":{"routesChecked":8,"anonAll401":true,"staffAll403":true,"admin200":true}} | c9c1b13 |
 | UI2 Path traversal and outside allow-list rejected | TODO | `node scripts/verify-phase5.mjs --only UI2 --confirm-db=phase5_verify_test` | Not yet run | pending |
 | UI3 Invalid/corrupt/malicious archives rejected with no change | TODO | `node scripts/verify-phase5.mjs --only UI3 --confirm-db=phase5_verify_test` | Not yet run | pending |
 | UI4 Kill server during backup; restart marks interrupted & cleans temp | TODO | `node scripts/verify-phase5.mjs --only UI4 --confirm-db=phase5_verify_test` | Not yet run | pending |
