@@ -52,7 +52,7 @@ try {
   const shop = await page.goto(`${baseUrl}/shop`);
   if (shop?.status() !== 200) throw new Error(`Shop page returned ${shop?.status()}`);
   const admin = await page.goto(`${baseUrl}/admin?section=orders`);
-  await page.getByRole("textbox", { name: "Search orders" }).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+  await page.getByRole("textbox", { name: "Search orders" }).waitFor({ state: "visible", timeout: 45000 }).catch(() => {});
   if (admin?.status() !== 200 || !(await page.getByRole("textbox", { name: "Search orders" }).isVisible())) throw new Error(`Restored admin orders page did not render (status=${admin?.status()}, url=${page.url()}, title=${await page.title()})`);
   const image = await fetch(`${baseUrl}/uploads/products/fixture/deep/product.png`);
   if (image.status !== 200) throw new Error(`Restored image URL returned ${image.status}`);

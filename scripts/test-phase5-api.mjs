@@ -2,7 +2,7 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -99,7 +99,17 @@ async function seedUsers() {
   await conn.query("INSERT INTO User (id, name, email, passwordHash, role, staffType, createdAt, updatedAt) VALUES (?, 'P5 Staff', ?, ?, 'STAFF', 'ORDER_MANAGER', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [staffId, staffEmail, await bcrypt.hash(staffPass, 6)]);
   await conn.query("INSERT INTO Session (id, userId, token, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [`s_${adminId}`, adminId, adminToken]);
   await conn.query("INSERT INTO Session (id, userId, token, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [`s_${staffId}`, staffId, staffToken]);
-  await conn.query("UPDATE StoreConfig SET isOnboarded=1 WHERE id='store-config-singleton'");
+  const keyText = process.env.APP_ENCRYPTION_KEY || "";
+  if (keyText.length >= 32) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", Buffer.from(keyText.slice(0, 32)), iv);
+    const storageJson = JSON.stringify({ provider: "local", folderPath: uploadsDir, publicBaseUrl: "http://127.0.0.1:3100/uploads" });
+    const body = Buffer.concat([cipher.update(storageJson, "utf8"), cipher.final()]);
+    const enc = JSON.stringify({ encrypted: `${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${body.toString("base64")}` });
+    await conn.query("UPDATE StoreConfig SET isOnboarded=1, storageConfig=? WHERE id='store-config-singleton'", [enc]);
+  } else {
+    await conn.query("UPDATE StoreConfig SET isOnboarded=1 WHERE id='store-config-singleton'");
+  }
   createdUsers.push(adminId, staffId);
   return { adminCookie: `epic_session=${adminToken}`, staffCookie: `epic_session=${staffToken}`, adminToken, staffToken, adminEmail, adminPass };
 }
@@ -315,11 +325,22 @@ try {
           const listJson = await listRes.json();
           assert.ok(listJson.archives?.length >= 1, "UI9: no archive appeared after browser Create Full Backup");
           createdArchiveName = listJson.archives[0].name;
-          // Reload so select box has the new archive, then click Validate Archive (Dry Run)
-          await page.reload({ waitUntil: "domcontentloaded" });
-          await page.getByRole("heading", { name: "Backup & Restore" }).waitFor({ state: "visible" });
-          await page.getByRole("button", { name: "Validate Archive (Dry Run)" }).click();
-          await page.getByText(/Validated:/i).waitFor({ state: "visible", timeout: 30000 });
+          // Archive is now loaded and auto-selected; click Validate Archive (Dry Run)
+          await page.locator("select").first().waitFor({ state: "visible" });
+          await page.waitForFunction((name) => {
+            const sel = document.querySelector("select");
+            return sel && sel.value === name;
+          }, createdArchiveName, { timeout: 10000 }).catch(async () => {
+            await page.locator("select").first().selectOption(createdArchiveName);
+          });
+          const [valResp] = await Promise.all([
+            page.waitForResponse(r => r.url().includes("/api/admin/backups/validate") && r.request().method() === "POST"),
+            page.getByRole("button", { name: "Validate Archive (Dry Run)" }).click(),
+          ]);
+          const valJson = await valResp.json();
+          assert.equal(valResp.status(), 200, `UI9: /validate returned ${valResp.status()}: ${JSON.stringify(valJson)}`);
+          assert.equal(valJson.valid, true, `UI9: validation failed: ${JSON.stringify(valJson)}`);
+          await page.getByText(/Validated:/i).waitFor({ state: "visible", timeout: 10000 });
           // Verify authenticated download returns HTTP 200
           const dlRes = await page.request.get(`${baseUrl}/api/admin/backups/${encodeURIComponent(createdArchiveName)}/download`);
           assert.equal(dlRes.status(), 200, `UI9: browser download returned ${dlRes.status()}`);

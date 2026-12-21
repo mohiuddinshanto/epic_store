@@ -62,13 +62,13 @@ export function BackupPanel() {
       setJobs(data.jobs || []);
       setDatabaseName(data.databaseName || "");
       setLargeHint(data.largeArchiveHint || "");
-      if (!selectedArchive && data.archives?.length) setSelectedArchive(data.archives[0].name);
+      if (data.archives?.length) setSelectedArchive(prev => prev || data.archives[0].name);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not load backups");
     } finally {
       setLoading(false);
     }
-  }, [selectedArchive]);
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -193,10 +193,11 @@ export function BackupPanel() {
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto] items-end">
+        <div className="grid gap-3 pt-2 sm:grid-cols-[1fr_auto] items-end">
           <Input
             type="password"
             label="Optional archive passphrase (min 8 characters)"
+            labelPlacement="outside"
             placeholder="Leave empty for unencrypted ZIP"
             value={passphrase}
             onValueChange={setPassphrase}
@@ -277,10 +278,10 @@ export function BackupPanel() {
               <option value="s3">S3-compatible object storage</option>
             </select>
           </label>
-          <Input label="Public base URL (optional)" placeholder="https://yourstore.com/uploads" value={publicBaseUrl} onValueChange={setPublicBaseUrl} />
-          <Input label="Old base URL for rewrite (optional)" placeholder="https://oldstore.com/uploads" value={oldBaseUrl} onValueChange={setOldBaseUrl} />
-          <Input type="password" label="Archive passphrase (if encrypted)" value={restorePassphrase} onValueChange={setRestorePassphrase} autoComplete="off" />
-          <Input type="password" label="Old APP_ENCRYPTION_KEY (never stored)" value={oldAppKey} onValueChange={setOldAppKey} autoComplete="off" />
+          <Input label="Public base URL (optional)" labelPlacement="outside" placeholder="https://yourstore.com/uploads" value={publicBaseUrl} onValueChange={setPublicBaseUrl} />
+          <Input label="Old base URL for rewrite (optional)" labelPlacement="outside" placeholder="https://oldstore.com/uploads" value={oldBaseUrl} onValueChange={setOldBaseUrl} />
+          <Input type="password" label="Archive passphrase (if encrypted)" labelPlacement="outside" placeholder="Enter passphrase" value={restorePassphrase} onValueChange={setRestorePassphrase} autoComplete="off" />
+          <Input type="password" label="Old APP_ENCRYPTION_KEY (never stored)" labelPlacement="outside" placeholder="Only if key changed" value={oldAppKey} onValueChange={setOldAppKey} autoComplete="off" />
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -304,6 +305,7 @@ export function BackupPanel() {
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] items-end pt-2 border-t border-gray-100">
           <Input
             label={`Type RESTORE or ${databaseName || "database name"} to confirm`}
+            labelPlacement="outside"
             placeholder="RESTORE"
             value={confirmation}
             onValueChange={setConfirmation}
