@@ -2,7 +2,7 @@
 
 Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
-Current progress commit: `76fd8c1e3ea4c6fdb9d5be67f65841aeca2641ea`
+Current progress commit: `123bf92fb6d287ea5bd357e8a1c712d62d655ae1`
 
 ## Infrastructure checkpoint
 
@@ -10,6 +10,7 @@ Current progress commit: `76fd8c1e3ea4c6fdb9d5be67f65841aeca2641ea`
 |---|---|---|---|---|
 | Read-only MariaDB probe | PASS | Node mysql2 probe against `store_db_test` (override from `.env`, no secret output) | `[probe] host=127.0.0.1:3306 database=store_db_test`; `[probe] SELECT 1=1` | 56e9360 |
 | Read-only database inventory | PASS | Node mysql2 `SHOW DATABASES` with credentials kept in process memory | Names include `store_db_bench`, `store_db_bench_20k`, and `store_db_test`; no query or write to `store_db` | 76fd8c1 |
+| Read-only benchmark row counts | PASS | Node mysql2 `SELECT COUNT(*)` on the three disposable databases | `store_db_test=101`; `store_db_bench_20k=20000`; `store_db_bench=100000` orders | 123bf92 |
 
 Statuses below track the required automated Phase 3 runner results. Evidence from the earlier partial run is not promoted to PASS here; checks remain TODO until the full required check is run and recorded.
 
@@ -43,4 +44,4 @@ Statuses below track the required automated Phase 3 runner results. Evidence fro
 
 ## Next action
 
-Read the current `backup-system` tree and build `scripts/verify-phase3.mjs` plus the `verify:phase3` npm script. Start with its read-only `_test` database connection probe; never use the `.env` default database name `store_db`.
+Build the independent-check runner and reusable fresh test database setup from the existing disposable MariaDB template. Preserve the already verified 100,000-order database; never use `store_db`.
