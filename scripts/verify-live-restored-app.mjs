@@ -62,6 +62,10 @@ try {
     orderSearch.waitFor({ state: "visible", timeout: 20000 }).catch(() => {}),
     adminEmail.waitFor({ state: "visible", timeout: 20000 }).catch(() => {}),
   ]);
+  // The admin config request can finish just after the login form first paints.
+  // Give the already-authenticated state one more short settling window before
+  // interacting with the transient login form.
+  if (!(await orderSearch.isVisible())) await orderSearch.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
   if (!(await orderSearch.isVisible()) && await adminEmail.isVisible()) {
     await adminEmail.fill(email);
     const passwordInput = page.locator('input[type="password"]');
