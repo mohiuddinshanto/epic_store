@@ -69,7 +69,7 @@ async function execute(id) {
     return { migrationMatrix: "PASS", s3Mode: "in-process test emulator", evidence: "M1-M4 SHA-256, row counts, restored settings and app checks in Phase 3 runner" };
   }
   if (id === "B1") {
-    const api = await run("npm", ["run", "build:api"]);
+    const api = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:api"]);
     if (api.code !== 0) throw new Error(`API build failed: ${api.stderr.slice(-1000)}`);
     const next = await run(process.execPath, ["node_modules/next/dist/bin/next", "build"]);
     if (next.code !== 0) throw new Error(`Next production build failed: ${next.stderr.slice(-1000)}`);
