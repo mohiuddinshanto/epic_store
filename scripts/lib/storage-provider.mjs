@@ -17,6 +17,7 @@ import {
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
+import { NodeHttpHandler } from "@smithy/node-http-handler";
 
 const PAGE_SIZE = 1000;
 const MULTIPART_PART_SIZE = 8 * 1024 * 1024;
@@ -96,7 +97,7 @@ function transient(error) {
 }
 
 export class S3StorageProvider {
-  constructor(config, { maxRetries = 3, retryBaseMs = 30, partSize = MULTIPART_PART_SIZE } = {}) {
+  constructor(config, { maxRetries = 3, retryBaseMs = 30, partSize = MULTIPART_PART_SIZE, requestTimeoutMs = 0 } = {}) {
     const accessKeyId = config?.accessKeyId ?? config?.credentials?.accessKeyId;
     const secretAccessKey = config?.secretAccessKey ?? config?.credentials?.secretAccessKey;
     if (!accessKeyId || !secretAccessKey) throw new Error("S3 credentials are required in the storage configuration or S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY environment variables");
@@ -112,7 +113,7 @@ export class S3StorageProvider {
     this.retryBaseMs = retryBaseMs;
     this.partSize = Math.max(5 * 1024 * 1024, partSize);
     this.kind = "s3";
-    this.client = new S3Client({ region: config.region || "us-east-1", endpoint: this.endpoint.toString(), forcePathStyle: config.pathStyle !== false, maxAttempts: 1, requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED", credentials: { accessKeyId, secretAccessKey } });
+    this.client = new S3Client({ region: config.region || "us-east-1", endpoint: this.endpoint.toString(), forcePathStyle: config.pathStyle !== false, maxAttempts: 1, requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED", credentials: { accessKeyId, secretAccessKey }, ...(requestTimeoutMs > 0 ? { requestHandler: new NodeHttpHandler({ requestTimeout: requestTimeoutMs, throwOnRequestTimeout: true }) } : {}) });
   }
   async send(command) {
     let lastError;

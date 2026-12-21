@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, open, rm, statfs } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import { tmpdir } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import yauzl from "yauzl";
@@ -129,10 +128,14 @@ export async function extractPlannedObjects(archivePath, plan, destinationRoot, 
   return staged;
 }
 
-export async function createStorageJournal(providerConfig, destinationKind) {
-  const folder = await import("node:fs/promises").then(({ mkdtemp }) => mkdtemp(join(tmpdir(), "store-restore-journal-")));
+export async function createStorageJournal(providerConfig, destinationKind, dataRoot = resolve("backups")) {
+  const folder = join(resolve(dataRoot), "restore-journals", `restore-${Date.now()}-${randomBytes(8).toString("hex")}`);
+  await mkdir(folder, { recursive: true, mode: 0o700 });
   const path = join(folder, "journal.json");
-  const journal = { version: 1, destinationKind, provider: providerConfig, entries: [], state: "PREPARED" };
+  const provider = destinationKind === "s3"
+    ? { endpoint: providerConfig.endpoint, region: providerConfig.region, bucket: providerConfig.bucket, prefix: providerConfig.prefix || "", pathStyle: providerConfig.pathStyle ?? true }
+    : { root: providerConfig.root };
+  const journal = { version: 1, destinationKind, provider, entries: [], state: "PREPARED" };
   await writeJournal(path, journal);
   return { path, folder, journal };
 }

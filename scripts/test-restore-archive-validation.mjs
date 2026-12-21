@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { createWriteStream } from "node:fs";
 import { copyFile, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,6 +6,9 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import yazl from "yazl";
 import { verifyBackupArchive } from "./lib/backup-archive.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
+
+assertDisposableTestDatabase();
 
 const validArchive = process.argv[2];
 if (!validArchive) throw new Error("Usage: node scripts/test-restore-archive-validation.mjs <verified-archive.zip>");

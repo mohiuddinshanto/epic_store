@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
+
+assertDisposableTestDatabase();
 
 const browserPath = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const baseUrl = process.env.BASE_URL || "http://localhost:3100";

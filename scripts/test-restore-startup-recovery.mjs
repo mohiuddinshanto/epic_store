@@ -6,11 +6,13 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import lockModule from "./lib/restore-lock.cjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
 const args = process.argv.slice(2);
 const archive = resolve(args.find(arg => !arg.startsWith("--")) || "");
 const filesDest = resolve(args.find(arg => arg.startsWith("--files-dest="))?.slice("--files-dest=".length) || "");
 const target = requireConfirmedDatabase(process.env.DATABASE_URL, args, ["_test"]);
+assertDisposableTestDatabase(target.url.toString());
 if (!args.some(arg => !arg.startsWith("--")) || !args.some(arg => arg.startsWith("--files-dest="))) throw new Error("Usage: node scripts/test-restore-startup-recovery.mjs <archive.zip> --files-dest=<path> --confirm-db=<name>");
 const port = Number(process.env.RECOVERY_TEST_PORT || 3127);
 const base = `http://127.0.0.1:${port}`;

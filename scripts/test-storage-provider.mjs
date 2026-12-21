@@ -4,7 +4,7 @@ import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -16,12 +16,14 @@ import { migrateStorageObjects } from "./lib/storage-migration.mjs";
 import { verifyBackupArchive } from "./lib/backup-archive.mjs";
 import { createStorageJournal, journalStorageWrite, preflightStorageDestination, rollbackStorageJournal } from "./lib/restore-storage.mjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
 const target = requireConfirmedDatabase(process.env.DATABASE_URL, process.argv.slice(2), ["_test", "_bench"]);
+assertDisposableTestDatabase(target.url.toString());
 
 const root = await mkdtemp(join(tmpdir(), "storage-provider-test-"));
 const testAccessKey = randomBytes(24).toString("hex"); const testSecretKey = randomBytes(40).toString("hex");
-const objects = new Map(); const uploads = new Map(); let failNextPut = 1; let resetNextPut = 1; let failureBucket = "failure-bucket";
+const objects = new Map(); const uploads = new Map(); let failNextPut = 1; let resetNextPut = 1; let timeoutNextPut = 1; let failureBucket = "failure-bucket";
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -68,6 +70,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "DELETE") { objects.delete(id); res.writeHead(204); res.end(); return; }
     if (req.method === "PUT") {
+      if (key === "timeout.txt" && timeoutNextPut > 0) { timeoutNextPut -= 1; setTimeout(() => { if (!res.destroyed) { res.writeHead(200, { ETag: "\"etag\"" }); res.end(); } }, 120); return; }
       if (key === "reset.txt" && resetNextPut > 0) { resetNextPut -= 1; req.socket.destroy(); return; }
       if (failNextPut > 0) { failNextPut -= 1; res.writeHead(500); res.end("retry me"); return; }
       const path = join(root, `object-${Math.random()}`); let size = 0;
@@ -107,6 +110,10 @@ try {
   assert.equal(retryResult.sha256, createHash("sha256").update(retryPayload).digest("hex"));
   const resetResult = await provider.writeFromStream("reset.txt", Readable.from([retryPayload]), { size: retryPayload.length });
   assert.equal(resetResult.sha256, createHash("sha256").update(retryPayload).digest("hex"));
+  const timeoutProvider = new S3StorageProvider({ endpoint, region: "us-east-1", bucket: "test-bucket", accessKeyId: testAccessKey, secretAccessKey: testSecretKey }, { retryBaseMs: 1, requestTimeoutMs: 40 });
+  const timeoutResult = await timeoutProvider.writeFromStream("timeout.txt", Readable.from([retryPayload]), { size: retryPayload.length });
+  assert.equal(timeoutResult.sha256, createHash("sha256").update(retryPayload).digest("hex"));
+  await timeoutProvider.close();
   const bad = new S3StorageProvider({ endpoint, region: "us-east-1", bucket: failureBucket, accessKeyId: testAccessKey, secretAccessKey: testSecretKey }, { retryBaseMs: 1 });
   await assert.rejects(bad.writeFromStream("x", Readable.from([Buffer.from("x")]), { size: 1 }));
   await assert.rejects(preflightStorageDestination(bad, [], "abort"), /preflight|AccessDenied|parse error/i);
@@ -133,6 +140,7 @@ try {
 
   const journalTarget = new S3StorageProvider({ endpoint, region: "us-east-1", bucket: "journal-target", prefix: "dest", accessKeyId: testAccessKey, secretAccessKey: testSecretKey }, { retryBaseMs: 1 });
   const journal = await createStorageJournal({ endpoint, region: "us-east-1", bucket: "journal-target", prefix: "dest" }, "s3");
+  assert.ok(journal.path.startsWith(`${join(process.cwd(), "backups", "restore-journals")}${sep}`), "restore journals must be stored in the persistent backup data area");
   const original = Buffer.from("pre-existing-object"); const replacement = Buffer.from("replacement-object");
   await journalTarget.writeFromStream("existing.bin", Readable.from([original]), { size: original.length });
   const existingItem = { destinationKey: "existing.bin", size: replacement.length, sha256: createHash("sha256").update(replacement).digest("hex") };
@@ -173,15 +181,15 @@ try {
     const verified = await verifyBackupArchive(result.archive);
     assert.equal(verified.status, "VERIFIED");
     assert.equal(verified.storageManifest.remote.included, true);
-    assert.equal(verified.storageManifest.remote.objectCount, 2502);
-    assert.equal(verified.storageManifest.remote.totalBytes, largeBytes + 2500 * 0 + Buffer.byteLength("retry-payload") + Array.from({ length: 2500 }, (_, i) => Buffer.byteLength(`row-${i}`)).reduce((a, b) => a + b, 0));
+    assert.equal(verified.storageManifest.remote.objectCount, 2503);
+    assert.equal(verified.storageManifest.remote.totalBytes, largeBytes + 2 * Buffer.byteLength("retry-payload") + Array.from({ length: 2500 }, (_, i) => Buffer.byteLength(`row-${i}`)).reduce((a, b) => a + b, 0));
     assert.ok(!stdout.includes(testAccessKey) && !stdout.includes(testSecretKey) && !stderr.includes(testAccessKey) && !stderr.includes(testSecretKey));
     const archiveZip = await yauzl.openPromise(result.archive, { lazyEntries: true, validateEntrySizes: true, strictFileNames: true });
     let sqlDump = "";
     try { for await (const entry of archiveZip.eachEntry()) if (entry.fileName === "database/database.sql") { for await (const chunk of await archiveZip.openReadStreamPromise(entry)) sqlDump += chunk.toString("utf8"); } }
     finally { archiveZip.close(); }
     assert.ok(!sqlDump.includes(testAccessKey) && !sqlDump.includes(testSecretKey) && (!target.url.password || !sqlDump.includes(decodeURIComponent(target.url.password))));
-    const restore = spawn(process.execPath, ["scripts/restore-backup.mjs", "--archive", result.archive, `--confirm-db=${target.database}`, "--storage-dest=s3", "--s3-endpoint", endpoint, "--s3-region", "us-east-1", "--s3-bucket", "restore-dry-run", "--s3-prefix", "uploads/products", "--public-base-url", `${endpoint}/restore-dry-run/uploads/products`, "--on-conflict=overwrite", "--dry-run"], { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: target.url.toString() }, stdio: ["ignore", "pipe", "pipe"] });
+    const restore = spawn(process.execPath, ["scripts/restore-backup.mjs", "--archive", result.archive, `--confirm-db=${target.database}`, "--storage-dest=s3", "--s3-endpoint", endpoint, "--s3-region", "us-east-1", "--s3-bucket", "restore-dry-run", "--s3-prefix", "uploads/products", "--public-base-url", `${endpoint}/restore-dry-run/uploads/products`, "--on-conflict=overwrite", "--dry-run"], { cwd: process.cwd(), env: { ...process.env, DATABASE_URL: target.url.toString(), S3_ACCESS_KEY_ID: testAccessKey, S3_SECRET_ACCESS_KEY: testSecretKey }, stdio: ["ignore", "pipe", "pipe"] });
     let restoreOutput = ""; restore.stdout.setEncoding("utf8"); restore.stderr.setEncoding("utf8"); restore.stdout.on("data", chunk => { restoreOutput += chunk; }); restore.stderr.on("data", chunk => { restoreOutput += chunk; });
     const restoreCode = await new Promise((resolve, reject) => { restore.once("error", reject); restore.once("close", resolve); });
     assert.equal(restoreCode, 0, restoreOutput); assert.match(restoreOutput, /DRY_RUN_VALID/);
@@ -197,7 +205,7 @@ try {
   assert.deepEqual(await local.verifyIntegrity("nested/bangla.txt", { size: Buffer.byteLength("বাংলা") }), { valid: true, size: Buffer.byteLength("বাংলা"), sha256: createHash("sha256").update("বাংলা").digest("hex") });
   assert.equal((await local.list()).objects.length, 1);
   assert.throws(() => local.readStream("../outside"), /Invalid/);
-  console.log(JSON.stringify({ status: "PASS", pages: count, largeObjectBytes: downloaded, largeSha256: expectedHash, measuredRssDeltaMiB: Number((rssDelta / 1048576).toFixed(1)), transientRetry: "HTTP 500 and connection reset passed", permanentFailure: "refused", preflight: "missing credentials, wrong bucket, unreachable endpoint, collisions passed", journalRollback: "new objects removed and overwritten objects restored", unrelatedPrefixExcluded: true, migrationPaths: { localToLocal: ll.copied, localToS3: ls.copied, s3ToS3: ss.copied, s3ToLocal: sl.copied }, migrationSha256: expectedImageHash }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", pages: count, largeObjectBytes: downloaded, largeSha256: expectedHash, measuredRssDeltaMiB: Number((rssDelta / 1048576).toFixed(1)), transientRetry: "HTTP 500, connection reset and request timeout passed", permanentFailure: "refused", preflight: "missing credentials, wrong bucket, unreachable endpoint, collisions passed", journalRollback: "new objects removed and overwritten objects restored", unrelatedPrefixExcluded: true, migrationPaths: { localToLocal: ll.copied, localToS3: ls.copied, s3ToS3: ss.copied, s3ToLocal: sl.copied }, migrationSha256: expectedImageHash }, null, 2));
 } finally { await provider.close(); await new Promise(resolve => server.close(resolve)); await rm(root, { recursive: true, force: true }); }
 
 async function writeFixture(name, bytes) { const path = join(root, name); await writeFile(path, bytes); return path; }

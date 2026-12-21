@@ -251,7 +251,7 @@ async function rollbackDb() {
   }
 }
 try {
-  if (storageDest === "s3") storageJournal = await createStorageJournal({ endpoint: option("--s3-endpoint"), region: option("--s3-region"), bucket: option("--s3-bucket"), prefix: option("--s3-prefix") }, "s3");
+  if (storageDest === "s3") storageJournal = await createStorageJournal({ endpoint: option("--s3-endpoint"), region: option("--s3-region"), bucket: option("--s3-bucket"), prefix: option("--s3-prefix"), pathStyle: (option("--s3-addressing-style") || "path") === "path" }, "s3", resolve(process.env.BACKUP_DIR || join(ROOT, "backups")));
   await updateLock("PRE_BACKUP");
   heartbeatTimer = setInterval(() => { void updateLock(lockPhase).catch(error => console.error(`[restore] heartbeat update failed: ${error.message}`)); }, 2_000);
   heartbeatTimer.unref();

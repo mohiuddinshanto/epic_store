@@ -35,8 +35,8 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
     if (saved.database !== database || !saved.stageDb || !saved.oldDb || !saved.token) return { status: "RECOVERY_REQUIRED" };
     if (saved.phase === "RESTORE_COMPLETE") {
       if (saved.storageJournalPath) {
-        const journalRoot = path.join(os.tmpdir(), "store-restore-journal-");
-        if (!path.resolve(saved.storageJournalPath).startsWith(journalRoot)) return { status: "RECOVERY_REQUIRED" };
+        const journalRoot = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, "..", "..", "backups"), "restore-journals");
+        if (!path.resolve(saved.storageJournalPath).startsWith(`${journalRoot}${path.sep}`)) return { status: "RECOVERY_REQUIRED" };
         await fs.rm(path.dirname(saved.storageJournalPath), { recursive: true, force: true });
       }
       const latest = JSON.parse(await fs.readFile(pathName, "utf8").catch(() => "{}"));
@@ -45,8 +45,8 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
       return { status: "COMPLETED", phase: saved.phase };
     }
     if (saved.storageJournalPath) {
-      const journalRoot = path.join(os.tmpdir(), "store-restore-journal-");
-      if (!path.resolve(saved.storageJournalPath).startsWith(journalRoot)) return { status: "RECOVERY_REQUIRED" };
+      const journalRoot = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, "..", "..", "backups"), "restore-journals");
+      if (!path.resolve(saved.storageJournalPath).startsWith(`${journalRoot}${path.sep}`)) return { status: "RECOVERY_REQUIRED" };
       try {
         const moduleUrl = require("node:url").pathToFileURL(path.join(__dirname, "restore-storage.mjs")).href;
         const restoreStorage = await import(moduleUrl);

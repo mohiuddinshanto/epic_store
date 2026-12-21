@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import yauzl from "yauzl";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -17,6 +18,7 @@ if (!databaseArg) throw new Error("Usage: node scripts/test-backup-integration.m
 const url = new URL(process.env.DATABASE_URL ?? "");
 url.pathname = `/${databaseArg}`;
 const target = requireConfirmedDatabase(url.toString(), args, ["_test"]);
+assertDisposableTestDatabase(target.url.toString());
 const keyText = process.env.APP_ENCRYPTION_KEY;
 if (!keyText || keyText.length < 32) throw new Error("APP_ENCRYPTION_KEY is required for the temporary local storage fixture");
 const appKey = Buffer.from(keyText.slice(0, 32));

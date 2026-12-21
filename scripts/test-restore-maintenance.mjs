@@ -5,12 +5,14 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import lockModule from "./lib/restore-lock.cjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
 const args = process.argv.slice(2);
 const archiveArg = args.find(arg => !arg.startsWith("--"));
 const filesDest = args.find(arg => arg.startsWith("--files-dest="))?.slice("--files-dest=".length);
 if (!archiveArg || !filesDest) throw new Error("Usage: node scripts/test-restore-maintenance.mjs <archive.zip> --files-dest=<path> --confirm-db=<name>");
 const target = requireConfirmedDatabase(process.env.DATABASE_URL, args, ["_test"]);
+assertDisposableTestDatabase(target.url.toString());
 const baseUrl = process.env.BASE_URL || "http://localhost:3100";
 const archive = resolve(archiveArg);
 const restoreScript = fileURLToPath(new URL("./restore-backup.mjs", import.meta.url));

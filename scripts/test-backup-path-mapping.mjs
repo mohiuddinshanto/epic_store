@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 import { discoverLocalFiles } from "./lib/backup-files.mjs";
 
 const args = process.argv.slice(2);
@@ -12,6 +13,7 @@ const database = args.find(arg => arg.startsWith("--database="))?.slice("--datab
 if (!database) throw new Error("Usage: node scripts/test-backup-path-mapping.mjs --database=<name ending _test or _bench> --confirm-db=<name>");
 const url = new URL(process.env.DATABASE_URL || ""); url.pathname = `/${database}`;
 requireConfirmedDatabase(url.toString(), args, ["_test", "_bench"]);
+assertDisposableTestDatabase(url.toString());
 const root = await mkdtemp(join(tmpdir(), "backup-path-mapping-"));
 const media = join(root, "configured"); const uploadRoot = join(root, "uploads");
 try {

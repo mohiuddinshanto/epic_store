@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
+
+assertDisposableTestDatabase();
 
 const origin = process.env.BASE_URL || "http://localhost:3000";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe", args: ["--no-sandbox"] });
@@ -46,6 +49,7 @@ try {
   assert.equal(calls.subscribed, 1);
   await page.getByRole("button", { name: "Test notification" }).click();
   await page.getByText("Test notification sent. Check this device.").waitFor(); assert.equal(calls.test, 1);
+  await page.getByText("Test notification sent. Check this device.").waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Turn notifications off" }).click();
   await page.getByRole("button", { name: "Enable notifications" }).waitFor(); assert.equal(calls.unsubscribed, 1);
   await page.getByRole("button", { name: "Install app" }).click();

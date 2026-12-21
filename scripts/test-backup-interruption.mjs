@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -14,6 +15,7 @@ if (!database) throw new Error("Usage: node scripts/test-backup-interruption.mjs
 const url = new URL(process.env.DATABASE_URL ?? "");
 url.pathname = `/${database}`;
 const target = requireConfirmedDatabase(url.toString(), args, ["_bench", "_test"]);
+assertDisposableTestDatabase(target.url.toString());
 const tempRoot = await mkdtemp(join(tmpdir(), "backup-interruption-test-"));
 const outDir = join(tempRoot, "out");
 const mediaRoot = join(tempRoot, "uploads");

@@ -1,6 +1,12 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import app from "../api/server.js";
 import { prisma } from "../api/lib/prisma.js";
+import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+
+assertDisposableTestDatabase();
+requireConfirmedDatabase(process.env.DATABASE_URL, process.argv.slice(2), ["_test", "_bench"]);
 
 // Checkout route tests never deliver notifications to real devices.
 process.env.VAPID_PUBLIC_KEY = "";

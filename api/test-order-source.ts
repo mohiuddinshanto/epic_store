@@ -1,6 +1,10 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import { displayOrderSourceMedium, normalizeOrderSource, orderSourceColumns, orderSourceFromStored } from "./order-source";
 import { orderNameSearchTokens, orderPhoneLastFourToken, orderSearchTokens } from "./order-search";
+import { assertDisposableTestDatabase } from "../scripts/lib/test-db-guard.mjs";
+
+assertDisposableTestDatabase();
 
 const cases = [
   ["fbclid only", { currentTouch: { clickIdType: "fbclid" as const, clickIdValue: "fb.1.test" } }, "Facebook", "Facebook"],
