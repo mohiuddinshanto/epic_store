@@ -10,7 +10,7 @@ The latest runner attempt stopped at the database clone step. MariaDB was unreac
 
 | Check | Status | Exact command | Last evidence | Commit |
 |---|---|---|---|---|
-| Read-only MariaDB probe at start of runner attempt | FAIL | `npm run verify:phase3 -- --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test` | First clone failed with `ECONNREFUSED 127.0.0.1:3306`; the runner then repeated clone attempts for the remaining selected IDs. No clone completed. The runner needs a one-shot read-only probe/abort gate before checks. | 1a7dee3 |
+| Read-only MariaDB probe at start of runner attempt | FAIL | `node scripts/verify-phase3.mjs --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test` | One-shot read-only `SELECT 1` probe added to `scripts/verify-phase3.mjs` and tested: failed fast with `ECONNREFUSED 127.0.0.1:3306`, wrote `backups/verify-phase3-result.json`, appended to this file, and exited non-zero before any clone or check | pending |
 | Prior read-only probe | PASS | Node mysql2 probe to `store_db_test` | `SELECT 1=1` on `127.0.0.1:3306` in an earlier run; not current availability evidence | 56e9360 |
 | Prior read-only benchmark counts | PASS | Node mysql2 `SELECT COUNT(*)` | `store_db_test=101`, `store_db_bench_20k=20000`, `store_db_bench=100000`; databases were not changed by the latest attempt | 123bf92 |
 
@@ -48,4 +48,6 @@ Statuses below reflect this runner version. M1-M4 remain TODO because the latest
 
 ## Exact next step
 
-Do not start or stop MariaDB. After the owner has started it, first add a one-shot read-only `SELECT 1` probe at the top of `scripts/verify-phase3.mjs`; on connection failure, append this error to this file and exit before cloning or trying another check. Once that probe passes, rerun `npm run verify:phase3 -- --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test`. Then implement the remaining check handlers in the order requested by the owner.
+Do not start or stop MariaDB. The one-shot read-only `SELECT 1` probe is now implemented in `scripts/verify-phase3.mjs` and verified to fail fast when port 3306 is closed. After the owner starts MariaDB from XAMPP Control Panel (MySQL -> Start, port 3306), rerun `node scripts/verify-phase3.mjs --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test` (or `npm run verify:phase3 -- --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test`). Then implement the remaining Phase 3 runner check handlers (P4, P5, F1-F4, D1, S1, L1, A1, T1, G1, X1, R1, Q1), run the full `verify:phase3` suite and a second Q1, and proceed to Phases 4, 5, and 6.
+
+- 2026-12-21T11:53:46.959Z — FAIL read-only SELECT 1 probe on 127.0.0.1:3306 (ECONNREFUSED): connect ECONNREFUSED 127.0.0.1:3306 (aborted before any clone or check).
