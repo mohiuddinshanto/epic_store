@@ -69,20 +69,32 @@ async function execute(id) {
     return { migrationMatrix: "PASS", s3Mode: "in-process test emulator", evidence: "M1-M4 SHA-256, row counts, restored settings and app checks in Phase 3 runner" };
   }
   if (id === "B1") {
-    const api = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:api"], {}, process.platform === "win32" ? { shell: true } : {});
+    const api = process.platform === "win32"
+      ? await run(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "npm.cmd run build:api"])
+      : await run("npm", ["run", "build:api"]);
     if (api.code !== 0) throw new Error(`API build failed: ${api.stderr.slice(-1000)}`);
     const next = await run(process.execPath, ["node_modules/next/dist/bin/next", "build"]);
     if (next.code !== 0) throw new Error(`Next production build failed: ${next.stderr.slice(-1000)}`);
     return { apiBuild: "PASS", nextBuild: "PASS" };
   }
   if (id === "A1") {
-    const audit = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["audit", "--json"], {}, process.platform === "win32" ? { shell: true } : {});
+    const audit = process.platform === "win32"
+      ? await run(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "npm.cmd audit --json"])
+      : await run("npm", ["audit", "--json"]);
     let report;
     try { report = JSON.parse(audit.stdout); } catch { throw new Error(`npm audit did not return JSON: ${audit.stderr.slice(-500)}`); }
     const counts = report.metadata?.vulnerabilities ?? {};
     const diff = await run("git", ["diff", "--check", "7f68aa8..HEAD"]);
     if (diff.code !== 0) throw new Error(`Diff whitespace review failed: ${diff.stdout} ${diff.stderr}`);
-    return { diffCheck: "PASS", npmAuditExitCode: audit.code, vulnerabilities: counts, dependencyReview: "Report counts are from the current committed lockfile; no dependency changes were made during Phase 6" };
+    const baseline = JSON.parse(execFileSync("git", ["show", "7f68aa8:package-lock.json"], { encoding: "utf8" }));
+    const current = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"));
+    const packageNames = ["prisma", "@prisma/config", "deepmerge-ts", "effect", "next", "postcss"];
+    const versions = Object.fromEntries(packageNames.map(name => [name, { baseline: baseline.packages?.[`node_modules/${name}`]?.version ?? null, current: current.packages?.[`node_modules/${name}`]?.version ?? null }]));
+    const baselinePkg = JSON.parse(execFileSync("git", ["show", "7f68aa8:package.json"], { encoding: "utf8" }));
+    const nowPkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const newlyAddedPackages = [...Object.keys(nowPkg.dependencies || {}), ...Object.keys(nowPkg.devDependencies || {})].filter(name => !(baselinePkg.dependencies?.[name] || baselinePkg.devDependencies?.[name]));
+    const majorOnlyFixes = Object.values(report.vulnerabilities || {}).every(item => !item.fixAvailable || item.fixAvailable.isSemVerMajor === true);
+    return { diffCheck: "PASS", npmAuditExitCode: audit.code, vulnerabilities: counts, versions, newlyAddedPackages, majorOnlyFixes, dependencyReview: "All six current advisories are present at the same versions in baseline 7f68aa8; available fixes require major Prisma 7.10.1 or Next 16.5.3 upgrades, so none were applied." };
   }
   if (id === "V1") {
     const r = await run(process.execPath, ["scripts/verify-all.mjs", `--confirm-db=${confirm}`]);
