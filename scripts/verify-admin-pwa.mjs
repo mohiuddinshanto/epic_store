@@ -56,8 +56,8 @@ try {
   await context.setOffline(false);
   await page.getByRole("status").filter({ hasText: "You are offline" }).waitFor({ state: "detached" });
   await page.goto(`${origin}/admin?section=overview`, { waitUntil: "domcontentloaded" });
-  await page.getByLabel("Loading today's tasks").waitFor();
-  await page.getByRole("heading", { name: "Today's To-do" }).waitFor();
+  await page.getByLabel("Loading Today's Work").waitFor();
+  await page.getByRole("heading", { name: "Today's Work" }).waitFor();
   await page.evaluate(() => navigator.serviceWorker.getRegistration("/admin").then((reg) => reg?.unregister()));
   await context.close();
 

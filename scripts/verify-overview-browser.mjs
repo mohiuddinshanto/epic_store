@@ -85,7 +85,7 @@ async function testViewport(width) {
     assert.notEqual(await page.evaluate(() => document.body.style.overflow), "hidden");
     assert.ok((await page.evaluate(() => document.activeElement?.textContent || "")).includes(label), `${label}: focus should return to its card`);
   }
-  for (const label of ["Total Orders", "Paid Orders", "Total Cancelled", "Products"]) {
+  for (const label of ["Total Orders", "Paid Orders", "Cancelled", "Products"]) {
     const trigger = allTimeSection.getByRole("button", { name: new RegExp(label, "i") }).first();
     await trigger.click();
     const dialog = page.getByRole("dialog");

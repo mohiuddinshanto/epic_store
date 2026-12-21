@@ -12,9 +12,12 @@ async function verifyRole(role, staffType, width) {
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/admin/config") return route.fulfill({ json: { storeName: "Test Store", featureFlags: { cod: true, reviews: true, wishlist: true, coupons: true, addToCart: true }, emailConfigured: false, courierConfigured: false, storageConfigured: false, shippingConfig: {} } });
+    if (url.pathname === "/api/categories") return route.fulfill({ json: [] });
     if (url.pathname === "/api/auth/me") return route.fulfill({ json: { user: { role, staffType } } });
     if (url.pathname === "/api/admin/dashboard") return route.fulfill({ json: { products: 0, recentOrders: [], customers: 0, pendingReviews: 0, lowStock: [], statusCounts: {}, payment: {}, totalOrders: 0, allTimeStatusCounts: {}, pendingRevenue: { count: 0, amount: 0 }, selectedStatusAmounts: {}, selectedDateTotal: { count: 0, amount: 0 }, totalOrderAmount: 0, averageOrderValue: 0, today: { count: 0, gross: 0 }, yesterday: { count: 0, gross: 0 }, pending: { count: 0, amount: 0 }, codOutstanding: { count: 0, amount: 0 }, selectedDate: "2026-12-16", selectedOrders: [], priorDayOrders: [], priorDayAmount: 0, selectedCheckouts: [], selectedStatusCounts: {}, yesterdayNonCancelled: 0, paidOrders: { count: 0, amount: 0 }, incompleteCheckout: { count: 0, amount: 0 }, alerts: { oldPending: [], deliveredUnpaid: [], confirmedUnsent: [] }, salesTrend: [] } });
-    if (url.pathname === "/api/admin/orders" || url.pathname === "/api/admin/reviews" || url.pathname === "/api/admin/categories" || url.pathname === "/api/admin/products" || url.pathname === "/api/admin/coupons" || url.pathname === "/api/admin/abandoned-checkouts") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/admin/orders") return route.fulfill({ json: { items: [], total: 0, statusCounts: {}, paidCount: 0, allCount: 0, todayCount: 0, hasMore: false } });
+    if (url.pathname === "/api/admin/media") return route.fulfill({ json: { items: [], hasMore: false } });
+    if (url.pathname === "/api/admin/reviews" || url.pathname === "/api/admin/categories" || url.pathname === "/api/admin/products" || url.pathname === "/api/admin/coupons" || url.pathname === "/api/admin/abandoned-checkouts") return route.fulfill({ json: [] });
     return route.fulfill({ json: {} });
   });
   await page.goto(`${baseUrl}/admin`, { waitUntil: "domcontentloaded" });
@@ -32,10 +35,11 @@ async function verifyRole(role, staffType, width) {
     for (const label of labels) {
       const item = nav.getByRole("button", { name: label, exact: true });
       if (!(await item.count())) continue;
-      await item.click();
+      await item.last().click();
       const url = new URL(page.url());
       assert.equal(url.searchParams.get("section"), routeIds[label], `${label} deep link`);
       if (label === "Incomplete Checkouts") assert.equal(url.searchParams.get("view"), "incomplete-checkouts");
+      await page.waitForTimeout(150);
     }
     await nav.getByRole("button", { name: /Overview/ }).last().click();
     await nav.getByRole("button", { name: /Reviews/ }).last().click();
@@ -47,7 +51,7 @@ async function verifyRole(role, staffType, width) {
   } else {
     const nav = page.getByRole("navigation", { name: "Mobile admin navigation" });
     assert.equal(await nav.locator("button").count(), 5, "five bottom navigation buttons");
-    assert.equal(await page.locator("button.fixed", { hasText: "Create Order" }).count(), staffType === "PRODUCT_MANAGER" ? 0 : 1, "Create Order role visibility");
+    assert.equal(await page.locator("button.fixed", { hasText: "Create Order" }).count(), 0, "floating Create Order action remains removed for every role");
     await nav.getByRole("button", { name: "More" }).click();
     await page.getByRole("dialog", { name: "More" }).waitFor();
     const more = page.getByRole("dialog");
