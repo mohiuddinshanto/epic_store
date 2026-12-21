@@ -64,7 +64,12 @@ try {
   ]);
   if (!(await orderSearch.isVisible()) && await adminEmail.isVisible()) {
     await adminEmail.fill(email);
-    await page.locator('input[name="password"]').fill(password);
+    const passwordInput = page.locator('input[type="password"]');
+    if (!(await passwordInput.count())) {
+      const inputs = await page.locator("input").evaluateAll(nodes => nodes.map(node => ({ type: node.getAttribute("type"), name: node.getAttribute("name"), aria: node.getAttribute("aria-label"), placeholder: node.getAttribute("placeholder") })));
+      throw new Error(`Restored admin login form has no password input: ${JSON.stringify(inputs)}`);
+    }
+    await passwordInput.first().fill(password);
     await page.getByRole("button", { name: "Open Control Dashboard" }).click();
     await orderSearch.waitFor({ state: "visible", timeout: 45000 }).catch(() => {});
   }
