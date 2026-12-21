@@ -1,0 +1,21 @@
+# Phase 6 verification progress
+
+Branch: `backup-system`
+
+Phase 6 closes with a 100k local end-to-end restore drill, the Local/S3 emulator matrix, both production build commands, a branch and dependency review, and a fresh full run of `verify:all`.
+
+| ID | Check | Status | Evidence | Commit |
+|---|---|---|---|---|
+| E1 | 100,000-order Local backup and restore drill, three consecutive runs | TODO | pending | pending |
+| E2 | Local/S3 emulator migration matrix M1-M4 | TODO | pending | pending |
+| B1 | API and Next production builds | TODO | pending | pending |
+| A1 | Branch diff and npm audit review | TODO | pending | pending |
+| V1 | Full Phases 1-5 `verify:all` run | TODO | pending | pending |
+
+Allowed external scenarios that may remain unverified: real S3 credentials/provider, MySQL 8, ZIP64 archives or entries above 4 GB. The Local-to-S3 and S3-to-Local migration matrix uses the in-process emulator, not a real provider.
+
+## Initial evidence
+
+- The first 100k drill attempt stopped before restore because `store_db_bench` lacked the additive Phase 5 `BackupJob` migration. `scripts/guarded-prisma-migrate-deploy.mjs --confirm-db=store_db_bench` applied it; this changed only the disposable benchmark DB.
+- The next drill exposed a stale expected storage-root path. The fixture's manifest declares the `products` subfolder, and the code correctly restores the configured root as `<destination>/products`; the test was corrected to assert that exact path.
+- One complete Local 100k drill then passed; evidence will be refreshed by the Phase 6 runner for three consecutive runs.
