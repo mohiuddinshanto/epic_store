@@ -2,13 +2,14 @@
 
 Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
-Current progress commit: `3ac433abaa18fff70bcf02f130e2b6a02d844e9a`
+Current progress commit: `76fd8c1e3ea4c6fdb9d5be67f65841aeca2641ea`
 
 ## Infrastructure checkpoint
 
 | Check | Status | Exact command | Last evidence | Commit |
 |---|---|---|---|---|
 | Read-only MariaDB probe | PASS | Node mysql2 probe against `store_db_test` (override from `.env`, no secret output) | `[probe] host=127.0.0.1:3306 database=store_db_test`; `[probe] SELECT 1=1` | 56e9360 |
+| Read-only database inventory | PASS | Node mysql2 `SHOW DATABASES` with credentials kept in process memory | Names include `store_db_bench`, `store_db_bench_20k`, and `store_db_test`; no query or write to `store_db` | 76fd8c1 |
 
 Statuses below track the required automated Phase 3 runner results. Evidence from the earlier partial run is not promoted to PASS here; checks remain TODO until the full required check is run and recorded.
 
