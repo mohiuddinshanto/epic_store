@@ -64,7 +64,7 @@ try {
   ]);
   if (!(await orderSearch.isVisible()) && await adminEmail.isVisible()) {
     await adminEmail.fill(email);
-    await page.getByRole("textbox", { name: "Password" }).fill(password);
+    await page.locator('input[name="password"]').fill(password);
     await page.getByRole("button", { name: "Open Control Dashboard" }).click();
     await orderSearch.waitFor({ state: "visible", timeout: 45000 }).catch(() => {});
   }
