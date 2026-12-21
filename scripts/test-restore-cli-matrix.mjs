@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import mysql from "mysql2/promise";
-import { createDecipheriv, createHash } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { verifyBackupArchive } from "./lib/backup-archive.mjs";
+import { S3StorageProvider } from "./lib/storage-provider.mjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
@@ -18,16 +20,21 @@ const target = requireConfirmedDatabase(process.env.DATABASE_URL, args, ["_test"
 assertDisposableTestDatabase(target.url.toString());
 if (!/^[A-Za-z0-9_]+$/.test(target.database)) throw new Error("Matrix target database name is invalid");
 const migration = args.find(value => value.startsWith("--case="))?.slice("--case=".length);
-if (migration !== "M1") throw new Error("Supported restore CLI matrix case is M1");
+if (!["M1", "M2", "M3", "M4"].includes(migration)) throw new Error("--case must be M1, M2, M3 or M4");
 
-const tempRoot = await mkdtemp(join(tmpdir(), "phase3-restore-m1-"));
-const archivePath = join(tempRoot, "seeded-local.zip");
+const tempRoot = await mkdtemp(join(tmpdir(), `phase3-restore-${migration.toLowerCase()}-`));
+const archivePath = join(tempRoot, "seeded-source.zip");
 const filesDest = join(tempRoot, "uploads");
 await mkdir(filesDest, { recursive: true });
 let app;
 let connection;
 let restoreEvidence;
 let schemasBefore = new Set();
+let mockServer;
+const mockObjects = new Map();
+const testAccessKey = randomBytes(24).toString("hex");
+const testSecretKey = randomBytes(40).toString("hex");
+let endpoint;
 const processes = new Set();
 function child(command, childArgs, env) {
   const proc = spawn(command, childArgs, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -77,24 +84,83 @@ async function waitHealthy(proc, url) {
   }
   throw new Error("Restored app did not become healthy within 60 seconds");
 }
+async function startS3Mock() {
+  mockServer = createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, "http://127.0.0.1");
+      const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+      const bucket = parts.shift() || "";
+      const key = parts.join("/");
+      const id = `${bucket}/${key}`;
+      if (request.method === "GET" && url.searchParams.get("list-type") === "2") {
+        const prefix = url.searchParams.get("prefix") || "";
+        const contents = [...mockObjects.entries()].filter(([name]) => name.startsWith(`${bucket}/`) && name.slice(bucket.length + 1).startsWith(prefix)).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => `<Contents><Key>${name.slice(bucket.length + 1).replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</Key><Size>${value.length}</Size><LastModified>2026-01-01T00:00:00.000Z</LastModified></Contents>`).join("");
+        response.writeHead(200, { "content-type": "application/xml" }); response.end(`<ListBucketResult><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`); return;
+      }
+      if (request.method === "HEAD" || request.method === "GET") {
+        const bytes = mockObjects.get(id);
+        if (!bytes) { response.writeHead(404); response.end(); return; }
+        response.writeHead(200, { "content-length": bytes.length, etag: `"${createHash("md5").update(bytes).digest("hex")}"` });
+        if (request.method === "HEAD") response.end(); else response.end(bytes);
+        return;
+      }
+      if (request.method === "PUT") {
+        const chunks = []; for await (const chunk of request) chunks.push(chunk);
+        mockObjects.set(id, Buffer.concat(chunks)); response.writeHead(200, { etag: "\"phase3-etag\"" }); response.end(); return;
+      }
+      if (request.method === "DELETE") { mockObjects.delete(id); response.writeHead(204); response.end(); return; }
+      response.writeHead(501); response.end();
+    } catch { response.writeHead(500); response.end("mock failure"); }
+  });
+  await new Promise((resolveListen, reject) => { mockServer.once("error", reject); mockServer.listen(0, "127.0.0.1", resolveListen); });
+  endpoint = `http://127.0.0.1:${mockServer.address().port}`;
+}
+function encryptStorage(config) {
+  const keyText = process.env.APP_ENCRYPTION_KEY;
+  if (!keyText || keyText.length < 32) throw new Error("APP_ENCRYPTION_KEY is required to seed test storage configuration");
+  const iv = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", Buffer.from(keyText.slice(0, 32)), iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
+  return JSON.stringify({ encrypted: `${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${data.toString("base64")}` });
+}
 try {
   connection = await mysql.createConnection({ host: target.url.hostname, port: Number(target.url.port || 3306), user: decodeURIComponent(target.url.username), password: decodeURIComponent(target.url.password), database: target.database, charset: "utf8mb4" });
   const [schemasBeforeRows] = await connection.query("SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA");
   schemasBefore = new Set(schemasBeforeRows.map(row => row.name));
   const tempEnv = { ...process.env, DATABASE_URL: target.url.toString() };
-  const seeded = child(process.execPath, [join(ROOT, "scripts", "test-backup-integration.mjs"), `--database=${target.database}`, `--confirm-db=${target.database}`, `--keep-archive=${archivePath}`], tempEnv);
-  const seedExit = await seeded.closed;
-  assert.equal(seedExit.code, 0, `seeded backup integration failed: ${seeded.stdout}\n${seeded.stderr}`);
-  const seedEvidence = lastJson(seeded.stdout);
-  assert.equal(seedEvidence.verifierStatus, "VERIFIED");
+  if (["M1", "M2"].includes(migration)) {
+    const seeded = child(process.execPath, [join(ROOT, "scripts", "test-backup-integration.mjs"), `--database=${target.database}`, `--confirm-db=${target.database}`, `--keep-archive=${archivePath}`], tempEnv);
+    const seedExit = await seeded.closed;
+    assert.equal(seedExit.code, 0, `seeded backup integration failed: ${seeded.stdout}\n${seeded.stderr}`);
+    assert.equal(lastJson(seeded.stdout).verifierStatus, "VERIFIED");
+  } else {
+    await startS3Mock();
+    const sourceBucket = "phase3-source"; const sourcePrefix = "source/uploads/products";
+    const sourceProvider = new S3StorageProvider({ endpoint, region: "us-east-1", bucket: sourceBucket, prefix: sourcePrefix, accessKeyId: testAccessKey, secretAccessKey: testSecretKey });
+    const imageBytes = Buffer.from("phase-three-restored-image-fixture");
+    await sourceProvider.writeFromStream("fixture/deep/product.png", Readable.from([imageBytes]), { size: imageBytes.length });
+    await sourceProvider.close();
+    await connection.query("UPDATE StoreConfig SET storageConfig=? WHERE id='store-config-singleton'", [encryptStorage({ provider: "hostinger-object-storage", endpoint, region: "us-east-1", bucket: sourceBucket, prefix: sourcePrefix, publicBaseUrl: `${endpoint}/${sourceBucket}/${sourcePrefix}`, accessKeyId: testAccessKey, secretAccessKey: testSecretKey })]);
+    const sourceBackup = child(process.execPath, [join(ROOT, "scripts", "create-backup.mjs"), `--confirm-db=${target.database}`, "--out", tempRoot, `--database=${target.database}`], { ...tempEnv, S3_ACCESS_KEY_ID: testAccessKey, S3_SECRET_ACCESS_KEY: testSecretKey });
+    const sourceExit = await sourceBackup.closed;
+    assert.equal(sourceExit.code, 0, `S3 source backup failed: ${sourceBackup.stdout}\n${sourceBackup.stderr}`);
+    const sourceBackupEvidence = lastJson(sourceBackup.stdout);
+    await import("node:fs/promises").then(({ copyFile }) => copyFile(sourceBackupEvidence.archive, archivePath));
+  }
   const verified = await verifyBackupArchive(archivePath);
   assert.equal(verified.status, "VERIFIED");
   const expectedCounts = Object.fromEntries(Object.entries(verified.manifest.database.tableCounts).map(([name, value]) => [name, Number(value.exported)]));
 
+  if (["M2", "M3", "M4"].includes(migration) && !mockServer) await startS3Mock();
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const restoreEnv = { ...tempEnv, UPLOADS_DIR: filesDest, RESTORE_ALLOWED_ROOTS: tempRoot };
-  const restore = child(process.execPath, [join(ROOT, "scripts", "restore-backup.mjs"), "--archive", archivePath, `--confirm-db=${target.database}`, "--storage-dest=local", "--files-dest", filesDest, "--public-base-url", `${baseUrl}/uploads`, "--on-conflict=skip-identical"], restoreEnv);
+  const isS3Destination = migration === "M2" || migration === "M4";
+  const destBucket = `phase3-${migration.toLowerCase()}-dest`;
+  const destPrefix = `new/${migration.toLowerCase()}/uploads`;
+  const destinationPublicBase = isS3Destination ? `${endpoint}/${destBucket}/${destPrefix}` : `${baseUrl}/uploads`;
+  const restoreEnv = { ...tempEnv, UPLOADS_DIR: filesDest, RESTORE_ALLOWED_ROOTS: tempRoot, ...(migration === "M2" || migration === "M4" ? { S3_ACCESS_KEY_ID: testAccessKey, S3_SECRET_ACCESS_KEY: testSecretKey } : {}) };
+  const restoreArgs = [join(ROOT, "scripts", "restore-backup.mjs"), "--archive", archivePath, `--confirm-db=${target.database}`, "--storage-dest", isS3Destination ? "s3" : "local", "--files-dest", filesDest, "--public-base-url", destinationPublicBase, "--on-conflict=skip-identical"];
+  if (isS3Destination) restoreArgs.push("--s3-endpoint", endpoint, "--s3-region", "us-east-1", "--s3-bucket", destBucket, "--s3-prefix", destPrefix);
+  const restore = child(process.execPath, restoreArgs, restoreEnv);
   const restoreExit = await restore.closed;
   assert.equal(restoreExit.code, 0, `Local to Local restore failed: ${restore.stdout}\n${restore.stderr}`);
   restoreEvidence = lastJson(restore.stdout);
@@ -103,15 +169,19 @@ try {
   assert.deepEqual(afterCounts, expectedCounts, "restored per-table counts must match the same-snapshot archive counts");
   const [settings] = await connection.query("SELECT storageConfig FROM StoreConfig WHERE id='store-config-singleton'");
   const restoredSettings = decryptStorage(settings[0]?.storageConfig);
-  assert.equal(resolve(restoredSettings.folderPath), resolve(filesDest));
-  assert.equal(restoredSettings.publicBaseUrl, `${baseUrl}/uploads`);
+  if (isS3Destination) {
+    assert.equal(restoredSettings.bucket, destBucket);
+    assert.equal(restoredSettings.prefix, destPrefix);
+  } else assert.equal(resolve(restoredSettings.folderPath), resolve(filesDest));
+  assert.equal(restoredSettings.publicBaseUrl, destinationPublicBase);
   const tsxCli = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   app = child(process.execPath, [tsxCli, "server.js", "--dev"], { ...restoreEnv, PORT: String(port), HOST: "127.0.0.1" });
   const appStatus = await waitHealthy(app.proc, baseUrl);
-  const image = await fetch(`${baseUrl}/uploads/products/fixture/deep/product.png`);
+  const imageUrl = isS3Destination ? `${destinationPublicBase}/fixture/deep/product.png` : `${baseUrl}/uploads/products/fixture/deep/product.png`;
+  const image = await fetch(imageUrl);
   assert.equal(image.status, 200, "restored image must be served by the booted app");
   const archiveSha256 = createHash("sha256").update(await readFile(archivePath)).digest("hex");
-  console.log(JSON.stringify({ status: "PASS", check: "M1", database: target.database, tables: Object.keys(expectedCounts).length, totalRows: Object.values(expectedCounts).reduce((a, b) => a + b, 0), appStatus, imageStatus: image.status, storageDestination: "local", settingsVerified: true, archiveSha256, restorePhaseMs: restoreEvidence.phaseMs, peakRssMiB: restoreEvidence.peakRssMiB }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", check: migration, database: target.database, tables: Object.keys(expectedCounts).length, totalRows: Object.values(expectedCounts).reduce((a, b) => a + b, 0), appStatus, imageStatus: image.status, storageDestination: isS3Destination ? "s3" : "local", settingsVerified: true, archiveSha256, restorePhaseMs: restoreEvidence.phaseMs, peakRssMiB: restoreEvidence.peakRssMiB }, null, 2));
 } finally {
   for (const proc of processes) if (proc.exitCode === null) proc.kill("SIGTERM");
   for (const proc of processes) if (proc.exitCode === null) await new Promise(resolveClose => proc.once("close", resolveClose));
@@ -121,5 +191,6 @@ try {
     for (const row of databases) if (!schemasBefore.has(row.name) && /^restore_(?:stage|old)_\d+_\d+$/.test(row.name)) await connection.query(`DROP DATABASE IF EXISTS \`${row.name}\``).catch(() => {});
     await connection.end();
   }
+  if (mockServer) await new Promise(resolveClose => mockServer.close(resolveClose));
   await rm(tempRoot, { recursive: true, force: true });
 }
