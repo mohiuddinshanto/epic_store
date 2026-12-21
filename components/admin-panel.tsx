@@ -280,7 +280,7 @@ type Coupon = { id: string; code: string; type: string; value: string; minSpend?
 type Review = { id: string; rating: number; comment?: string; isApproved: boolean; product: { name: string }; user: { name: string; email: string } };
 type StaffUser = { id: string; name: string; email: string; staffType: string; allowedCategories?: string };
 
-const money = (value: number | string) => "Ã Â§Â³ " + Number(value).toLocaleString("en-BD");
+const money = (value: number | string) => "৳ " + Number(value).toLocaleString("en-BD");
 
 const bdWa = (value?: string | null) => { const digits = String(value ?? "").replace(/\D/g, ""); const local = digits.startsWith("880") ? `0${digits.slice(3)}` : digits; return /^01[3-9]\d{8}$/.test(local) ? `880${local.slice(1)}` : ""; };
 

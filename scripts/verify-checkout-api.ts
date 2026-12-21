@@ -18,6 +18,8 @@ type Tx = {
   product: { findUnique: (args: unknown) => Promise<unknown>; findFirst: (args: unknown) => Promise<unknown>; updateMany: (args: UpdateArgs) => Promise<{ count: number }> };
   productVariation: { findFirst: (args: { where?: { id?: string; status?: string } }) => Promise<unknown>; updateMany: (args: UpdateArgs) => Promise<{ count: number }> };
   order: { create: (args: { data: Record<string, unknown> }) => Promise<Record<string, unknown>> };
+  orderSearchToken: { createMany: (args: { data: Array<Record<string, unknown>> }) => Promise<{ count: number }> };
+  orderCategory: { createMany: (args: { data: Array<Record<string, unknown>> }) => Promise<{ count: number }> };
   orderStatusHistory: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> };
 };
 type MockPrisma = {
@@ -86,6 +88,8 @@ db.$transaction = async (callback) => {
     order: {
       create: async ({ data }) => { const created = { ...data, id: `test-order-${++createdOrderCount}`, status: "PENDING", paymentStatus: "UNPAID", createdAt: new Date() }; if (typeof data.checkoutSessionId === "string") ordersByCheckoutSession.set(data.checkoutSessionId, created); return created; },
     },
+    orderSearchToken: { createMany: async ({ data }) => ({ count: data.length }) },
+    orderCategory: { createMany: async ({ data }) => ({ count: data.length }) },
     orderStatusHistory: { create: async () => ({ id: "history-1" }) },
   };
   try { return await callback(tx); }

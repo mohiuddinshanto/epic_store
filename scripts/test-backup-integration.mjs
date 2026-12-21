@@ -177,7 +177,11 @@ try {
 
   const childEnv = { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: mediaRoot };
   const backupRun = spawnSync(process.execPath, [join(root, "scripts", "create-backup.mjs"), `--confirm-db=${target.database}`, "--out", outputDir, `--database=${target.database}`], { cwd: root, env: childEnv, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-  if (backupRun.status !== 0) throw new Error(`Backup CLI failed (exit ${backupRun.status}); stdout/stderr suppressed from test report`);
+  if (backupRun.status !== 0) {
+    let diagnostics = `${backupRun.stdout}\n${backupRun.stderr}`;
+    for (const secret of knownSecrets) if (secret.length >= 8) diagnostics = diagnostics.replaceAll(secret, "[redacted]");
+    throw new Error(`Backup CLI failed (exit ${backupRun.status}): ${diagnostics.slice(-4000)}`);
+  }
   const result = parseCommandJson(backupRun.stdout);
   const archivePath = result.archive;
   const verifyRun = runVerify(archivePath);

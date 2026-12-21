@@ -73,6 +73,7 @@ async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024
         }
       }
     }
+    if (insertCounts && typeof global.gc === "function") global.gc();
   }
   if (insertCounts && lineBuffer.trim()) {
     const parsed = countInsertRowsFromSqlLine(lineBuffer.trim());

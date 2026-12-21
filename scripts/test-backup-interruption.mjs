@@ -55,8 +55,11 @@ try {
   const partials = names.filter((name) => name.endsWith(".partial"));
   const failed = names.filter((name) => name.endsWith(".failed.json"));
   if (outcome.code === 0 || archives.length || partials.length !== 1 || failed.length || stdout.includes('"status": "SUCCESS"')) throw new Error(`Unexpected forced interruption result: ${JSON.stringify({ outcome, archives, partials, failed })}`);
-  const partialBytes = (await import("node:fs/promises")).stat(join(outDir, partials[0])).then((info) => info.size);
-  console.log(JSON.stringify({ status: "PASS", database: target.database, host: target.host, signalSent: "SIGKILL", processExitCode: outcome.code, processSignal: outcome.signal, archiveFiles: archives.length, partialFiles: partials.length, partialFileClearlyMarked: partials[0].endsWith(".partial"), partialBytes: await partialBytes, failedMarkers: failed.length, successReported: false, capturedLogBytes: Buffer.byteLength(`${stdout}${stderr}`) }, null, 2));
+  const partialBytes = await (await import("node:fs/promises")).stat(join(outDir, partials[0])).then((info) => info.size);
+  await rm(tempRoot, { recursive: true, force: true });
+  const leftovers = await readdir(tempRoot).catch((error) => error?.code === "ENOENT" ? [] : Promise.reject(error));
+  if (leftovers.length) throw new Error(`Interrupted backup test left temporary files: ${leftovers.length}`);
+  console.log(JSON.stringify({ status: "PASS", database: target.database, host: target.host, signalSent: "SIGKILL", processExitCode: outcome.code, processSignal: outcome.signal, archiveFilesBeforeCleanup: archives.length, clearlyMarkedPartialBeforeCleanup: partials.length === 1 && partials[0].endsWith(".partial"), partialBytes, failedMarkers: failed.length, successReported: false, leftoverFilesAfterCleanup: leftovers.length, capturedLogBytes: Buffer.byteLength(`${stdout}${stderr}`) }, null, 2));
 } finally {
   if (child && child.exitCode === null) child.kill("SIGKILL");
   await rm(tempRoot, { recursive: true, force: true });
