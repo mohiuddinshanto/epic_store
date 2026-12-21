@@ -34,7 +34,7 @@ Statuses below track the required automated Phase 3 runner results. Evidence fro
 | L1 Concurrent restore and stale-lock recovery | TODO | `npm run verify:phase3 -- --only L1` | Not yet run in this runner | 80149749 |
 | A1 Malicious/corrupt archive rejection | TODO | `npm run verify:phase3 -- --only A1` | Not yet run in this runner | 80149749 |
 | T1 Maintenance response and clearing | TODO | `npm run verify:phase3 -- --only T1` | Not yet run in this runner | 80149749 |
-| W1 Effective Windows journal ACL | TODO | `npm run verify:phase3 -- --only W1` | Not yet run in this runner | 80149749 |
+| W1 Effective Windows journal ACL | PASS | `node scripts/test-storage-provider.mjs --provider-only --confirm-db=store_db_test` with `DATABASE_URL` set in-process to `store_db_test` | `persistentJournal=true`; `windowsJournalAcl="owner, SYSTEM and Administrators only"`; `icacls` asserted exactly three folder ACEs and three inherited file ACEs | pending |
 | G1 Secret scan | TODO | `npm run verify:phase3 -- --only G1` | Not yet run in this runner | 80149749 |
 | X1 100k backup and restore memory | TODO | `npm run verify:phase3 -- --only X1` | Not yet run in this runner | 80149749 |
 | R1 Phase 1/2 regression | TODO | `npm run verify:phase3 -- --only R1` | Not yet run in this runner | 80149749 |

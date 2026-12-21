@@ -1,9 +1,11 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { platform } from "node:os";
 import { join, sep } from "node:path";
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
@@ -141,6 +143,18 @@ try {
   const journalTarget = new S3StorageProvider({ endpoint, region: "us-east-1", bucket: "journal-target", prefix: "dest", accessKeyId: testAccessKey, secretAccessKey: testSecretKey }, { retryBaseMs: 1 });
   const journal = await createStorageJournal({ endpoint, region: "us-east-1", bucket: "journal-target", prefix: "dest" }, "s3");
   assert.ok(journal.path.startsWith(`${join(process.cwd(), "backups", "restore-journals")}${sep}`), "restore journals must be stored in the persistent backup data area");
+  let windowsJournalAcl = "not-applicable";
+  if (platform() === "win32") {
+    const acl = execFileSync("icacls.exe", [journal.folder], { encoding: "utf8", windowsHide: true });
+    const explicitFullControl = acl.match(/:\(OI\)\(CI\)\(F\)/g) || [];
+    assert.equal(explicitFullControl.length, 3, `journal folder ACL must have exactly owner, SYSTEM and Administrators full-control entries: ${acl}`);
+    assert.doesNotMatch(acl, /Everyone|Authenticated Users|BUILTIN\\Users/i);
+    const fileAcl = execFileSync("icacls.exe", [journal.path], { encoding: "utf8", windowsHide: true });
+    const inheritedFullControl = fileAcl.match(/:\(I\)\(F\)/g) || [];
+    assert.equal(inheritedFullControl.length, 3, `journal file ACL must inherit exactly owner, SYSTEM and Administrators full-control entries: ${fileAcl}`);
+    assert.doesNotMatch(fileAcl, /Everyone|Authenticated Users|BUILTIN\\Users/i);
+    windowsJournalAcl = "owner, SYSTEM and Administrators only";
+  }
   const original = Buffer.from("pre-existing-object"); const replacement = Buffer.from("replacement-object");
   await journalTarget.writeFromStream("existing.bin", Readable.from([original]), { size: original.length });
   const existingItem = { destinationKey: "existing.bin", size: replacement.length, sha256: createHash("sha256").update(replacement).digest("hex") };
@@ -205,7 +219,7 @@ try {
   assert.deepEqual(await local.verifyIntegrity("nested/bangla.txt", { size: Buffer.byteLength("বাংলা") }), { valid: true, size: Buffer.byteLength("বাংলা"), sha256: createHash("sha256").update("বাংলা").digest("hex") });
   assert.equal((await local.list()).objects.length, 1);
   assert.throws(() => local.readStream("../outside"), /Invalid/);
-  console.log(JSON.stringify({ status: "PASS", pages: count, largeObjectBytes: downloaded, largeSha256: expectedHash, measuredRssDeltaMiB: Number((rssDelta / 1048576).toFixed(1)), transientRetry: "HTTP 500, connection reset and request timeout passed", permanentFailure: "refused", preflight: "missing credentials, wrong bucket, unreachable endpoint, collisions passed", journalRollback: "new objects removed and overwritten objects restored", unrelatedPrefixExcluded: true, migrationPaths: { localToLocal: ll.copied, localToS3: ls.copied, s3ToS3: ss.copied, s3ToLocal: sl.copied }, migrationSha256: expectedImageHash }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", pages: count, largeObjectBytes: downloaded, largeSha256: expectedHash, measuredRssDeltaMiB: Number((rssDelta / 1048576).toFixed(1)), transientRetry: "HTTP 500, connection reset and request timeout passed", permanentFailure: "refused", preflight: "missing credentials, wrong bucket, unreachable endpoint, collisions passed", journalRollback: "new objects removed and overwritten objects restored", persistentJournal: true, windowsJournalAcl, unrelatedPrefixExcluded: true, migrationPaths: { localToLocal: ll.copied, localToS3: ls.copied, s3ToS3: ss.copied, s3ToLocal: sl.copied }, migrationSha256: expectedImageHash }, null, 2));
 } finally { await provider.close(); await new Promise(resolve => server.close(resolve)); await rm(root, { recursive: true, force: true }); }
 
 async function writeFixture(name, bytes) { const path = join(root, name); await writeFile(path, bytes); return path; }

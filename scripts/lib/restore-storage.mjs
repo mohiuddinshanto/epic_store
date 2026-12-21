@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, open, rm, statfs } from "node:fs/promises";
+import { platform } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
@@ -131,6 +133,17 @@ export async function extractPlannedObjects(archivePath, plan, destinationRoot, 
 export async function createStorageJournal(providerConfig, destinationKind, dataRoot = resolve("backups")) {
   const folder = join(resolve(dataRoot), "restore-journals", `restore-${Date.now()}-${randomBytes(8).toString("hex")}`);
   await mkdir(folder, { recursive: true, mode: 0o700 });
+  if (platform() === "win32") {
+    try {
+      const who = execFileSync("whoami.exe", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true }).trim();
+      const ownerSid = /^"[^"]+","([^"]+)"$/.exec(who)?.[1];
+      if (!ownerSid || !/^S-1-\d(?:-\d+)+$/.test(ownerSid)) throw new Error("Could not resolve the current Windows user SID");
+      execFileSync("icacls.exe", [folder, "/inheritance:r", "/grant:r", `*${ownerSid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true });
+      throw new Error(`Could not apply restrictive Windows ACLs to restore journal folder (${error.code || error.name})`);
+    }
+  }
   const path = join(folder, "journal.json");
   const provider = destinationKind === "s3"
     ? { endpoint: providerConfig.endpoint, region: providerConfig.region, bucket: providerConfig.bucket, prefix: providerConfig.prefix || "", pathStyle: providerConfig.pathStyle ?? true }
