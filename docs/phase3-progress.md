@@ -1,0 +1,38 @@
+﻿# Phase 3 verification progress
+
+Branch: `backup-system`
+Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
+
+Statuses below track the required automated Phase 3 runner results. Evidence from the earlier partial run is not promoted to PASS here; checks remain TODO until the full required check is run and recorded.
+
+| ID | Status | Exact proof command | Last evidence | Commit |
+|---|---|---|---|---|
+| M1 Local to Local restore CLI | TODO | `npm run verify:phase3 -- --only M1` | Not yet run in this runner | 80149749 |
+| M2 Local to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M2` | Not yet run in this runner | 80149749 |
+| M3 S3 to Local restore CLI | TODO | `npm run verify:phase3 -- --only M3` | Not yet run in this runner | 80149749 |
+| M4 S3 to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M4` | Not yet run in this runner | 80149749 |
+| P1 Missing S3 credentials | TODO | `npm run verify:phase3 -- --only P1` | Not yet run in this runner | 80149749 |
+| P2 Wrong bucket | TODO | `npm run verify:phase3 -- --only P2` | Not yet run in this runner | 80149749 |
+| P3 Unreachable endpoint | TODO | `npm run verify:phase3 -- --only P3` | Not yet run in this runner | 80149749 |
+| P4 Unwritable destination | TODO | `npm run verify:phase3 -- --only P4` | Not yet run in this runner | 80149749 |
+| P5 Destination outside allow-list | TODO | `npm run verify:phase3 -- --only P5` | Not yet run in this runner | 80149749 |
+| P6 Collision abort | TODO | `npm run verify:phase3 -- --only P6` | Not yet run in this runner | 80149749 |
+| P7 skip-identical and overwrite | TODO | `npm run verify:phase3 -- --only P7` | Not yet run in this runner | 80149749 |
+| F1 Object-write failure rollback | TODO | `npm run verify:phase3 -- --only F1` | Not yet run in this runner | 80149749 |
+| F2 Post-object/pre-swap rollback | TODO | `npm run verify:phase3 -- --only F2` | Not yet run in this runner | 80149749 |
+| F3 Post-swap/pre-settings rollback | TODO | `npm run verify:phase3 -- --only F3` | Not yet run in this runner | 80149749 |
+| F4 Kill and startup recovery at all injection points | TODO | `npm run verify:phase3 -- --only F4` | Not yet run in this runner | 80149749 |
+| D1 Dry-run all migration combinations | TODO | `npm run verify:phase3 -- --only D1` | Not yet run in this runner | 80149749 |
+| S1 Settings cutover follows verification | TODO | `npm run verify:phase3 -- --only S1` | Not yet run in this runner | 80149749 |
+| L1 Concurrent restore and stale-lock recovery | TODO | `npm run verify:phase3 -- --only L1` | Not yet run in this runner | 80149749 |
+| A1 Malicious/corrupt archive rejection | TODO | `npm run verify:phase3 -- --only A1` | Not yet run in this runner | 80149749 |
+| T1 Maintenance response and clearing | TODO | `npm run verify:phase3 -- --only T1` | Not yet run in this runner | 80149749 |
+| W1 Effective Windows journal ACL | TODO | `npm run verify:phase3 -- --only W1` | Not yet run in this runner | 80149749 |
+| G1 Secret scan | TODO | `npm run verify:phase3 -- --only G1` | Not yet run in this runner | 80149749 |
+| X1 100k backup and restore memory | TODO | `npm run verify:phase3 -- --only X1` | Not yet run in this runner | 80149749 |
+| R1 Phase 1/2 regression | TODO | `npm run verify:phase3 -- --only R1` | Not yet run in this runner | 80149749 |
+| Q1 Typecheck, lint, API/unit, browser twice | TODO | `npm run verify:phase3 -- --only Q1` | Not yet run in this runner | 80149749 |
+
+## Next action
+
+Read the current `backup-system` tree and build `scripts/verify-phase3.mjs` plus the `verify:phase3` npm script. Start with its read-only `_test` database connection probe; never use the `.env` default database name `store_db`.
