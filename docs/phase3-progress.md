@@ -2,6 +2,13 @@
 
 Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
+Current progress commit: `56e9360a00c4a4bc1417dac45eff53daa193548c`
+
+## Infrastructure checkpoint
+
+| Check | Status | Exact command | Last evidence | Commit |
+|---|---|---|---|---|
+| Read-only MariaDB probe | PASS | Node mysql2 probe against `store_db_test` (override from `.env`, no secret output) | `[probe] host=127.0.0.1:3306 database=store_db_test`; `[probe] SELECT 1=1` | 56e9360 |
 
 Statuses below track the required automated Phase 3 runner results. Evidence from the earlier partial run is not promoted to PASS here; checks remain TODO until the full required check is run and recorded.
 
