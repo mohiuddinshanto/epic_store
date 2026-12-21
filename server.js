@@ -70,6 +70,11 @@ async function shutdown(reason, code = 0) {
 }
 
 async function main() {
+  const restoreLocks = require("./scripts/lib/restore-lock.cjs");
+  const startupRestoreRecovery = await restoreLocks.recoverStaleRestoreLock(process.env.DATABASE_URL);
+  if (["RECOVERY_REQUIRED", "LOCK_UNREADABLE"].includes(startupRestoreRecovery.status)) {
+    console.error(`[restore-recovery] startup recovery required (${startupRestoreRecovery.status}); maintenance remains enabled`);
+  }
   const nextApp = next({ dev, dir: rootDir, hostname: host, port });
   const handle = nextApp.getRequestHandler();
 
@@ -77,15 +82,22 @@ async function main() {
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
 
-  const restoreLocks = require("./scripts/lib/restore-lock.cjs");
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     let databaseName = "";
     try { databaseName = decodeURIComponent(new URL(process.env.DATABASE_URL).pathname.slice(1)); } catch {}
     if (!databaseName || !fs.existsSync(restoreLocks.lockPath(databaseName))) return next();
+    const recovery = await restoreLocks.recoverStaleRestoreLock(process.env.DATABASE_URL);
+    if (recovery.status === "NO_LOCK" || recovery.status === "RECOVERED") return next();
     res.status(503).setHeader("Retry-After", "60");
     if (req.path.startsWith("/api/")) return res.json({ error: "The store is temporarily unavailable while data is being restored." });
     return res.type("html").send("<!doctype html><html><head><title>Maintenance</title></head><body><h1>Store maintenance in progress</h1><p>Please try again shortly.</p></body></html>");
   });
+  const staleRestoreCheck = setInterval(() => {
+    void restoreLocks.recoverStaleRestoreLock(process.env.DATABASE_URL).then(result => {
+      if (["RECOVERY_REQUIRED", "LOCK_UNREADABLE"].includes(result.status)) console.error(`[restore-recovery] periodic check needs operator recovery (${result.status})`);
+    }).catch(() => console.error("[restore-recovery] periodic stale-lock recovery failed"));
+  }, 5_000);
+  staleRestoreCheck.unref();
 
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");

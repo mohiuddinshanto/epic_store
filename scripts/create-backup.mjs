@@ -2,13 +2,16 @@ import "dotenv/config";
 import mysql from "mysql2/promise";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import { exportDatabaseSql } from "./lib/backup-sql.mjs";
 import { discoverLocalFiles, parseDatabaseMediaReferences } from "./lib/backup-files.mjs";
+import { S3StorageProvider } from "./lib/storage-provider.mjs";
 import { createZipArchive, verifyBackupArchive } from "./lib/backup-archive.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -110,10 +113,37 @@ try {
   const sqlStat = await stat(sqlPath);
   databaseInfo.fileSize = sqlStat.size;
 
-  const filesResult = await discoverLocalFiles({ storageRow, databaseReferences });
+  const filesResult = await discoverLocalFiles({ storageRow, databaseReferences, includeRemote: true });
   storageManifest = filesResult.storageManifest;
+  let backupFiles = [...filesResult.files];
+  if (filesResult.storageConfig?.provider && filesResult.storageConfig.provider !== "local") {
+    const provider = new S3StorageProvider(filesResult.storageConfig);
+    try {
+      let token;
+      do {
+        const page = await provider.list({ continuationToken: token });
+        for (const object of page.objects) {
+          const safeKey = object.key;
+          const path = join(workspace, "remote", ...safeKey.split("/"));
+          await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+          const hash = createHash("sha256"); let size = 0;
+          const meter = new Transform({ transform(chunk, _encoding, callback) { hash.update(chunk); size += chunk.length; callback(null, chunk); } });
+          await pipeline(await provider.readStream(safeKey), meter, createWriteStream(path, { flags: "wx", mode: 0o600 }));
+          const archiveKey = storageManifest.remote.prefix.replace(/^\/+|\/+$/g, "");
+          backupFiles.push({ path, archivePath: `storage/s3/objects/${archiveKey}/${safeKey}`, size, sha256: hash.digest("hex"), modifiedAt: object.lastModified?.toISOString?.() || new Date(0).toISOString() });
+          storageManifest.remote.objectCount += 1;
+          storageManifest.remote.totalBytes += size;
+        }
+        token = page.nextToken;
+      } while (token);
+      const prefix = storageManifest.remote.prefix.replace(/\/$/, "");
+      storageManifest.remote.archivePrefix = `storage/s3/objects/${prefix}`;
+    } catch (error) {
+      storageManifest.warnings.push({ rootId: null, path: "remote-storage", reason: `remote object backup failed: ${error instanceof Error ? error.message : "unknown error"}` });
+      storageManifest.remote.included = false;
+    } finally { await provider.close(); }
+  }
   markStage("afterFileScanMiB");
-  const storageBuffer = Buffer.from(`${JSON.stringify(storageManifest, null, 2)}\n`, "utf8");
   if (storageManifest.warnings.length) throw new Error(`Backup is incomplete: ${storageManifest.warnings.length} local or remote storage warning(s)`);
   if (controller.signal.aborted) throw new Error("Backup interrupted");
 
@@ -124,7 +154,7 @@ try {
     databasePath: sqlPath,
     databaseInfo,
     storageManifest,
-    files: filesResult.files,
+    files: backupFiles,
     appVersion: packageInfo.version ?? "unversioned",
     createdAt,
     host: target.host,
@@ -149,7 +179,7 @@ try {
     databaseSqlBytes: databaseInfo.fileSize,
     tableCounts,
     totalRows: databaseInfo.totalRows,
-    files: { count: storageManifest.fileCount, bytes: storageManifest.totalBytes, warnings: storageManifest.warnings.length, skippedTempFiles: storageManifest.skipped.tempFiles, skippedSymlinks: storageManifest.skipped.symlinks },
+    files: { count: storageManifest.fileCount, bytes: storageManifest.totalBytes, remoteCount: storageManifest.remote?.objectCount ?? 0, remoteBytes: storageManifest.remote?.totalBytes ?? 0, warnings: storageManifest.warnings.length, skippedTempFiles: storageManifest.skipped.tempFiles, skippedSymlinks: storageManifest.skipped.symlinks },
     candidateMediaReferences: databaseReferences.size,
     verifiedEntries: verification.archiveEntries,
     durationMs: Number((process.hrtime.bigint() - startedAtMonotonic) / 1_000_000n),

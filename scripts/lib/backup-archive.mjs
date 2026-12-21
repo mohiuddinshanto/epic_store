@@ -170,6 +170,13 @@ export async function verifyBackupArchive(path, limits = {}) {
   } catch { throw new Error("Archive manifest or checksum index is invalid JSON"); }
   assertManifestCounts(manifest, checksums, actualEntries, insertCounts, declaredCounts);
   if (storageManifest.fileCount !== manifest.storage.fileCount || storageManifest.totalBytes !== manifest.storage.totalBytes) throw new Error("Storage manifest counts do not match backup manifest");
+  if (storageManifest.remote?.included) {
+    const remotePrefix = storageManifest.remote.archivePrefix;
+    if (typeof remotePrefix !== "string" || !remotePrefix.startsWith("storage/s3/objects/")) throw new Error("Remote storage archive prefix is invalid");
+    const remoteEntries = [...actualEntries.entries()].filter(([name]) => name.startsWith(`${remotePrefix}/`));
+    const remoteBytes = remoteEntries.reduce((sum, [, detail]) => sum + detail.size, 0);
+    if (remoteEntries.length !== storageManifest.remote.objectCount || remoteBytes !== storageManifest.remote.totalBytes) throw new Error("Remote storage object counts do not match the archive entries");
+  }
   if (manifest.database.totalRows !== Object.values(manifest.database.tableCounts).reduce((sum, counts) => sum + counts.exported, 0)) throw new Error("Database total row count does not match table counts");
   return {
     status: "VERIFIED",

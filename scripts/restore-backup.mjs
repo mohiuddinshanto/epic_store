@@ -47,6 +47,7 @@ const physicalRoots = await Promise.all(allowedRoots.map(root => realPathForNewT
 if (!physicalRoots.some(root => physicalTarget === root || physicalTarget.startsWith(`${root}${sep}`))) throw new Error("File destination resolves through a symlink outside its allow-listed root");
 const verification = await verifyBackupArchive(archivePath);
 if (verification.status !== "VERIFIED") throw new Error("Archive verification did not succeed");
+if (verification.storageManifest.remote?.included) throw new Error("This restore CLI cannot yet migrate archived S3 objects to a destination provider; refusing to restore database settings without restoring their media");
 const prismaSchemaText = await readFile(join(ROOT, "prisma", "schema.prisma"), "utf8");
 const requiredTables = [...prismaSchemaText.matchAll(/^model\s+([A-Za-z0-9_]+)\s*\{([\s\S]*?)^\}/gm)].map(match => {
   const mapped = /@@map\("([^"]+)"\)/.exec(match[2]);
@@ -72,7 +73,7 @@ if (has("--dry-run")) {
 }
 const target = { host, database: targetDb };
 if (option("--fail-at") && (!targetDb.endsWith("_test") || !["during-db-import", "during-file-copy", "after-file-copy", "after-swap", "after-file-promotion"].includes(option("--fail-at")))) throw new Error("Failure injection is restricted to named phases on a _test database");
-for (const optionName of ["--hold-lock-ms", "--hold-after-swap-ms"]) {
+for (const optionName of ["--hold-lock-ms", "--hold-after-swap-ms", "--hold-during-import-ms", "--hold-after-old-rename-ms"]) {
   const ms = Number(option(optionName) || 0);
   if (ms && (!targetDb.endsWith("_test") || ms > 30_000)) throw new Error(`${optionName} is restricted to _test databases and at most 30000 ms`);
 }
@@ -83,52 +84,19 @@ const stageFiles = `${filesDest}.restore-stage-${runId}`;
 const oldFiles = `${filesDest}.restore-old-${runId}`;
 const lockPath = lockModule.lockPath(targetDb);
 await mkdir(lockModule.root, { recursive: true, mode: 0o700 });
-async function recoverStaleLock() {
-  let saved;
-  try { saved = JSON.parse(await readFile(lockPath, "utf8")); }
-  catch (error) { if (error.code === "ENOENT") return; throw new Error("Restore lock is unreadable; refusing unsafe recovery"); }
-  try { process.kill(Number(saved.pid), 0); throw new Error(`A restore is already running for ${targetDb} (PID ${saved.pid})`); }
-  catch (error) { if (error.code !== "ESRCH") throw error; }
-  if (saved.database !== targetDb || !saved.stageDb || !saved.oldDb) throw new Error("Stale restore lock does not match this target; manual recovery is required");
-  const recovery = await mysql.createConnection({ host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), charset: "utf8mb4" });
-  const q = safeId;
-  const tables = async db => { const [r] = await recovery.query("SELECT TABLE_NAME AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE'", [db]); return r.map(x => x.n); };
-  try {
-    if (["DATABASE_CUTOVER", "FILE_CUTOVER", "VERIFYING"].includes(saved.phase)) {
-      const old = await tables(saved.oldDb), targetNow = await tables(targetDb), staging = await tables(saved.stageDb);
-      if (old.length) {
-        if (targetNow.length) {
-          if (staging.length) throw new Error("Stale restore has conflicting target and staging tables; manual recovery is required");
-          await recovery.query(`RENAME TABLE ${targetNow.map(t => `${q(targetDb)}.${q(t)} TO ${q(saved.stageDb)}.${q(t)}`).join(", ")}`);
-        }
-        await recovery.query(`RENAME TABLE ${old.map(t => `${q(saved.oldDb)}.${q(t)} TO ${q(targetDb)}.${q(t)}`).join(", ")}`);
-      }
-      await recovery.query(`DROP DATABASE IF EXISTS ${q(saved.oldDb)}`);
-      await recovery.query(`DROP DATABASE IF EXISTS ${q(saved.stageDb)}`);
-    } else {
-      await recovery.query(`DROP DATABASE IF EXISTS ${q(saved.stageDb)}`);
-      await recovery.query(`DROP DATABASE IF EXISTS ${q(saved.oldDb)}`);
-    }
-    if (saved.phase === "FILE_CUTOVER" || saved.phase === "VERIFYING") {
-      const oldFilesExist = await stat(saved.oldFiles).then(() => true, () => false);
-      const stageFilesExist = await stat(saved.stageFiles).then(() => true, () => false);
-      if (oldFilesExist) {
-        await rm(saved.filesDest || filesDest, { recursive: true, force: true });
-        await rename(saved.oldFiles, saved.filesDest || filesDest);
-      } else if (!stageFilesExist) {
-        await rm(saved.filesDest || filesDest, { recursive: true, force: true });
-      }
-    }
-    await rm(saved.stageFiles || stageFiles, { recursive: true, force: true });
-    await rm(lockPath, { force: true });
-    console.log(`[restore] recovered stale restore lock from phase ${saved.phase}`);
-  } finally { await recovery.end(); }
-}
-await recoverStaleLock();
+const staleRecovery = await lockModule.recoverStaleRestoreLock(parsed.toString());
+if (["RECOVERY_REQUIRED", "LOCK_UNREADABLE"].includes(staleRecovery.status)) throw new Error("Stale restore state needs manual recovery; database and file data were not changed");
+if (staleRecovery.status === "ACTIVE") throw new Error(`A restore is already running for ${targetDb}`);
 const lockToken = lockModule.token();
 let lockHandle;
-try { lockHandle = await open(lockPath, "wx", 0o600); }
-catch { throw new Error(`A restore lock exists for ${targetDb}; inspect ${lockPath} and recover stale state before retrying`); }
+let lockCreated = false;
+try {
+  lockHandle = await open(lockPath, "wx", 0o600);
+  lockCreated = true;
+  const initial = Buffer.from(JSON.stringify({ token: lockToken, phase: "LOCKED", databaseCutoverState: "NOT_STARTED", filesCutoverState: "NOT_STARTED", pid: process.pid, heartbeatAt: new Date().toISOString(), startedAt: new Date().toISOString(), database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest }), "utf8");
+  await lockHandle.write(initial, 0, initial.length, 0); await lockHandle.sync();
+} catch (error) { if (lockHandle) await lockHandle.close().catch(() => {}); if (lockCreated) await rm(lockPath, { force: true }).catch(() => {}); throw new Error(`A restore lock exists for ${targetDb}; inspect ${lockPath} and recover stale state before retrying (${error.code || "lock error"})`); }
+let lockOwned = true;
 let connection;
 let switched = false;
 let promotedFiles = false;
@@ -136,16 +104,27 @@ let oldFilesMoved = false;
 let stageCreated = false;
 let oldCreated = false;
 let sourceArchiveName;
-const updateLock = async phase => {
-  const content = Buffer.from(JSON.stringify({ token: lockToken, phase, pid: process.pid, host, database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, startedAt: new Date().toISOString() }), "utf8");
-  await lockHandle.write(content, 0, content.length, 0);
-  await lockHandle.truncate(content.length);
-  await lockHandle.sync();
+let lockPhase = "LOCKED";
+let databaseCutoverState = "NOT_STARTED";
+let filesCutoverState = "NOT_STARTED";
+let lockWriteQueue = Promise.resolve();
+const updateLock = (phase, extra = {}) => {
+  lockPhase = phase;
+  lockWriteQueue = lockWriteQueue.then(async () => {
+    const record = { token: lockToken, phase, databaseCutoverState, filesCutoverState, pid: process.pid, heartbeatAt: new Date().toISOString(), host, database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, ...extra };
+    const content = Buffer.from(JSON.stringify(record), "utf8");
+    await lockHandle.write(content, 0, content.length, 0);
+    await lockHandle.truncate(content.length);
+    await lockHandle.sync();
+  });
+  return lockWriteQueue;
 };
+let heartbeatTimer;
 const mysqlOptions = { host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), charset: "utf8mb4", timezone: "Z", multipleStatements: false };
 const sqlIdent = safeId;
 const runSql = async statement => { const trimmed = statement.trim(); if (!trimmed) return; if (/^(CREATE\s+DATABASE|USE\s+)/i.test(trimmed)) return; if (/^SET\s+(?:NAMES|FOREIGN_KEY_CHECKS)/i.test(trimmed)) return connection.query(trimmed); await connection.query(trimmed); };
 let restoreStatementCount = 0;
+let importHoldDone = false;
 async function importSql(zip, entry) {
   const stream = await zip.openReadStreamPromise(entry);
   let statement = "", quote = null, escape = false, block = false, lineComment = false, pendingDash = false;
@@ -170,7 +149,14 @@ async function importSql(zip, entry) {
     if (previous === "/" && c === "*") { statement = statement.slice(0, -1); block = true; previous = ""; return; }
     previous = c === "/" ? "/" : "";
     if (c === "'" || c === '"' || c === "`") { quote = c; statement += c; return; }
-    if (c === ";") { await runSql(statement); if (statement.trim() && ++restoreStatementCount % 64 === 0 && typeof global.gc === "function") global.gc(); if (has("--fail-at=during-db-import") && statement.trim()) throw new Error("Injected failure during database import"); statement = ""; return; }
+    if (c === ";") {
+      await runSql(statement);
+      if (statement.trim()) restoreStatementCount += 1;
+      if (!importHoldDone && restoreStatementCount >= 8 && Number(option("--hold-during-import-ms") || 0) > 0) { importHoldDone = true; await new Promise(resolvePromise => setTimeout(resolvePromise, Number(option("--hold-during-import-ms")))); }
+      if (restoreStatementCount && restoreStatementCount % 64 === 0 && typeof global.gc === "function") global.gc();
+      if (has("--fail-at=during-db-import") && statement.trim()) throw new Error("Injected failure during database import");
+      statement = ""; return;
+    }
     statement += c;
     if (statement.length > 64 * 1024 * 1024) throw new Error("SQL statement exceeds 64 MiB safety limit");
   };
@@ -267,6 +253,8 @@ async function rollbackDb() {
 }
 try {
   await updateLock("PRE_BACKUP");
+  heartbeatTimer = setInterval(() => { void updateLock(lockPhase).catch(error => console.error(`[restore] heartbeat update failed: ${error.message}`)); }, 2_000);
+  heartbeatTimer.unref();
   const holdMs = Number(option("--hold-lock-ms") || 0);
   if (holdMs > 0) {
     if (!targetDb.endsWith("_test") || holdMs > 30_000) throw new Error("--hold-lock-ms is restricted to test databases and at most 30000 ms");
@@ -313,9 +301,16 @@ try {
     if (!targetTables.length || !stageTables.length) throw new Error("Target or staging database has no tables");
     await connection.query(`CREATE DATABASE ${sqlIdent(oldDb)}`); oldCreated = true;
     phaseStarted = process.hrtime.bigint();
-    await updateLock("DATABASE_CUTOVER");
+    databaseCutoverState = "PREPARED";
+    await updateLock("DATABASE_CUTOVER", { targetTables, stageTables });
     await renameTables(targetDb, oldDb, targetTables);
+    databaseCutoverState = "OLD_DATABASE_PRESERVED";
+    await updateLock("DATABASE_CUTOVER", { targetTables, stageTables });
+    const holdAfterOldRenameMs = Number(option("--hold-after-old-rename-ms") || 0);
+    if (holdAfterOldRenameMs > 0) await new Promise(resolvePromise => setTimeout(resolvePromise, holdAfterOldRenameMs));
     await renameTables(stageDb, targetDb, stageTables); switched = true;
+    databaseCutoverState = "DATABASE_SWAPPED";
+    await updateLock("DATABASE_CUTOVER", { targetTables, stageTables });
     phaseMs.databaseCutover = Number((process.hrtime.bigint() - phaseStarted) / 1_000_000n);
     if (has("--fail-at=after-swap")) throw new Error("Injected failure after database cutover");
     const holdAfterSwapMs = Number(option("--hold-after-swap-ms") || 0);
@@ -323,9 +318,14 @@ try {
       if (!targetDb.endsWith("_test") || holdAfterSwapMs > 30_000) throw new Error("--hold-after-swap-ms is restricted to test databases and at most 30000 ms");
       await new Promise(resolvePromise => setTimeout(resolvePromise, holdAfterSwapMs));
     }
+    filesCutoverState = "PROMOTION_STARTED";
     await updateLock("FILE_CUTOVER");
     try { await rename(filesDest, oldFiles); oldFilesMoved = true; } catch (e) { if (e.code !== "ENOENT") throw e; }
+    filesCutoverState = oldFilesMoved ? "OLD_FILES_PRESERVED" : "NO_OLD_FILES";
+    await updateLock("FILE_CUTOVER");
     await rename(stageFiles, filesDest); promotedFiles = true;
+    filesCutoverState = "FILES_PROMOTED";
+    await updateLock("FILE_CUTOVER");
     if (has("--fail-at=after-file-promotion")) throw new Error("Injected failure after file promotion");
     await updateLock("VERIFYING");
     const restoredTables = await listTables(targetDb);
@@ -334,12 +334,16 @@ try {
     for (const [table, expected] of inv) { const [[row]] = await connection.query(`SELECT COUNT(*) AS n FROM ${sqlIdent(targetDb)}.${sqlIdent(table)}`); if (Number(row.n) !== expected.exported) throw new Error(`Restored row count mismatch for ${table}`); }
     const sessionTable = restoredTables.find(t => t.toLowerCase() === "session");
     if (sessionTable) { const [columns] = await connection.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=?", [targetDb, sessionTable]); const expires = columns.some(c => c.COLUMN_NAME.toLowerCase() === "expiresat"); if (expires) await connection.query(`UPDATE ${sqlIdent(targetDb)}.${sqlIdent(sessionTable)} SET ${sqlIdent(columns.find(c => c.COLUMN_NAME.toLowerCase() === "expiresat").COLUMN_NAME)} = UTC_TIMESTAMP() - INTERVAL 1 SECOND`); }
-    await lockHandle.close(); lockHandle = null; await rm(lockPath, { force: true });
+    clearInterval(heartbeatTimer);
+    await lockWriteQueue;
+    await lockHandle.close(); lockHandle = null; await rm(lockPath, { force: true }); lockOwned = false;
     peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss);
     phaseMs.total = Number((process.hrtime.bigint() - restoreStarted) / 1_000_000n);
     console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, schemaWarnings, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
   } finally { zip.close(); }
 } catch (error) {
+  clearInterval(heartbeatTimer);
+  await lockWriteQueue.catch(() => {});
   let rollback = "not-needed";
   try {
     if (promotedFiles) await rm(filesDest, { recursive: true, force: true });
@@ -349,8 +353,8 @@ try {
     if (switched) { await rollbackDb(); rollback = "database-and-files-restored"; }
     else if (oldCreated) await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(oldDb)}`).catch(() => {});
     if (!switched && stageCreated) await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(stageDb)}`).catch(() => {});
-    await rm(lockPath, { force: true }); if (lockHandle) await lockHandle.close(); lockHandle = null;
+    if (lockOwned) { if (lockHandle) await lockHandle.close().catch(() => {}); lockHandle = null; await rm(lockPath, { force: true }); } lockOwned = false;
   } catch (rollbackError) { rollback = `FAILED: ${rollbackError.message}`; }
-  console.error(JSON.stringify({ status: "RESTORE_FAILED", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", stack: error instanceof Error ? error.stack : undefined, rollback, maintenanceLockRetained: Boolean(lockHandle), archive: archivePath }, null, 2));
+  console.error(JSON.stringify({ status: "RESTORE_FAILED", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", stack: error instanceof Error ? error.stack : undefined, rollback, maintenanceLockRetained: lockOwned, archive: archivePath }, null, 2));
   process.exitCode = 1;
-} finally { clearInterval(memoryTimer); if (connection) await connection.end().catch(() => {}); if (lockHandle) await lockHandle.close().catch(() => {}); }
+} finally { clearInterval(memoryTimer); clearInterval(heartbeatTimer); if (lockHandle) await lockHandle.close().catch(() => {}); if (connection) await connection.end().catch(() => {}); }

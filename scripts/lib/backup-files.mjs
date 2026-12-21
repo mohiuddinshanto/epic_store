@@ -24,7 +24,7 @@ function decryptAppSetting(ciphertext) {
   return JSON.parse(plain);
 }
 
-function storageConfigFromRow(row) {
+export function storageConfigFromRow(row) {
   const raw = parseJsonValue(row?.storageConfig);
   if (!raw || typeof raw !== "object") return null;
   if (typeof raw.encrypted === "string") return decryptAppSetting(raw.encrypted);
@@ -74,6 +74,7 @@ function publicPath(value, mapping) {
   try { parsed = new URL(value, "http://backup.local"); } catch { return null; }
   let base;
   try { base = new URL(mapping.baseUrl, "http://backup.local"); } catch { return null; }
+  if (/^https?:/i.test(value) && !/^https?:/i.test(mapping.baseUrl)) return null;
   if (/^https?:/i.test(value) && /^https?:/i.test(mapping.baseUrl) && parsed.origin !== base.origin) return null;
   const basePath = base.pathname.replace(/\/+$/, "");
   if (parsed.pathname !== basePath && !parsed.pathname.startsWith(`${basePath}/`)) return null;
@@ -165,7 +166,7 @@ async function walkRoot(root, rootIndex, warnings, skipped) {
   return result;
 }
 
-export async function discoverLocalFiles({ storageRow, databaseReferences, uploadRoot = process.env.UPLOADS_DIR || join(process.cwd(), "public", "uploads") }) {
+export async function discoverLocalFiles({ storageRow, databaseReferences, uploadRoot = process.env.UPLOADS_DIR || join(process.cwd(), "public", "uploads"), includeRemote = false }) {
   const storageConfig = storageConfigFromRow(storageRow);
   const roots = makeRootMappings(storageConfig, uploadRoot);
   const warnings = [];
@@ -190,9 +191,9 @@ export async function discoverLocalFiles({ storageRow, databaseReferences, uploa
   }
 
   const remote = storageConfig?.provider && storageConfig.provider !== "local"
-    ? { provider: String(storageConfig.provider), endpoint: safeUrl(storageConfig.endpoint), region: storageConfig.region ?? null, bucket: storageConfig.bucket ?? null, prefix: "uploads/products/", included: false }
+    ? { provider: String(storageConfig.provider), endpoint: safeUrl(storageConfig.endpoint), region: storageConfig.region ?? null, bucket: storageConfig.bucket ?? null, prefix: String(storageConfig.prefix || "uploads/products/").replace(/^\/+|\/+$/g, "") + "/", included: includeRemote, objectCount: 0, totalBytes: 0 }
     : null;
-  if (remote) warnings.push({ rootId: null, path: "remote-storage", reason: "remote objects are outside Phase 1 local-file export scope" });
+  if (remote && !includeRemote) warnings.push({ rootId: null, path: "remote-storage", reason: "remote objects were not included in this backup" });
 
   const storageManifest = {
     formatVersion: 1,
