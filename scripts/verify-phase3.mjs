@@ -449,7 +449,7 @@ async function runQ1() {
   let appObj;
   try {
     appObj = await startApp(port, appEnv);
-    const checkout = await run(process.execPath, [tsxCli, "scripts/verify-checkout-api.ts"], "q1-checkout-api", appEnv);
+    const checkout = await run(process.execPath, [tsxCli, "scripts/verify-checkout-api.ts", `--confirm-db=${confirm}`], "q1-checkout-api", appEnv);
     if (checkout.code !== 0) throw new Error(`checkout API test failed:\n${checkout.stdout.slice(-1000)}\n${checkout.stderr.slice(-1000)}`);
     const orderSource = await run(process.execPath, [tsxCli, "api/test-order-source.ts"], "q1-order-source", appEnv);
     if (orderSource.code !== 0) throw new Error(`order-source test failed:\n${orderSource.stdout.slice(-1000)}\n${orderSource.stderr.slice(-1000)}`);

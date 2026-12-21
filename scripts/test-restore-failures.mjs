@@ -111,16 +111,16 @@ async function lockExists() {
   return stat(lockModule.lockPath(target.database)).then(() => true, () => false);
 }
 
-async function waitForPhase(phase, timeoutMs = 20_000) {
+async function waitForPhase(phase, timeoutMs = 20_000, cutoverState = null) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     try {
       const rec = JSON.parse(await readFile(lockModule.lockPath(target.database), "utf8"));
-      if (!phase || rec.phase === phase) return rec;
+      if ((!phase || rec.phase === phase) && (!cutoverState || rec.databaseCutoverState === cutoverState)) return rec;
     } catch {}
     await new Promise(r => setTimeout(r, 40));
   }
-  throw new Error(`Timed out waiting for restore lock phase ${phase}`);
+  throw new Error(`Timed out waiting for restore lock phase ${phase}/${cutoverState || "*"}`);
 }
 
 try {
@@ -209,7 +209,7 @@ try {
     const beforeKillCounts = await tableCounts(target.database);
     const beforeKillObjs = snapshotObjects();
     const killed = spawnNode([...restoreArgs, "--hold-after-swap-ms=15000"], baseEnv);
-    const saved = await waitForPhase("DATABASE_CUTOVER");
+    const saved = await waitForPhase("DATABASE_CUTOVER", 20_000, "DATABASE_SWAPPED");
     const closed = killed.closed;
     killed.proc.kill("SIGKILL");
     await closed;

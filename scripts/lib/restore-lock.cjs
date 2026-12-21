@@ -72,13 +72,55 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
       if (names.length) await connection.query(`RENAME TABLE ${names.map(name => `${quoteId(from)}.${quoteId(name)} TO ${quoteId(to)}.${quoteId(name)}`).join(", ")}`);
     };
     try {
-      const oldTables = await listTables(saved.oldDb).catch(() => []);
-      const stageTables = await listTables(saved.stageDb).catch(() => []);
-      const targetTables = await listTables(database);
+      // Wait briefly if a server-side RENAME TABLE from the killed process is still in flight
+      let oldTables = [];
+      let stageTables = [];
+      let targetTables = [];
+      const expectedTargetCount = Array.isArray(saved.targetTables) ? saved.targetTables.length : 0;
+      const expectedStageCount = Array.isArray(saved.stageTables) ? saved.stageTables.length : 0;
+      const deadline = Date.now() + 5_000;
+      while (true) {
+        oldTables = await listTables(saved.oldDb).catch(() => []);
+        stageTables = await listTables(saved.stageDb).catch(() => []);
+        targetTables = await listTables(database);
+        const partialOld = expectedTargetCount > 0 && oldTables.length > 0 && oldTables.length < expectedTargetCount;
+        const partialStage = expectedStageCount > 0 && stageTables.length > 0 && stageTables.length < expectedStageCount && oldTables.length === expectedTargetCount;
+        if ((!partialOld && !partialStage) || Date.now() >= deadline) break;
+        await new Promise(resolveWait => setTimeout(resolveWait, 150));
+      }
+
       if (oldTables.length) {
-        if (targetTables.length && !stageTables.length) await rename(database, saved.stageDb, targetTables);
-        else if (targetTables.length && stageTables.length) return { status: "RECOVERY_REQUIRED", phase: saved.phase };
-        await rename(saved.oldDb, database, oldTables);
+        const oldSet = new Set(oldTables.map(name => name.toLowerCase()));
+        const stageSet = new Set(stageTables.map(name => name.toLowerCase()));
+        const targetSet = new Set(targetTables.map(name => name.toLowerCase()));
+        // If target still holds tables from the interrupted swap, move them to stageDb (when safe)
+        if (targetTables.length) {
+          const conflicting = targetTables.filter(name => stageSet.has(name.toLowerCase()) && !oldSet.has(name.toLowerCase()));
+          if (conflicting.length) return { status: "RECOVERY_REQUIRED", phase: saved.phase };
+          const toMove = targetTables.filter(name => !stageSet.has(name.toLowerCase()));
+          if (toMove.length) {
+            await connection.query(`CREATE DATABASE IF NOT EXISTS ${quoteId(saved.stageDb)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+            await rename(database, saved.stageDb, toMove);
+          }
+          // Refresh after moving target tables out
+          targetTables = await listTables(database);
+        }
+        // Only restore oldTables that aren't already in targetDb
+        const targetAfterSet = new Set(targetTables.map(name => name.toLowerCase()));
+        const restoreOld = oldTables.filter(name => !targetAfterSet.has(name.toLowerCase()));
+        if (restoreOld.length) await rename(saved.oldDb, database, restoreOld);
+        // Never drop oldDb or stageDb if expected original tables are missing from targetDb
+        if (expectedTargetCount > 0) {
+          const restoredSet = new Set((await listTables(database)).map(name => name.toLowerCase()));
+          const missing = saved.targetTables.filter(name => !restoredSet.has(String(name).toLowerCase()));
+          if (missing.length) {
+            console.error(`[restore-recovery] refusing to drop temp DBs for ${database}; missing ${missing.length} original table(s)`);
+            return { status: "RECOVERY_REQUIRED", phase: saved.phase };
+          }
+        }
+        const remainingOld = await listTables(saved.oldDb).catch(() => []);
+        if (remainingOld.length) return { status: "RECOVERY_REQUIRED", phase: saved.phase };
+        void targetSet;
       }
       await connection.query("SET FOREIGN_KEY_CHECKS=0");
       try {

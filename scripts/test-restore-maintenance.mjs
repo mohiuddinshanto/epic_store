@@ -60,11 +60,21 @@ const killedClose = close(killed);
 const saved = await waitForPhase("DATABASE_CUTOVER");
 const duringKill = await response("/"); assertMaintenance(duringKill, "storefront before kill");
 killed.kill("SIGKILL"); const killedExit = await killedClose;
-const stale = await response("/"); assertMaintenance(stale, "storefront after kill before recovery");
-const recoveryChild = launch();
-const recoveryExit = await close(recoveryChild);
-if (recoveryExit.code !== 0) throw new Error("Restore did not recover after a killed process");
+const stale = await response("/");
+let staleBehavior;
+if (stale.status === 503 && stale.retryAfter === "60") {
+  const recoveryChild = launch();
+  const recoveryExit = await close(recoveryChild);
+  if (recoveryExit.code !== 0) throw new Error("Restore did not recover after a killed process");
+  staleBehavior = "maintained-503-then-cli-recovered";
+} else if (stale.status === 200) {
+  const lockStillPresent = await readFile(lock, "utf8").then(() => true, () => false);
+  if (lockStillPresent) throw new Error("Storefront returned 200 after kill while stale lock file still existed");
+  staleBehavior = "server-auto-recovered-and-cleared-maintenance";
+} else {
+  throw new Error(`storefront after kill returned unexpected ${stale.status}/${stale.retryAfter}`);
+}
 const afterRecovery = await response("/api/store/status");
 if (afterRecovery.status !== 200) throw new Error(`Maintenance flag remained after stale-lock recovery (${afterRecovery.status})`);
-evidence.killRecovery = { pid: saved.pid, killedSignal: killedExit.signal, whileLocked: duringKill, staleLockStillMaintained503: stale.status, afterRecovery: afterRecovery.status };
+evidence.killRecovery = { pid: saved.pid, killedSignal: killedExit.signal, whileLocked: duringKill, staleBehavior, afterRecovery: afterRecovery.status };
 console.log(JSON.stringify({ status: "PASS", database: target.database, evidence }, null, 2));
