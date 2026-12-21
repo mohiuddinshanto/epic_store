@@ -53,7 +53,7 @@ const cases = [
 ];
 for (const scenario of cases) {
   const before = await orderCount();
-  const restore = spawn(process.execPath, [restoreScript, archive, `--confirm-db=${target.database}`, "--files-dest", filesDest, ...scenario.flags], { cwd: process.cwd(), env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+  const restore = spawn(process.execPath, [restoreScript, archive, `--confirm-db=${target.database}`, "--files-dest", filesDest, "--on-conflict=skip-identical", ...scenario.flags], { cwd: process.cwd(), env: process.env, stdio: ["ignore", "pipe", "pipe"] });
   restore.restoreOutput = "";
   restore.stdout.setEncoding("utf8"); restore.stderr.setEncoding("utf8");
   restore.stdout.on("data", data => { restore.restoreOutput += data; }); restore.stderr.on("data", data => { restore.restoreOutput += data; });

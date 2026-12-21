@@ -13,6 +13,7 @@ import {
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
+  DeleteObjectCommand,
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
@@ -75,6 +76,7 @@ export class LocalStorageProvider {
     return { size: written, sha256: actualHash };
   }
   async exists(key) { try { return (await stat(this.pathFor(key))).isFile(); } catch (error) { if (error.code === "ENOENT") return false; throw error; } }
+  async delete(key) { await rm(this.pathFor(key), { force: true }); }
   async metadata(key) { const info = await stat(this.pathFor(key)); return { size: info.size, lastModified: info.mtime }; }
   async verifyIntegrity(key, expected = {}) {
     const result = await digestStream(this.readStream(key));
@@ -86,8 +88,11 @@ export class LocalStorageProvider {
 }
 
 function transient(error) {
-  const status = error?.$metadata?.httpStatusCode ?? error?.statusCode ?? error?.$response?.statusCode;
-  return [408, 429, 500, 502, 503, 504].includes(status) || ["TimeoutError", "NetworkingError", "ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "RequestTimeout"].includes(error?.name) || ["ECONNRESET", "ETIMEDOUT", "EPIPE"].includes(error?.code);
+  for (let current = error, depth = 0; current && depth < 5; current = current.cause, depth += 1) {
+    const status = current?.$metadata?.httpStatusCode ?? current?.statusCode ?? current?.$response?.statusCode;
+    if ([408, 429, 500, 502, 503, 504].includes(status) || ["TimeoutError", "NetworkingError", "ECONNRESET", "ETIMEDOUT", "EPIPE", "ECONNREFUSED", "RequestTimeout"].includes(current?.name) || ["ECONNRESET", "ETIMEDOUT", "EPIPE"].includes(current?.code)) return true;
+  }
+  return false;
 }
 
 export class S3StorageProvider {
@@ -98,8 +103,11 @@ export class S3StorageProvider {
     if (!config.endpoint || !config.bucket) throw new Error("S3 endpoint and bucket are required");
     this.endpoint = new URL(config.endpoint);
     if (!/^https?:$/.test(this.endpoint.protocol)) throw new Error("S3 endpoint must use HTTP or HTTPS");
+    if (this.endpoint.username || this.endpoint.password || this.endpoint.search || this.endpoint.hash) throw new Error("S3 endpoint cannot contain credentials, a query, or a fragment");
+    if (typeof config.bucket !== "string" || !config.bucket || /[\\/\0]/.test(config.bucket)) throw new Error("S3 bucket name is invalid");
     this.bucket = config.bucket;
     this.prefix = String(config.prefix || "").replace(/^\/+|\/+$/g, "");
+    if (this.prefix && !SAFE_KEY(this.prefix)) throw new Error("S3 prefix is invalid");
     this.maxRetries = maxRetries;
     this.retryBaseMs = retryBaseMs;
     this.partSize = Math.max(5 * 1024 * 1024, partSize);
@@ -198,6 +206,7 @@ export class S3StorageProvider {
     try { await this.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.objectKey(key) })); return true; }
     catch (error) { if (["NotFound", "NoSuchKey", "NotFoundException"].includes(error?.name) || error?.$metadata?.httpStatusCode === 404) return false; throw error; }
   }
+  async delete(key) { await this.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.objectKey(key) })); }
   async metadata(key) {
     const result = await this.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.objectKey(key) }));
     return { size: result.ContentLength ?? 0, lastModified: result.LastModified ?? new Date(0), sha256: result.Metadata?.sha256 };

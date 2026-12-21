@@ -33,6 +33,30 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
     const age = Date.now() - Date.parse(saved.heartbeatAt || saved.startedAt || 0);
     if (processAlive(saved.pid) && age <= staleAfterMs) return { status: "ACTIVE", phase: saved.phase };
     if (saved.database !== database || !saved.stageDb || !saved.oldDb || !saved.token) return { status: "RECOVERY_REQUIRED" };
+    if (saved.phase === "RESTORE_COMPLETE") {
+      if (saved.storageJournalPath) {
+        const journalRoot = path.join(os.tmpdir(), "store-restore-journal-");
+        if (!path.resolve(saved.storageJournalPath).startsWith(journalRoot)) return { status: "RECOVERY_REQUIRED" };
+        await fs.rm(path.dirname(saved.storageJournalPath), { recursive: true, force: true });
+      }
+      const latest = JSON.parse(await fs.readFile(pathName, "utf8").catch(() => "{}"));
+      if (latest.token === saved.token) await fs.rm(pathName, { force: true });
+      console.info(`[restore-recovery] finalized completed restore for ${database}`);
+      return { status: "COMPLETED", phase: saved.phase };
+    }
+    if (saved.storageJournalPath) {
+      const journalRoot = path.join(os.tmpdir(), "store-restore-journal-");
+      if (!path.resolve(saved.storageJournalPath).startsWith(journalRoot)) return { status: "RECOVERY_REQUIRED" };
+      try {
+        const moduleUrl = require("node:url").pathToFileURL(path.join(__dirname, "restore-storage.mjs")).href;
+        const restoreStorage = await import(moduleUrl);
+        await restoreStorage.recoverStorageJournal(saved.storageJournalPath);
+        console.info(`[restore-recovery] removed storage objects from stale restore for ${database}`);
+      } catch {
+        console.error(`[restore-recovery] storage journal cleanup failed for ${database}; operator recovery required`);
+        return { status: "RECOVERY_REQUIRED", phase: saved.phase };
+      }
+    }
 
     const connection = await mysql.createConnection({
       host: decodeURIComponent(url.hostname), port: Number(url.port || 3306),

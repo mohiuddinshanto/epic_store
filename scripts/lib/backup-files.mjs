@@ -97,13 +97,13 @@ function collectStrings(value, output, depth = 0) {
   }
 }
 
-async function hashFile(path) {
+async function hashFile(path, readStream = createReadStream) {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  for await (const chunk of readStream(path)) hash.update(chunk);
   return hash.digest("hex");
 }
 
-async function walkRoot(root, rootIndex, warnings, skipped) {
+async function walkRoot(root, rootIndex, warnings, skipped, readStream = createReadStream) {
   let realRoot;
   try {
     const info = await lstat(root.path);
@@ -155,7 +155,7 @@ async function walkRoot(root, rootIndex, warnings, skipped) {
         continue;
       }
       try {
-        const sha256 = await hashFile(path);
+        const sha256 = await hashFile(path, readStream);
         result.push({ path, rootId: root.id, relativePath: posix(relativePath), archivePath: `${root.archivePrefix}/${posix(relativePath)}`, size: info.size, modifiedAt: info.mtime.toISOString(), sha256 });
       } catch {
         warnings.push({ rootId: root.id, path: posix(relativePath), reason: "file could not be read" });
@@ -166,13 +166,13 @@ async function walkRoot(root, rootIndex, warnings, skipped) {
   return result;
 }
 
-export async function discoverLocalFiles({ storageRow, databaseReferences, uploadRoot = process.env.UPLOADS_DIR || join(process.cwd(), "public", "uploads"), includeRemote = false }) {
+export async function discoverLocalFiles({ storageRow, databaseReferences, uploadRoot = process.env.UPLOADS_DIR || join(process.cwd(), "public", "uploads"), includeRemote = false, readStream = createReadStream }) {
   const storageConfig = storageConfigFromRow(storageRow);
   const roots = makeRootMappings(storageConfig, uploadRoot);
   const warnings = [];
   const skipped = { tempFiles: 0, symlinks: 0, specialFiles: 0 };
   const files = [];
-  for (const root of roots.canonical) files.push(...await walkRoot(root, 0, warnings, skipped));
+  for (const root of roots.canonical) files.push(...await walkRoot(root, 0, warnings, skipped, readStream));
 
   const found = new Set(files.map((file) => `${file.rootId}/${file.relativePath}`.toLowerCase()));
   const missing = new Set();
@@ -191,7 +191,7 @@ export async function discoverLocalFiles({ storageRow, databaseReferences, uploa
   }
 
   const remote = storageConfig?.provider && storageConfig.provider !== "local"
-    ? { provider: String(storageConfig.provider), endpoint: safeUrl(storageConfig.endpoint), region: storageConfig.region ?? null, bucket: storageConfig.bucket ?? null, prefix: String(storageConfig.prefix || "uploads/products/").replace(/^\/+|\/+$/g, "") + "/", included: includeRemote, objectCount: 0, totalBytes: 0 }
+    ? { provider: String(storageConfig.provider), endpoint: safeUrl(storageConfig.endpoint), region: storageConfig.region ?? null, bucket: storageConfig.bucket ?? null, prefix: String(storageConfig.prefix || "uploads/products/").replace(/^\/+|\/+$/g, "") + "/", publicBaseUrl: safeUrl(storageConfig.publicBaseUrl), included: includeRemote, objectCount: 0, totalBytes: 0 }
     : null;
   if (remote && !includeRemote) warnings.push({ rootId: null, path: "remote-storage", reason: "remote objects were not included in this backup" });
 
@@ -199,7 +199,7 @@ export async function discoverLocalFiles({ storageRow, databaseReferences, uploa
     formatVersion: 1,
     primaryProvider: storageConfig?.provider ?? "unconfigured",
     remote,
-    localRoots: roots.roots.map((root) => ({ id: root.canonicalId, archivePrefix: root.archivePrefix, source: root.source, publicBaseUrl: safeUrl(root.publicBaseUrl) })),
+    localRoots: roots.roots.map((root) => ({ id: root.canonicalId, archivePrefix: root.archivePrefix, rootPrefix: root.prefix, source: root.source, publicBaseUrl: safeUrl(root.publicBaseUrl) })),
     fileCount: files.length,
     totalBytes: files.reduce((sum, file) => sum + file.size, 0),
     skipped,

@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { verifyBackupArchive } from "./lib/backup-archive.mjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import lockModule from "./lib/restore-lock.cjs";
+import { LocalStorageProvider } from "./lib/storage-provider.mjs";
+import { archiveStoragePlan, assertLocalFreeSpace, createStorageJournal, extractPlannedObjects, journalStorageWrite, makeS3Destination, preflightStorageDestination, rollbackStorageJournal, validatePublicBaseUrl } from "./lib/restore-storage.mjs";
 import yauzl from "yauzl";
 
 const args = process.argv.slice(2);
@@ -15,7 +17,7 @@ function option(name) { const i = args.indexOf(name); if (i >= 0) return args[i 
 function has(name) { return args.includes(name); }
 function safeId(s) { if (!/^[A-Za-z0-9_]+$/.test(s) || s.length > 64) throw new Error("Unsafe database identifier"); return `\`${s}\``; }
 const archiveArg = option("--archive") || args.find(value => !value.startsWith("--"));
-if (!archiveArg) throw new Error("Usage: node scripts/restore-backup.mjs --archive <zip> --confirm-db=<database> [--files-dest <absolute-path>] [--dry-run]");
+if (!archiveArg) throw new Error("Usage: node scripts/restore-backup.mjs --archive <zip> --confirm-db=<database> --storage-dest local|s3 [--files-dest <absolute-path>] [--s3-endpoint <url> --s3-region <region> --s3-bucket <bucket> --s3-prefix <prefix> --public-base-url <url>] [--on-conflict abort|skip-identical|overwrite] [--dry-run]");
 const archivePath = resolve(archiveArg);
 const parsed = new URL(process.env.DATABASE_URL ?? "");
 const { url, database: targetDb, host } = requireConfirmedDatabase(parsed.toString(), args);
@@ -26,6 +28,10 @@ const phaseMs = {};
 const memoryTimer = setInterval(() => { peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss); }, 100);
 memoryTimer.unref();
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const storageDest = option("--storage-dest") || "local";
+if (!["local", "s3"].includes(storageDest)) throw new Error("--storage-dest must be local or s3");
+const onConflict = option("--on-conflict") || "abort";
+if (!["abort", "skip-identical", "overwrite"].includes(onConflict)) throw new Error("--on-conflict must be abort, skip-identical, or overwrite");
 const filesDestArg = option("--files-dest");
 const filesDest = resolve(filesDestArg || process.env.UPLOADS_DIR || join(ROOT, "public", "uploads"));
 const allowedRoots = [resolve(process.env.UPLOADS_DIR || join(ROOT, "public", "uploads")), ...(process.env.RESTORE_ALLOWED_ROOTS || "").split(";").filter(Boolean).map(value => resolve(value))];
@@ -47,7 +53,27 @@ const physicalRoots = await Promise.all(allowedRoots.map(root => realPathForNewT
 if (!physicalRoots.some(root => physicalTarget === root || physicalTarget.startsWith(`${root}${sep}`))) throw new Error("File destination resolves through a symlink outside its allow-listed root");
 const verification = await verifyBackupArchive(archivePath);
 if (verification.status !== "VERIFIED") throw new Error("Archive verification did not succeed");
-if (verification.storageManifest.remote?.included) throw new Error("This restore CLI cannot yet migrate archived S3 objects to a destination provider; refusing to restore database settings without restoring their media");
+const sourceProvider = verification.storageManifest.remote?.included ? "s3" : "local";
+const sourceBaseUrl = verification.storageManifest.remote?.publicBaseUrl || verification.storageManifest.localRoots?.find(root => root.source === "StoreConfig.storageConfig")?.publicBaseUrl || verification.storageManifest.localRoots?.find(root => root.publicBaseUrl)?.publicBaseUrl;
+const destinationBaseUrl = option("--public-base-url") || (storageDest === sourceProvider ? sourceBaseUrl : undefined);
+const validatedPublicBase = validatePublicBaseUrl(destinationBaseUrl);
+let s3Target = null;
+let destinationProvider;
+if (storageDest === "s3") {
+  const addressingStyle = option("--s3-addressing-style") || "path";
+  if (!["path", "virtual"].includes(addressingStyle)) throw new Error("--s3-addressing-style must be path or virtual");
+  s3Target = makeS3Destination({ endpoint: option("--s3-endpoint"), region: option("--s3-region"), bucket: option("--s3-bucket"), prefix: option("--s3-prefix"), publicBaseUrl: validatedPublicBase.toString(), pathStyle: addressingStyle === "path" });
+  destinationProvider = s3Target.provider;
+} else destinationProvider = new LocalStorageProvider(filesDest);
+const storagePlan = await archiveStoragePlan(archivePath, verification, storageDest);
+const destinationPreflight = await preflightStorageDestination(destinationProvider, storagePlan, onConflict);
+let localPreflight;
+if (storageDest === "s3") {
+  const localPlan = storagePlan.map(item => ({ ...item, destinationKey: item.localStageKey }));
+  localPreflight = await preflightStorageDestination(new LocalStorageProvider(filesDest), localPlan, onConflict);
+}
+const storageBytes = storagePlan.reduce((sum, item) => sum + item.size, 0);
+await assertLocalFreeSpace(filesDest, storageBytes + (storageDest === "s3" && onConflict === "overwrite" ? destinationPreflight.backupBytes : 0));
 const prismaSchemaText = await readFile(join(ROOT, "prisma", "schema.prisma"), "utf8");
 const requiredTables = [...prismaSchemaText.matchAll(/^model\s+([A-Za-z0-9_]+)\s*\{([\s\S]*?)^\}/gm)].map(match => {
   const mapped = /@@map\("([^"]+)"\)/.exec(match[2]);
@@ -68,11 +94,12 @@ const sourceMaria = /mariadb/i.test(verification.engineVersion);
 const targetMaria = /mariadb/i.test(targetEngineVersion);
 const compatibilityWarnings = sourceMaria !== targetMaria ? ["Source and target use different MySQL-family engines; cross-engine restore compatibility has not been verified."] : [];
 if (has("--dry-run")) {
-  console.log(JSON.stringify({ status: "DRY_RUN_VALID", host, database: targetDb, sourceDatabase: verification.database, sourceEngineVersion: verification.engineVersion, targetEngineVersion, compatibilityWarnings, schemaWarnings, tableCount: verification.tableCount, totalRows: verification.totalRows, files: verification.fileCount, fileBytes: verification.fileBytes, filesDestination: filesDest, note: "No lock, backup, database, or filesystem changes were made." }, null, 2));
+  await destinationProvider.close();
+  console.log(JSON.stringify({ status: "DRY_RUN_VALID", host, database: targetDb, sourceDatabase: verification.database, sourceEngineVersion: verification.engineVersion, targetEngineVersion, compatibilityWarnings, schemaWarnings, sourceStorage: sourceProvider, destinationStorage: storageDest, storageObjects: storagePlan.length, storageBytes: storagePlan.reduce((sum, item) => sum + item.size, 0), collisions: destinationPreflight.conflicts.length, skippedIdentical: destinationPreflight.skip.size, tableCount: verification.tableCount, totalRows: verification.totalRows, files: verification.fileCount, fileBytes: verification.fileBytes, filesDestination: filesDest, note: "Destination probe objects were deleted; no database or persistent storage changes were made." }, null, 2));
   process.exit(0);
 }
 const target = { host, database: targetDb };
-if (option("--fail-at") && (!targetDb.endsWith("_test") || !["during-db-import", "during-file-copy", "after-file-copy", "after-swap", "after-file-promotion"].includes(option("--fail-at")))) throw new Error("Failure injection is restricted to named phases on a _test database");
+if (option("--fail-at") && (!targetDb.endsWith("_test") || !["during-db-import", "during-file-copy", "after-file-copy", "during-object-writes", "after-object-writes", "after-swap", "after-file-promotion"].includes(option("--fail-at")))) throw new Error("Failure injection is restricted to named phases on a _test database");
 for (const optionName of ["--hold-lock-ms", "--hold-after-swap-ms", "--hold-during-import-ms", "--hold-after-old-rename-ms"]) {
   const ms = Number(option(optionName) || 0);
   if (ms && (!targetDb.endsWith("_test") || ms > 30_000)) throw new Error(`${optionName} is restricted to _test databases and at most 30000 ms`);
@@ -82,6 +109,7 @@ const stageDb = `restore_stage_${runId}`.slice(0, 64);
 const oldDb = `restore_old_${runId}`.slice(0, 64);
 const stageFiles = `${filesDest}.restore-stage-${runId}`;
 const oldFiles = `${filesDest}.restore-old-${runId}`;
+let storageJournal;
 const lockPath = lockModule.lockPath(targetDb);
 await mkdir(lockModule.root, { recursive: true, mode: 0o700 });
 const staleRecovery = await lockModule.recoverStaleRestoreLock(parsed.toString());
@@ -93,7 +121,7 @@ let lockCreated = false;
 try {
   lockHandle = await open(lockPath, "wx", 0o600);
   lockCreated = true;
-  const initial = Buffer.from(JSON.stringify({ token: lockToken, phase: "LOCKED", databaseCutoverState: "NOT_STARTED", filesCutoverState: "NOT_STARTED", pid: process.pid, heartbeatAt: new Date().toISOString(), startedAt: new Date().toISOString(), database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest }), "utf8");
+  const initial = Buffer.from(JSON.stringify({ token: lockToken, phase: "LOCKED", databaseCutoverState: "NOT_STARTED", filesCutoverState: "NOT_STARTED", pid: process.pid, heartbeatAt: new Date().toISOString(), startedAt: new Date().toISOString(), database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, storageJournalPath: storageJournal?.path }), "utf8");
   await lockHandle.write(initial, 0, initial.length, 0); await lockHandle.sync();
 } catch (error) { if (lockHandle) await lockHandle.close().catch(() => {}); if (lockCreated) await rm(lockPath, { force: true }).catch(() => {}); throw new Error(`A restore lock exists for ${targetDb}; inspect ${lockPath} and recover stale state before retrying (${error.code || "lock error"})`); }
 let lockOwned = true;
@@ -111,7 +139,7 @@ let lockWriteQueue = Promise.resolve();
 const updateLock = (phase, extra = {}) => {
   lockPhase = phase;
   lockWriteQueue = lockWriteQueue.then(async () => {
-    const record = { token: lockToken, phase, databaseCutoverState, filesCutoverState, pid: process.pid, heartbeatAt: new Date().toISOString(), host, database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, ...extra };
+    const record = { token: lockToken, phase, databaseCutoverState, filesCutoverState, pid: process.pid, heartbeatAt: new Date().toISOString(), host, database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, storageJournalPath: storageJournal?.path, ...extra };
     const content = Buffer.from(JSON.stringify(record), "utf8");
     await lockHandle.write(content, 0, content.length, 0);
     await lockHandle.truncate(content.length);
@@ -180,66 +208,37 @@ async function importSql(zip, entry) {
   if (pendingDash) statement += "-";
   await runSql(statement);
 }
-async function extractFiles(zip, storageManifest) {
-  await mkdir(stageFiles, { recursive: true, mode: 0o700 });
-  const rootIds = new Set((storageManifest.localRoots || []).map(root => root.id));
-  let extractedCount = 0;
-  const entries = await new Promise((resolvePromise, reject) => { const list = []; zip.on("entry", e => { list.push(e); zip.readEntry(); }); zip.on("end", () => resolvePromise(list)); zip.on("error", reject); zip.readEntry(); });
-  for (const entry of entries) {
-    if (!entry.fileName.startsWith("storage/local/")) continue;
-    const parts = entry.fileName.slice("storage/local/".length).split("/");
-    const relative = rootIds.has(parts[0]) ? parts.slice(1).join("/") : "";
-    if (!relative || relative.split("/").some(p => !p || p === "." || p === "..") || relative.includes("\\")) throw new Error(`Unsafe storage path ${entry.fileName}`);
-    const out = resolve(stageFiles, relative);
-    if (!out.startsWith(`${stageFiles}${sep}`)) throw new Error(`Storage path escaped staging directory`);
-    await mkdir(dirname(out), { recursive: true, mode: 0o700 });
-    const input = await zip.openReadStreamPromise(entry);
-    const handle = await open(out, "wx", 0o600);
-    const hash = createHash("sha256"); let size = 0;
-    try {
-      for await (const chunk of input) {
-        hash.update(chunk); size += chunk.length;
-        let offset = 0;
-        while (offset < chunk.length) {
-          const result = await handle.write(chunk, offset, chunk.length - offset);
-          if (!result.bytesWritten) throw new Error(`Unable to write extracted file ${entry.fileName}`);
-          offset += result.bytesWritten;
-        }
-      }
-    } finally { await handle.close(); }
-    const declared = verification.checksumEntries?.[entry.fileName];
-    if (!declared || declared.size !== size || declared.sha256 !== hash.digest("hex")) throw new Error(`Extracted file checksum mismatch: ${entry.fileName}`);
-    extractedCount += 1;
-    if (has("--fail-at=during-file-copy") && extractedCount === 1) throw new Error("Injected failure during file copy");
-  }
-}
-async function remapLocalStorageConfig() {
+async function updateStorageSettings() {
   const tables = await listTables(stageDb);
   const table = tables.find(t => t.toLowerCase() === "storeconfig");
-  if (!table || !filesDestArg) return;
+  if (!table) throw new Error("Restored database has no StoreConfig table");
   const [columns] = await connection.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=?", [stageDb, table]);
   const configColumn = columns.find(c => c.COLUMN_NAME.toLowerCase() === "storageconfig")?.COLUMN_NAME;
   if (!configColumn) return;
   const [rows] = await connection.query(`SELECT ${sqlIdent(configColumn)} AS value FROM ${sqlIdent(stageDb)}.${sqlIdent(table)} LIMIT 1`);
-  if (!rows.length || rows[0].value == null) return;
+  if (!rows.length || rows[0].value == null) throw new Error("Restored database has no storage settings row");
   let wrapper = rows[0].value;
   if (typeof wrapper === "string") { try { wrapper = JSON.parse(wrapper); } catch { return; } }
-  if (!wrapper?.encrypted) return;
   const secret = process.env.APP_ENCRYPTION_KEY;
-  if (!secret || secret.length < 32) throw new Error("APP_ENCRYPTION_KEY is required to map local storage to --files-dest");
+  if (!secret || secret.length < 32) throw new Error("APP_ENCRYPTION_KEY is required to set restored storage settings");
   const key = Buffer.from(secret.slice(0, 32));
-  const [ivText, tagText, dataText] = String(wrapper.encrypted).split(".");
-  if (!dataText) throw new Error("Stored local storage settings have an unsupported encrypted format");
-  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivText, "base64")); decipher.setAuthTag(Buffer.from(tagText, "base64"));
-  const config = JSON.parse(Buffer.concat([decipher.update(Buffer.from(dataText, "base64")), decipher.final()]).toString("utf8"));
-  if (config.provider === "local") {
-    config.folderPath = filesDest;
-    const iv = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", key, iv);
-    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
-    const encrypted = `${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${ciphertext.toString("base64")}`;
-    wrapper.encrypted = encrypted;
-    await connection.query(`UPDATE ${sqlIdent(stageDb)}.${sqlIdent(table)} SET ${sqlIdent(configColumn)}=?`, [JSON.stringify(wrapper)]);
+  if (wrapper?.encrypted) {
+    const [ivText, tagText, dataText] = String(wrapper.encrypted).split(".");
+    if (!dataText) throw new Error("Stored storage settings have an unsupported encrypted format");
+    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivText, "base64")); decipher.setAuthTag(Buffer.from(tagText, "base64"));
+    JSON.parse(Buffer.concat([decipher.update(Buffer.from(dataText, "base64")), decipher.final()]).toString("utf8"));
   }
+  const localRoot = verification.storageManifest.localRoots?.find(root => root.source === "StoreConfig.storageConfig");
+  const localFolder = resolve(filesDest, ...(localRoot?.rootPrefix ? localRoot.rootPrefix.split("/") : (sourceProvider === "s3" ? ["products"] : [])));
+  const config = storageDest === "s3"
+    ? { ...s3Target.config }
+    : { provider: "local", folderPath: localFolder, publicBaseUrl: validatedPublicBase.toString() };
+  const iv = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
+  const encrypted = `${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${ciphertext.toString("base64")}`;
+  wrapper = wrapper && typeof wrapper === "object" ? wrapper : {};
+  wrapper.encrypted = encrypted;
+  await connection.query(`UPDATE ${sqlIdent(stageDb)}.${sqlIdent(table)} SET ${sqlIdent(configColumn)}=?`, [JSON.stringify(wrapper)]);
 }
 async function listTables(db) { const [rows] = await connection.query("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME", [db]); return rows.map(x => x.name); }
 async function renameTables(from, to, tables) { if (!tables.length) return; const clauses = tables.map(t => `${sqlIdent(from)}.${sqlIdent(t)} TO ${sqlIdent(to)}.${sqlIdent(t)}`).join(", "); await connection.query(`RENAME TABLE ${clauses}`); }
@@ -252,6 +251,7 @@ async function rollbackDb() {
   }
 }
 try {
+  if (storageDest === "s3") storageJournal = await createStorageJournal({ endpoint: option("--s3-endpoint"), region: option("--s3-region"), bucket: option("--s3-bucket"), prefix: option("--s3-prefix") }, "s3");
   await updateLock("PRE_BACKUP");
   heartbeatTimer = setInterval(() => { void updateLock(lockPhase).catch(error => console.error(`[restore] heartbeat update failed: ${error.message}`)); }, 2_000);
   heartbeatTimer.unref();
@@ -285,17 +285,26 @@ try {
     let phaseStarted = process.hrtime.bigint();
     await updateLock("IMPORT_DATABASE");
     await importSql(zip, sqlEntry);
-    await remapLocalStorageConfig();
     phaseMs.databaseImport = Number((process.hrtime.bigint() - phaseStarted) / 1_000_000n);
     const [rows] = await connection.query("SELECT TABLE_NAME AS tableName, TABLE_ROWS AS rowCount FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE'", [stageDb]);
     if (rows.length !== verification.tableCount) throw new Error(`Staging table count mismatch: expected ${verification.tableCount}, found ${rows.length}`);
     if (has("--fail-at=after-db-import")) throw new Error("Injected failure after database import");
     phaseStarted = process.hrtime.bigint();
     await updateLock("EXTRACT_FILES");
-    const archiveZip = await yauzl.openPromise(archivePath, { lazyEntries: true, autoClose: false, validateEntrySizes: true, strictFileNames: true });
-    await extractFiles(archiveZip, verification.storageManifest); archiveZip.close();
+    const stagedObjects = await extractPlannedObjects(archivePath, storagePlan, stageFiles, destinationPreflight.skip);
     phaseMs.fileExtract = Number((process.hrtime.bigint() - phaseStarted) / 1_000_000n);
     if (has("--fail-at=after-file-copy")) throw new Error("Injected failure after file copy");
+    if (storageDest === "s3") {
+      await updateLock("RESTORE_OBJECTS", { storageJournalPath: storageJournal.path });
+      let writtenObjects = 0;
+      for (const staged of stagedObjects) {
+        await journalStorageWrite(storageJournal.path, storageJournal.journal, destinationProvider, staged, staged, { overwrite: onConflict === "overwrite" });
+        writtenObjects += 1;
+        if (has("--fail-at=during-object-writes") && writtenObjects === 1) throw new Error("Injected failure during object writes");
+      }
+      if (has("--fail-at=after-object-writes")) throw new Error("Injected failure after object writes");
+    }
+    await updateStorageSettings();
     const targetTables = await listTables(targetDb);
     const stageTables = await listTables(stageDb);
     if (!targetTables.length || !stageTables.length) throw new Error("Target or staging database has no tables");
@@ -334,18 +343,22 @@ try {
     for (const [table, expected] of inv) { const [[row]] = await connection.query(`SELECT COUNT(*) AS n FROM ${sqlIdent(targetDb)}.${sqlIdent(table)}`); if (Number(row.n) !== expected.exported) throw new Error(`Restored row count mismatch for ${table}`); }
     const sessionTable = restoredTables.find(t => t.toLowerCase() === "session");
     if (sessionTable) { const [columns] = await connection.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=?", [targetDb, sessionTable]); const expires = columns.some(c => c.COLUMN_NAME.toLowerCase() === "expiresat"); if (expires) await connection.query(`UPDATE ${sqlIdent(targetDb)}.${sqlIdent(sessionTable)} SET ${sqlIdent(columns.find(c => c.COLUMN_NAME.toLowerCase() === "expiresat").COLUMN_NAME)} = UTC_TIMESTAMP() - INTERVAL 1 SECOND`); }
+    await updateLock("RESTORE_COMPLETE");
     clearInterval(heartbeatTimer);
     await lockWriteQueue;
     await lockHandle.close(); lockHandle = null; await rm(lockPath, { force: true }); lockOwned = false;
+    if (storageJournal) await rm(storageJournal.folder, { recursive: true, force: true });
     peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss);
     phaseMs.total = Number((process.hrtime.bigint() - restoreStarted) / 1_000_000n);
-    console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, schemaWarnings, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
+    await destinationProvider.close();
+    console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, schemaWarnings, sourceStorage: sourceProvider, destinationStorage: storageDest, conflictPolicy: onConflict, transferredObjects: storagePlan.length, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
   } finally { zip.close(); }
 } catch (error) {
   clearInterval(heartbeatTimer);
   await lockWriteQueue.catch(() => {});
   let rollback = "not-needed";
   try {
+    if (storageJournal) await rollbackStorageJournal(storageJournal.path, storageJournal.journal, destinationProvider);
     if (promotedFiles) await rm(filesDest, { recursive: true, force: true });
     if (oldFilesMoved) { await rename(oldFiles, filesDest); rollback = "files-restored"; }
     else if (promotedFiles) rollback = "new-files-removed";
@@ -357,4 +370,4 @@ try {
   } catch (rollbackError) { rollback = `FAILED: ${rollbackError.message}`; }
   console.error(JSON.stringify({ status: "RESTORE_FAILED", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", stack: error instanceof Error ? error.stack : undefined, rollback, maintenanceLockRetained: lockOwned, archive: archivePath }, null, 2));
   process.exitCode = 1;
-} finally { clearInterval(memoryTimer); clearInterval(heartbeatTimer); if (lockHandle) await lockHandle.close().catch(() => {}); if (connection) await connection.end().catch(() => {}); }
+} finally { clearInterval(memoryTimer); clearInterval(heartbeatTimer); await destinationProvider.close().catch(() => {}); if (lockHandle) await lockHandle.close().catch(() => {}); if (connection) await connection.end().catch(() => {}); }

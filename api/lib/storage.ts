@@ -7,7 +7,7 @@ import sharp from "sharp";
 
 export type StorageConfig =
   | { provider: "local"; folderPath: string; publicBaseUrl: string }
-  | { provider: "hostinger-object-storage"; endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; publicBaseUrl?: string };
+  | { provider: "hostinger-object-storage"; endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; publicBaseUrl?: string; prefix?: string; pathStyle?: boolean };
 
 const has = (value: unknown, key: string): boolean => Boolean(value && typeof value === "object" && key in (value as Record<string, unknown>));
 
@@ -21,6 +21,17 @@ const IMAGE_CONTENT_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
 };
+
+function s3ProductPrefix(config: Extract<StorageConfig, { provider: "hostinger-object-storage" }>): string {
+  const prefix = (config.prefix ?? "uploads/products").replace(/^\/+|\/+$/g, "");
+  if (!prefix || prefix.split("/").some((part) => !part || part === "." || part === ".." || part.includes("\\"))) throw new Error("Invalid S3 storage prefix");
+  return prefix;
+}
+
+function publicS3ImageUrl(config: Extract<StorageConfig, { provider: "hostinger-object-storage" }>, filename: string, key: string): string {
+  if (config.publicBaseUrl) return `${config.publicBaseUrl.replace(/[\\/]+$/, "")}/${encodeURIComponent(filename)}`;
+  return `${config.endpoint.replace(/[\\/]+$/, "")}/${config.bucket}/${key}`;
+}
 
 export function imageContentType(filename: string): string | undefined {
   return IMAGE_CONTENT_TYPES[extname(filename).toLowerCase()];
@@ -98,11 +109,10 @@ export async function uploadImage(file: { buffer: Buffer; mimetype: string; orig
   const { PutObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
   const hash = createHash("sha256").update(optimized).digest("hex").slice(0, 12);
   const filename = `${hash}${ext}`;
-  const key = `uploads/products/${filename}`;
-  const client = new S3Client({ region: storageConfig.region, endpoint: storageConfig.endpoint, forcePathStyle: true, credentials: { accessKeyId: storageConfig.accessKeyId, secretAccessKey: storageConfig.secretAccessKey } });
+  const key = `${s3ProductPrefix(storageConfig)}/${filename}`;
+  const client = new S3Client({ region: storageConfig.region, endpoint: storageConfig.endpoint, forcePathStyle: storageConfig.pathStyle !== false, credentials: { accessKeyId: storageConfig.accessKeyId, secretAccessKey: storageConfig.secretAccessKey } });
   await client.send(new PutObjectCommand({ Bucket: storageConfig.bucket, Key: key, Body: optimized, ContentType: ext === ".webp" ? "image/webp" : file.mimetype, ACL: "public-read" }));
-  const base = storageConfig.publicBaseUrl?.replace(/[\\/]+$/, "") ?? `${storageConfig.endpoint.replace(/[\\/]+$/, "")}/${storageConfig.bucket}`;
-  return `${base}/${key}`;
+  return publicS3ImageUrl(storageConfig, filename, key);
 }
 
 export async function listImages(): Promise<Array<{ url: string; filename: string; size: number; modifiedAt: Date }>> {
@@ -121,19 +131,19 @@ export async function listImages(): Promise<Array<{ url: string; filename: strin
     }).sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
   }
   const { ListObjectsV2Command, S3Client } = await import("@aws-sdk/client-s3");
-  const client = new S3Client({ region: config.region, endpoint: config.endpoint, forcePathStyle: true, credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey } });
+  const client = new S3Client({ region: config.region, endpoint: config.endpoint, forcePathStyle: config.pathStyle !== false, credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey } });
   const contents = [] as Array<{ Key?: string; Size?: number; LastModified?: Date }>;
   let continuationToken: string | undefined;
   do {
-    const objects = await client.send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: "uploads/products/", ContinuationToken: continuationToken }));
+    const objects = await client.send(new ListObjectsV2Command({ Bucket: config.bucket, Prefix: `${s3ProductPrefix(config)}/`, ContinuationToken: continuationToken }));
     contents.push(...(objects.Contents ?? []));
     continuationToken = objects.IsTruncated ? objects.NextContinuationToken : undefined;
   } while (continuationToken);
-  const base = config.publicBaseUrl?.replace(/[\\/]+$/, "") ?? `${config.endpoint.replace(/[\\/]+$/, "")}/${config.bucket}`;
+  const prefix = `${s3ProductPrefix(config)}/`;
   return contents.flatMap((object) => {
-    const filename = object.Key?.slice("uploads/products/".length);
+    const filename = object.Key?.startsWith(prefix) ? object.Key.slice(prefix.length) : undefined;
     if (!filename || filename.includes("/")) return [];
-    return [{ url: `${base}/uploads/products/${encodeURIComponent(filename)}`, filename, size: object.Size ?? 0, modifiedAt: object.LastModified ?? new Date(0) }];
+    return [{ url: publicS3ImageUrl(config, filename, `${prefix}${filename}`), filename, size: object.Size ?? 0, modifiedAt: object.LastModified ?? new Date(0) }];
   }).sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
 }
 
@@ -145,11 +155,11 @@ export async function deleteImage(url: string): Promise<void> {
   catch { throw new Error("Invalid media URL"); }
   const baseUrl = storageConfig.provider === "local"
     ? new URL(storageConfig.publicBaseUrl)
-    : new URL(storageConfig.publicBaseUrl ?? `${storageConfig.endpoint.replace(/\/+$/, "")}/${storageConfig.bucket}/uploads/products`);
+    : new URL(storageConfig.publicBaseUrl ?? `${storageConfig.endpoint.replace(/\/+$/, "")}/${storageConfig.bucket}/${s3ProductPrefix(storageConfig)}`);
   const basePath = baseUrl.pathname.replace(/\/+$/, "");
   if (parsed.host !== baseUrl.host || !parsed.pathname.startsWith(`${basePath}/`)) throw new Error("Image is outside the configured storage folder");
   const filename = decodeURIComponent(parsed.pathname.slice(basePath.length + 1));
-  const expectedName = storageConfig.provider === "local" ? filename : filename.replace(/^uploads\/products\//, "");
+  const expectedName = storageConfig.provider === "local" ? filename : filename.replace(new RegExp(`^${s3ProductPrefix(storageConfig).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`), "");
   if (!expectedName || expectedName.includes("/") || expectedName.includes("\\") || expectedName === "." || expectedName === "..") throw new Error("Invalid image path");
   if (storageConfig.provider === "local") {
     const root = resolve(storageConfig.folderPath);
@@ -163,6 +173,6 @@ export async function deleteImage(url: string): Promise<void> {
     return;
   }
   const { DeleteObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
-  const client = new S3Client({ region: storageConfig.region, endpoint: storageConfig.endpoint, forcePathStyle: true, credentials: { accessKeyId: storageConfig.accessKeyId, secretAccessKey: storageConfig.secretAccessKey } });
-  await client.send(new DeleteObjectCommand({ Bucket: storageConfig.bucket, Key: `uploads/products/${expectedName}` }));
+  const client = new S3Client({ region: storageConfig.region, endpoint: storageConfig.endpoint, forcePathStyle: storageConfig.pathStyle !== false, credentials: { accessKeyId: storageConfig.accessKeyId, secretAccessKey: storageConfig.secretAccessKey } });
+  await client.send(new DeleteObjectCommand({ Bucket: storageConfig.bucket, Key: `${s3ProductPrefix(storageConfig)}/${expectedName}` }));
 }

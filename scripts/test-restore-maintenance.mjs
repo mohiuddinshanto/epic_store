@@ -26,7 +26,7 @@ async function waitForPhase(phase, timeout = 20_000) {
   throw new Error(`Restore lock phase ${phase || "active"} was not reached`);
 }
 function launch(extra = []) {
-  return spawn(process.execPath, [restoreScript, archive, `--confirm-db=${target.database}`, "--files-dest", filesDest, ...extra], { cwd: process.cwd(), env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+  return spawn(process.execPath, [restoreScript, archive, `--confirm-db=${target.database}`, "--files-dest", filesDest, "--on-conflict=skip-identical", ...extra], { cwd: process.cwd(), env: process.env, stdio: ["ignore", "pipe", "pipe"] });
 }
 function close(child) { return new Promise(resolvePromise => child.once("close", (code, signal) => resolvePromise({ code, signal }))); }
 function assertMaintenance(value, name) { if (value.status !== 503 || value.retryAfter !== "60") throw new Error(`${name} maintenance response was ${value.status}/${value.retryAfter}`); }

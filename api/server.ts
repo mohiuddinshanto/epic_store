@@ -3046,6 +3046,8 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
             accessKeyId: z.string().min(1).optional(),
             secretAccessKey: z.string().min(1).optional(),
             publicBaseUrl: z.string().url().optional(),
+            prefix: z.string().min(1).max(512).regex(/^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._/-]+$/).optional(),
+            pathStyle: z.boolean().optional(),
           }),
           z.object({
             provider: z.literal("local"),
