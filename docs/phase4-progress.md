@@ -6,7 +6,7 @@ Branch: `backup-system`
 
 | ID | Status | Exact proof command | Last evidence | Commit |
 |---|---|---|---|---|
-| U1 Domain/URL rewrite across inventory columns | TODO | `node scripts/verify-phase4.mjs --only U1 --confirm-db=phase4_verify_test` | Not yet run | pending |
+| U1 Domain/URL rewrite across inventory columns | FAIL | `node scripts/verify-phase4.mjs --only U1 --confirm-db=phase4_verify_test` | node:internal/modules/run_main:107      triggerUncaughtException(      ^    Error: Unknown column 'id' in 'field list'      at rewriteDatabaseUrls (file:///E:/Mohiuddin/Programimg%20hero/Vibe%20Code/Woocommerce/store-app/scripts/lib/url-rewriter.mjs:219:39)      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)      at async file:///E:/Mohiuddin/Programimg%20hero/Vibe%20Code/Woocommerce/store-app/scripts/test-phase4-migration.mjs:190:20 {    code: 'ER_BAD_FIELD_ERROR | 689e521 |
 | U2 External URLs and look-alikes untouched | TODO | `node scripts/verify-phase4.mjs --only U2 --confirm-db=phase4_verify_test` | Not yet run | pending |
 | U3 Idempotency and dry-run writes nothing | TODO | `node scripts/verify-phase4.mjs --only U3 --confirm-db=phase4_verify_test` | Not yet run | pending |
 | U4 Secret decrypt/re-encrypt and wrong/missing key failure | TODO | `node scripts/verify-phase4.mjs --only U4 --confirm-db=phase4_verify_test` | Not yet run | pending |
