@@ -569,3 +569,29 @@ model AbandonedCheckout {
   @@index([updatedAt])
   @@index([phone])
 }
+
+model BackupJob {
+  id            String    @id @default(uuid())
+  type          String    @db.VarChar(24)
+  status        String    @db.VarChar(24)
+  phase         String    @default("QUEUED") @db.VarChar(48)
+  progress      Int       @default(0)
+  archiveName   String?   @db.VarChar(255)
+  archiveSize   BigInt?
+  encrypted     Boolean   @default(false)
+  storageType   String?   @db.VarChar(32)
+  databaseName  String?   @db.VarChar(64)
+  actorId       String?   @db.VarChar(191)
+  actorEmail    String?   @db.VarChar(191)
+  summary       Json?
+  errorMessage  String?   @db.Text
+  tempPath      String?   @db.VarChar(500)
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([type, createdAt])
+  @@index([createdAt])
+}

@@ -26,6 +26,7 @@ import { orderNameSearchTokens, orderPhoneLastFourToken, orderSearchTokens } fro
 import { uploadImage, deleteImage, getLocalProductsDirectory, imageContentType, isPersistentLocalStoragePath, listImages } from "./lib/storage.js";
 import { baseSkuForParts, generateVariationsForProduct, makeUniqueSku, replaceProductVariations } from "./lib/product-variations.js";
 import { resendStoredEmail, sendEmailVerification, sendNewOrderToOwner, sendOrderConfirmation, sendOrderStatusEmail, sendPasswordReset, sendTestMail } from "./lib/mailer.js";
+import { recoverStaleBackupJobs, registerBackupRoutes } from "./lib/backup-routes.js";
 
 const app = express();
 function withOrderSource<T extends { shippingDetails: unknown; source?: string | null; medium?: string | null; campaign?: string | null; adContent?: string | null; placement?: string | null; clickIdType?: string | null }>(order: T) {
@@ -3257,12 +3258,15 @@ function restoreMaintenanceActive() {
 export function startBackgroundJobs() {
   if (backgroundJobsStarted) return;
   backgroundJobsStarted = true;
+  void recoverStaleBackupJobs();
   const pushSweepTimer = setInterval(() => { if (!restoreMaintenanceActive()) void notifyAdminBacklogAndStock(); }, 15 * 60 * 1000);
   const checkoutCleanupTimer = setInterval(() => { if (!restoreMaintenanceActive()) void abandonedCheckoutCleanup(); }, 24 * 60 * 60 * 1000);
   pushSweepTimer.unref();
   checkoutCleanupTimer.unref();
   if (!restoreMaintenanceActive()) void abandonedCheckoutCleanup();
 }
+
+registerBackupRoutes(app, recordActivity);
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(error);

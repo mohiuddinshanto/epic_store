@@ -20,7 +20,7 @@ export const JSON_URL_COLUMNS = [
   { table: "Product", column: "variationImages", pk: "id" },
   { table: "ProductVariation", column: "gallery", pk: "id" },
   { table: "Order", column: "orderItems", pk: "id" },
-  { table: "AbandonedCheckout", column: "items", pk: "id" },
+  { table: "AbandonedCheckout", column: "items", pk: "sessionId" },
   { table: "StoreConfig", column: "homePageConfig", pk: "id" },
   { table: "StoreConfig", column: "heroBannerConfig", pk: "id" },
   { table: "StoreConfig", column: "navigationConfig", pk: "id" },

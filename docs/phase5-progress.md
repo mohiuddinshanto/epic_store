@@ -1,0 +1,25 @@
+# Phase 5 verification progress
+
+Branch: `backup-system`
+
+## Required checks
+
+| ID | Status | Exact proof command | Last evidence | Commit |
+|---|---|---|---|---|
+| UI1 Auth matrix (401 anon, 403 staff, 200 admin) on every route | TODO | `node scripts/verify-phase5.mjs --only UI1 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI2 Path traversal and outside allow-list rejected | TODO | `node scripts/verify-phase5.mjs --only UI2 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI3 Invalid/corrupt/malicious archives rejected with no change | TODO | `node scripts/verify-phase5.mjs --only UI3 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI4 Kill server during backup; restart marks interrupted & cleans temp | TODO | `node scripts/verify-phase5.mjs --only UI4 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI5 Concurrent backup/restore requests blocked | TODO | `node scripts/verify-phase5.mjs --only UI5 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI6 Encrypted backup (correct/wrong passphrase, no plaintext) | TODO | `node scripts/verify-phase5.mjs --only UI6 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI7 Audit rows exist and zero secrets in logs/API/audit | TODO | `node scripts/verify-phase5.mjs --only UI7 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI8 Rate limiting demonstrated | TODO | `node scripts/verify-phase5.mjs --only UI8 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| UI9 Full browser flow at 375, 768, 1280 px with screenshots | TODO | `node scripts/verify-phase5.mjs --only UI9 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| R1 Regression of Phases 1-4 | TODO | `node scripts/verify-phase5.mjs --only R1 --confirm-db=phase5_verify_test` | Not yet run | pending |
+| Q1 Typecheck, lint, API/unit, browser twice | TODO | `node scripts/verify-phase5.mjs --only Q1 --confirm-db=phase5_verify_test` | Not yet run | pending |
+
+## Decisions
+- Additive Prisma model `BackupJob` added in `prisma/migrations/20261221100000_add_backup_job/migration.sql`.
+- Optional archive encryption uses streaming AES-256-GCM with `scrypt` (`ESTENC01` header + 16B salt + 12B IV + ciphertext + 16B tag).
+- Very large archives must use server-side backup storage under `BACKUP_DIR` (UI clearly explains this).
+- All admin backup routes require `requireAuth` + `requireRole("ADMIN")` and enforce explicit allow-list checks, typed confirmation (`RESTORE` or database name), rate limiting, and `ActivityLog` auditing.

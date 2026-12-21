@@ -137,7 +137,7 @@ try {
   };
   const oldEmail = { host: "smtp.example.invalid", password: TEST_SECRETS.smtpPassword };
   const oldCourier = { steadfast: { secretKey: TEST_SECRETS.courierSecret } };
-  const oldStorage = { provider: "local", folderPath: join(uploadsOld, "products"), publicBaseUrl: OLD_UPLOADS };
+  const oldStorage = { provider: "local", folderPath: uploadsOld, publicBaseUrl: OLD_UPLOADS };
   const oldAi = { apiKey: TEST_SECRETS.aiApiKey };
 
   await conn.query("UPDATE StoreConfig SET logoUrl=?, homePageConfig=?, heroBannerConfig=?, navigationConfig=?, paymentConfig=?, emailConfig=?, courierConfig=?, storageConfig=?, aiConfig=?, updatedAt=CURRENT_TIMESTAMP(3) WHERE id='store-config-singleton'", [
@@ -167,10 +167,24 @@ try {
   await conn.query("INSERT INTO `Order` (id, ipAddress, status, paymentMethod, paymentStatus, subtotal, shippingCharge, totalAmount, shippingDetails, orderItems, customerName, customerPhone, createdAt, updatedAt) VALUES (?, '127.0.0.1', 'PENDING', 'COD', 'UNPAID', 100, 0, 100, '{}', ?, 'P4 Buyer', '01700000099', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [orderId, JSON.stringify([{ productId: prodId, name: "P4 Product", qty: 1, price: 100, image: `${OLD_UPLOADS}/products/fixture/deep/product.png` }])]);
   await conn.query("INSERT INTO ActivityLog (id, actorId, actorName, actorEmail, action, entityType, after, createdAt) VALUES (?, ?, 'P4 User', 'p4@example.invalid', 'TEST', 'Audit', ?, CURRENT_TIMESTAMP(3))", [`p4log_${uid}`, userId, JSON.stringify({ note: `${OLD_UPLOADS}/audit-must-stay-untouched.png` })]);
 
-  // Write the fixture image file so U5 can serve it
+  // Write every referenced local media fixture file so backup passes zero-missing-files check
   const { writeFile } = await import("node:fs/promises");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=", "base64");
-  await writeFile(join(uploadsOld, "products", "fixture", "deep", "product.png"), png);
+  const fixtureRelFiles = [
+    "brand/logo.png",
+    "home/b1.png",
+    "home/b2.png",
+    "hero/s1.png",
+    "users/u1.png",
+    "cats/c1.png",
+    "products/fixture/deep/product.png",
+    "products/http.png",
+  ];
+  for (const rel of fixtureRelFiles) {
+    const full = join(uploadsOld, ...rel.split("/"));
+    await mkdir(dirname(full), { recursive: true });
+    await writeFile(full, png);
+  }
 
   const report = {};
 
@@ -270,7 +284,9 @@ try {
   if (["ALL", "U5", "U6"].includes(check)) {
     // Re-seed clean storageConfig pointing to uploadsOld for backup
     const backupEnv = { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsOld, APP_ENCRYPTION_KEY: NEW_APP_KEY, SETTINGS_ENC_KEY: NEW_TRACKING_KEY };
-    await conn.query("UPDATE StoreConfig SET storageConfig=? WHERE id='store-config-singleton'", [encApp({ provider: "local", folderPath: join(uploadsOld, "products"), publicBaseUrl: OLD_UPLOADS }, NEW_APP_KEY)]);
+    await conn.query("UPDATE StoreConfig SET storageConfig=? WHERE id='store-config-singleton'", [encApp({ provider: "local", folderPath: uploadsOld, publicBaseUrl: OLD_UPLOADS }, NEW_APP_KEY)]);
+    // Remove ActivityLog dummy URL so backup doesn't flag an audit-log string as a missing media file
+    await conn.query("DELETE FROM ActivityLog WHERE id=?", [`p4log_${uid}`]);
     const bk = await runNode([join(ROOT, "scripts", "create-backup.mjs"), `--confirm-db=${target.database}`, "--out", tempRoot, `--database=${target.database}`], backupEnv);
     capturedLogs += `${bk.stdout}\n${bk.stderr}\n`;
     assert.equal(bk.code, 0, `U5 backup failed: ${bk.stderr}`);

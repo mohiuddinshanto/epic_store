@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import { AdminSkeleton } from "./skeletons";
 import { RichTextEditor } from "./rich-text";
 import { TrackingSettingsTabs } from "./tracking-settings";
+import { BackupPanel } from "./backup-panel";
 import { productUrl } from "../lib/product-url";
 import { displayOrderSourceMedium, type OrderSourceSnapshot } from "../api/order-source";
 import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiChevronRight, FiChevronsLeft, FiClock, FiCopy, FiDollarSign, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiGrid, FiHome, FiImage, FiLayers, FiLoader, FiMail, FiMessageCircle, FiMoon, FiMoreHorizontal, FiPackage, FiPauseCircle, FiPhone, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiSend, FiSettings, FiShoppingCart, FiShuffle, FiStar, FiSun, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX, FiCreditCard, FiActivity } from "react-icons/fi";
@@ -318,7 +319,7 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
-type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports";
+type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "backups" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports";
 type NavigationTarget = Section | "incomplete-checkouts";
 type AdminLocation = { section: Section; view?: "incomplete-checkouts" };
 
@@ -333,6 +334,7 @@ const NAV: { key: Section; label: string; icon: string }[] = [
   { key: "reviews", label: "Reviews", icon: "Ã¢Ëœâ€¦" },
   { key: "staff", label: "Staff Team", icon: "Ã¢â€”â€°" },
   { key: "activity", label: "Activity Log", icon: "clock" },
+  { key: "backups", label: "Backups", icon: "archive" },
   { key: "home", label: "Homepage Settings", icon: "Ã¢Å’â€š" },
   { key: "banner", label: "Hero Banner", icon: "Ã¢â€“Â°" },
   { key: "menu", label: "Menu Builder", icon: "Ã¢ËœÂ°" },
@@ -354,11 +356,11 @@ const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { labe
   { id: "settings", label: "Settings", icon: "Ã¢Å¡â„¢", subsections: [
     { label: "General", items: ["features", "checkout"] },
     { label: "Delivery & Payments", items: ["delivery", "payments"] },
-    { label: "System", items: ["storage", "staff", "activity"] },
+    { label: "System", items: ["storage", "backups", "staff", "activity"] },
   ] },
 ];
 
-const ADMIN_NAV_ICONS: Record<string, React.ComponentType<{ className?: string; size?: number }>> = { overview: FiGrid, orders: FiShoppingCart, products: FiPackage, categories: FiLayers, media: FiImage, coupons: FiTag, reviews: FiStar, staff: FiUser, activity: FiActivity, home: FiGrid, banner: FiImage, menu: FiLayers, marketing: FiMessageCircle, features: FiSettings, payments: FiCreditCard, delivery: FiTruck, checkout: FiCheck, storage: FiBox, "incomplete-checkouts": FiClock };
+const ADMIN_NAV_ICONS: Record<string, React.ComponentType<{ className?: string; size?: number }>> = { overview: FiGrid, orders: FiShoppingCart, products: FiPackage, categories: FiLayers, media: FiImage, coupons: FiTag, reviews: FiStar, staff: FiUser, activity: FiActivity, backups: FiBox, home: FiGrid, banner: FiImage, menu: FiLayers, marketing: FiMessageCircle, features: FiSettings, payments: FiCreditCard, delivery: FiTruck, checkout: FiCheck, storage: FiBox, "incomplete-checkouts": FiClock };
 
 const destinationSection = (target: NavigationTarget): Section => target === "incomplete-checkouts" ? "orders" : target;
 const destinationLabel = (target: NavigationTarget) => target === "incomplete-checkouts" ? "Incomplete Checkouts" : NAV.find((item) => item.key === target)?.label ?? target;
@@ -452,7 +454,7 @@ export function AdminPanel() {
   const visibleNav = useMemo(() => {
     if (!staffScope || staffScope.role === "ADMIN") return NAV;
     const allowed = staffScope.staffType ? STAFF_SECTIONS[staffScope.staffType] : null;
-    return NAV.filter((n) => n.key !== "activity" && (!allowed || allowed.includes(n.key)));
+    return NAV.filter((n) => n.key !== "activity" && n.key !== "backups" && (!allowed || allowed.includes(n.key)));
   }, [staffScope]);
 
   const visibleGroups = useMemo(() => NAV_GROUPS.map((group) => ({
@@ -752,6 +754,7 @@ export function AdminPanel() {
           {section === "reviews" && <AdminReviews token={token} />}
           {section === "staff" && <AdminStaff token={token} />}
           {section === "activity" && staffScope?.role === "ADMIN" && <ActivityLogPage token={token} />}
+          {section === "backups" && staffScope?.role === "ADMIN" && <BackupPanel />}
           {section === "home" && <HomeLayoutSettings config={config} save={save} saving={saving} token={token} />}
           {section === "banner" && <BannerSettings config={config} save={save} saving={saving} token={token} />}
           {section === "menu" && <MenuBuilder config={config} save={save} saving={saving} />}

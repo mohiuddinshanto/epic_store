@@ -1,0 +1,26 @@
+-- Additive migration for durable Backup & Restore job tracking (MariaDB 10.4 and MySQL 8 compatible)
+CREATE TABLE `BackupJob` (
+  `id` VARCHAR(191) NOT NULL,
+  `type` VARCHAR(24) NOT NULL,
+  `status` VARCHAR(24) NOT NULL,
+  `phase` VARCHAR(48) NOT NULL DEFAULT 'QUEUED',
+  `progress` INT NOT NULL DEFAULT 0,
+  `archiveName` VARCHAR(255) NULL,
+  `archiveSize` BIGINT NULL,
+  `encrypted` BOOLEAN NOT NULL DEFAULT false,
+  `storageType` VARCHAR(32) NULL,
+  `databaseName` VARCHAR(64) NULL,
+  `actorId` VARCHAR(191) NULL,
+  `actorEmail` VARCHAR(191) NULL,
+  `summary` JSON NULL,
+  `errorMessage` TEXT NULL,
+  `tempPath` VARCHAR(500) NULL,
+  `startedAt` DATETIME(3) NULL,
+  `completedAt` DATETIME(3) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  INDEX `BackupJob_status_createdAt_idx`(`status`, `createdAt`),
+  INDEX `BackupJob_type_createdAt_idx`(`type`, `createdAt`),
+  INDEX `BackupJob_createdAt_idx`(`createdAt`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
