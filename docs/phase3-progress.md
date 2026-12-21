@@ -2,7 +2,7 @@
 
 Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
-Current progress commit: `5c6b839115839ef2901a5b67e6890f482de112d5`
+Current progress commit: `bd735b1842eb9c250e4799f267aa9bd6b8a3d132`
 
 ## Infrastructure checkpoint
 
@@ -17,8 +17,8 @@ Statuses below track the required automated Phase 3 runner results. Evidence fro
 | ID | Status | Exact proof command | Last evidence | Commit |
 |---|---|---|---|---|
 | M1 Local to Local restore CLI | PASS | `node scripts/test-restore-cli-matrix.mjs --case=M1 --confirm-db=phase3_m1_test` with `DATABASE_URL` overridden in process | Fresh clone; 35 tables / 1,469 rows; app status 200; restored image status 200; settings verified; archive SHA-256 `ecd87235826bd346e924adbf1d2b91eafb2e98a422d10ed1038c064aaceb1cc7`; restore 2,187 ms; peak RSS 79 MiB | 6e310fb |
-| M2 Local to S3 restore CLI | PASS | `node scripts/test-restore-cli-matrix.mjs --case=M2 --confirm-db=phase3_m2_test` with `DATABASE_URL` overridden in process | Fresh clone; 35 tables / 1,469 rows; app status 200; S3 image status 200; destination settings verified; archive SHA-256 `7010fa3163e32e630d9b7e4130b2432b189096076a5df9e1584a47a18fdaf56c`; restore 2,312 ms; peak RSS 80.8 MiB | pending |
-| M3 S3 to Local restore CLI | FAIL | `node scripts/test-restore-cli-matrix.mjs --case=M3 --confirm-db=phase3_m3_test` with a fresh `store_db_test` clone | After correcting the expected `folderPath` to `.../uploads/products`, restore reported success but the app image request returned 404. Inspect the extracted file mapping/source archive and fix before rerun. | a39bfe2 |
+| M2 Local to S3 restore CLI | PASS | `node scripts/test-restore-cli-matrix.mjs --case=M2 --confirm-db=phase3_m2_test` with `DATABASE_URL` overridden in process | Fresh clone; 35 tables / 1,469 rows; app status 200; S3 image status 200; destination settings verified; archive SHA-256 `7010fa3163e32e630d9b7e4130b2432b189096076a5df9e1584a47a18fdaf56c`; restore 2,312 ms; peak RSS 80.8 MiB | e3b3488 |
+| M3 S3 to Local restore CLI | PASS | `node scripts/clone-test-database.mjs --source=store_db_test --confirm-db=phase3_m3_test`, then `node scripts/test-restore-cli-matrix.mjs --case=M3 --confirm-db=phase3_m3_test` with URL override | Fresh clone; 34 tables / 1,460 rows; app status 200; restored image status 200; settings verified; archive SHA-256 `acb02b3ee735b164a021a5ae1da310f36cab00f29002d255378f55d4bd06e9b7`; restore 2,608 ms; peak RSS 86.8 MiB | bd735b1 |
 | M4 S3 to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M4` | Not yet run in this runner | 80149749 |
 | P1 Missing S3 credentials | TODO | `npm run verify:phase3 -- --only P1` | Not yet run in this runner | 80149749 |
 | P2 Wrong bucket | TODO | `npm run verify:phase3 -- --only P2` | Not yet run in this runner | 80149749 |
