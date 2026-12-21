@@ -172,7 +172,10 @@ try {
   if (isS3Destination) {
     assert.equal(restoredSettings.bucket, destBucket);
     assert.equal(restoredSettings.prefix, destPrefix);
-  } else assert.equal(resolve(restoredSettings.folderPath), resolve(filesDest));
+  } else {
+    const expectedLocalRoot = migration === "M3" ? join(filesDest, "products") : filesDest;
+    assert.equal(resolve(restoredSettings.folderPath), resolve(expectedLocalRoot));
+  }
   assert.equal(restoredSettings.publicBaseUrl, destinationPublicBase);
   const tsxCli = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   app = child(process.execPath, [tsxCli, "server.js", "--dev"], { ...restoreEnv, PORT: String(port), HOST: "127.0.0.1" });

@@ -37,7 +37,7 @@ export async function archiveStoragePlan(archivePath, verification, destinationK
       if (!validKey(destinationKey)) throw new Error(`Unsafe mapped storage key: ${entry.fileName}`);
       const checksum = verification.checksumEntries?.[entry.fileName];
       if (!checksum) throw new Error(`Archive checksum missing for storage entry: ${entry.fileName}`);
-      const localStageKey = destinationKind === "s3" && sourceKind === "s3" ? `products/${key}` : key;
+      const localStageKey = sourceKind === "s3" ? `products/${key}` : key;
       plan.push({ archivePath: entry.fileName, sourceKind, sourceKey: key, destinationKey, localStageKey, size: checksum.size, sha256: checksum.sha256 });
     }
   } finally { zip.close(); }
