@@ -1,0 +1,65 @@
+import "dotenv/config";
+import { randomBytes, randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { PrismaClient } from "@prisma/client";
+import { chromium } from "playwright-core";
+import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
+
+const target = requireConfirmedDatabase(process.env.DATABASE_URL, process.argv, ["_test"]);
+const baseUrl = process.env.BASE_URL || "http://localhost:3100";
+const browserPath = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const prisma = new PrismaClient();
+const suffix = randomUUID();
+const email = `phase2-${suffix}@tmp.local`;
+const password = randomBytes(24).toString("base64url");
+let userId;
+let sessionToken;
+let browser;
+function nameTokens(name) {
+  const chars = Array.from(name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim());
+  const values = new Set();
+  for (let i = 0; i <= chars.length - 3; i++) values.add(`n:${chars.slice(i, i + 3).join("")}`);
+  return [...values];
+}
+try {
+  const order = await prisma.order.findFirst({ where: { customerPhone: "01800000001" }, select: { id: true, customerName: true, customerPhone: true } });
+  if (!order) throw new Error("Restored fixture order missing");
+  await prisma.orderSearchToken.deleteMany({ where: { orderId: order.id } });
+  const tokens = [...nameTokens(order.customerName), `p:${order.customerPhone.replace(/\D/g, "").slice(-4)}`].map(token => ({ orderId: order.id, token }));
+  await prisma.orderSearchToken.createMany({ data: tokens, skipDuplicates: true });
+  const user = await prisma.user.create({ data: { name: "Phase 2 Temporary Admin", email, passwordHash: await bcrypt.hash(password, 6), role: "ADMIN" } });
+  userId = user.id;
+  const login = await fetch(`${baseUrl}/api/auth/sign-in`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+  if (login.status !== 200) throw new Error(`Admin login returned ${login.status}`);
+  const setCookie = login.headers.get("set-cookie") || "";
+  sessionToken = /epic_session=([^;]+)/.exec(setCookie)?.[1];
+  if (!sessionToken) throw new Error("Admin login did not set a session cookie");
+  const cookie = `epic_session=${sessionToken}`;
+  const productResponse = await fetch(`${baseUrl}/api/products`);
+  const products = await productResponse.json();
+  if (!productResponse.ok || !Array.isArray(products)) throw new Error(`Product API returned ${productResponse.status}`);
+  const queries = [["name", order.customerName], ["phone", order.customerPhone], ["id", order.id]];
+  for (const [kind, q] of queries) {
+    const response = await fetch(`${baseUrl}/api/admin/orders?q=${encodeURIComponent(q)}`, { headers: { Cookie: cookie } });
+    const body = await response.json();
+    const items = body.items || body.orders || [];
+    if (!response.ok || !items.some(item => item.id === order.id)) throw new Error(`Restored order search by ${kind} failed (${response.status})`);
+  }
+  browser = await chromium.launch({ headless: true, executablePath: browserPath, args: ["--no-sandbox"] });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addCookies([{ name: "epic_session", value: sessionToken, url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
+  const page = await context.newPage();
+  const shop = await page.goto(`${baseUrl}/shop`);
+  if (shop?.status() !== 200) throw new Error(`Shop page returned ${shop?.status()}`);
+  const admin = await page.goto(`${baseUrl}/admin?section=orders`);
+  await page.getByRole("textbox", { name: "Search orders" }).waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+  if (admin?.status() !== 200 || !(await page.getByRole("textbox", { name: "Search orders" }).isVisible())) throw new Error(`Restored admin orders page did not render (status=${admin?.status()}, url=${page.url()}, title=${await page.title()})`);
+  const image = await fetch(`${baseUrl}/uploads/products/fixture/deep/product.png`);
+  if (image.status !== 200) throw new Error(`Restored image URL returned ${image.status}`);
+  console.log(JSON.stringify({ status: "PASS", database: target.database, productApi: productResponse.status, products: products.length, adminLogin: login.status, ordersPage: admin.status, searchByNamePhoneId: "PASS", imageStatus: image.status }, null, 2));
+} finally {
+  if (browser) await browser.close();
+  if (sessionToken) await prisma.session.deleteMany({ where: { token: sessionToken } }).catch(() => {});
+  if (userId) await prisma.user.deleteMany({ where: { id: userId } }).catch(() => {});
+  await prisma.$disconnect();
+}

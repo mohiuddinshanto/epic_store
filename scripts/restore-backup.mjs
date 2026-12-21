@@ -47,6 +47,16 @@ const physicalRoots = await Promise.all(allowedRoots.map(root => realPathForNewT
 if (!physicalRoots.some(root => physicalTarget === root || physicalTarget.startsWith(`${root}${sep}`))) throw new Error("File destination resolves through a symlink outside its allow-listed root");
 const verification = await verifyBackupArchive(archivePath);
 if (verification.status !== "VERIFIED") throw new Error("Archive verification did not succeed");
+const prismaSchemaText = await readFile(join(ROOT, "prisma", "schema.prisma"), "utf8");
+const requiredTables = [...prismaSchemaText.matchAll(/^model\s+([A-Za-z0-9_]+)\s*\{([\s\S]*?)^\}/gm)].map(match => {
+  const mapped = /@@map\("([^"]+)"\)/.exec(match[2]);
+  return (mapped?.[1] || match[1]).toLowerCase();
+});
+const archivedTableNames = new Set(Object.keys(verification.manifest.database.tableCounts).map(name => name.toLowerCase()));
+const missingSchemaTables = requiredTables.filter(name => !archivedTableNames.has(name));
+if (missingSchemaTables.length) throw new Error(`Archive schema is missing tables required by this application: ${missingSchemaTables.join(", ")}`);
+const nonModelTables = [...archivedTableNames].filter(name => name !== "_prisma_migrations" && !requiredTables.includes(name));
+const schemaWarnings = nonModelTables.length ? [`Archive has tables not declared by the current Prisma schema: ${nonModelTables.join(", ")}`] : [];
 const canonicalRootIds = [...new Set((verification.storageManifest.localRoots || []).map(root => root.id))];
 if (canonicalRootIds.length > 1) throw new Error("This CLI requires one canonical local storage root; configure a single root or map roots in a future restore release");
 const versionConnection = await mysql.createConnection({ host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database: targetDb, charset: "utf8mb4", timezone: "Z" });
@@ -57,7 +67,7 @@ const sourceMaria = /mariadb/i.test(verification.engineVersion);
 const targetMaria = /mariadb/i.test(targetEngineVersion);
 const compatibilityWarnings = sourceMaria !== targetMaria ? ["Source and target use different MySQL-family engines; cross-engine restore compatibility has not been verified."] : [];
 if (has("--dry-run")) {
-  console.log(JSON.stringify({ status: "DRY_RUN_VALID", host, database: targetDb, sourceDatabase: verification.database, sourceEngineVersion: verification.engineVersion, targetEngineVersion, compatibilityWarnings, tableCount: verification.tableCount, totalRows: verification.totalRows, files: verification.fileCount, fileBytes: verification.fileBytes, filesDestination: filesDest, note: "No lock, backup, database, or filesystem changes were made." }, null, 2));
+  console.log(JSON.stringify({ status: "DRY_RUN_VALID", host, database: targetDb, sourceDatabase: verification.database, sourceEngineVersion: verification.engineVersion, targetEngineVersion, compatibilityWarnings, schemaWarnings, tableCount: verification.tableCount, totalRows: verification.totalRows, files: verification.fileCount, fileBytes: verification.fileBytes, filesDestination: filesDest, note: "No lock, backup, database, or filesystem changes were made." }, null, 2));
   process.exit(0);
 }
 const target = { host, database: targetDb };
@@ -327,7 +337,7 @@ try {
     await lockHandle.close(); lockHandle = null; await rm(lockPath, { force: true });
     peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss);
     phaseMs.total = Number((process.hrtime.bigint() - restoreStarted) / 1_000_000n);
-    console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
+    console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, schemaWarnings, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
   } finally { zip.close(); }
 } catch (error) {
   let rollback = "not-needed";
