@@ -146,7 +146,9 @@ try {
   const [[scRow]] = await conn.query(`SELECT storageConfig FROM \`${target.database}\`.StoreConfig WHERE id='store-config-singleton'`);
   const decStorage = decApp(scRow.storageConfig, process.env.APP_ENCRYPTION_KEY);
   assert.equal(decStorage.publicBaseUrl, newPublicBase);
-  assert.equal(resolve(decStorage.folderPath), resolve(uploadsNew));
+  // This fixture's configured local storage root is the product subfolder,
+  // so a different destination directory resolves to uploads-new/products.
+  assert.equal(resolve(decStorage.folderPath), resolve(uploadsNew, "products"));
 
   // Verify restored checklist generated
   assert.ok(resEv.checklistPath, "Post-restore checklist missing");
