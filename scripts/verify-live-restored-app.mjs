@@ -52,8 +52,23 @@ try {
   const shop = await page.goto(`${baseUrl}/shop`);
   if (shop?.status() !== 200) throw new Error(`Shop page returned ${shop?.status()}`);
   const admin = await page.goto(`${baseUrl}/admin?section=orders`);
-  await page.getByRole("textbox", { name: "Search orders" }).waitFor({ state: "visible", timeout: 45000 }).catch(() => {});
-  if (admin?.status() !== 200 || !(await page.getByRole("textbox", { name: "Search orders" }).isVisible())) throw new Error(`Restored admin orders page did not render (status=${admin?.status()}, url=${page.url()}, title=${await page.title()})`);
+  const orderSearch = page.getByRole("textbox", { name: "Search orders" });
+  const adminEmail = page.getByRole("textbox", { name: "Admin email" });
+  // A browser context may not retain a cookie injected after a cross-origin
+  // redirect or service-worker navigation. Exercise the real login form when
+  // the authenticated page did not mount; do not treat the login screen as a
+  // successful admin-page check.
+  await Promise.race([
+    orderSearch.waitFor({ state: "visible", timeout: 20000 }).catch(() => {}),
+    adminEmail.waitFor({ state: "visible", timeout: 20000 }).catch(() => {}),
+  ]);
+  if (!(await orderSearch.isVisible()) && await adminEmail.isVisible()) {
+    await adminEmail.fill(email);
+    await page.getByRole("textbox", { name: "Password" }).fill(password);
+    await page.getByRole("button", { name: "Open Control Dashboard" }).click();
+    await orderSearch.waitFor({ state: "visible", timeout: 45000 }).catch(() => {});
+  }
+  if (admin?.status() !== 200 || !(await orderSearch.isVisible())) throw new Error(`Restored admin orders page did not render (status=${admin?.status()}, url=${page.url()}, title=${await page.title()}, adminLoginVisible=${await adminEmail.isVisible().catch(() => false)})`);
   const image = await fetch(`${baseUrl}/uploads/products/fixture/deep/product.png`);
   if (image.status !== 200) throw new Error(`Restored image URL returned ${image.status}`);
   console.log(JSON.stringify({ status: "PASS", database: target.database, productApi: productResponse.status, products: products.length, adminLogin: login.status, ordersPage: admin.status, searchByNamePhoneId: "PASS", imageStatus: image.status }, null, 2));
