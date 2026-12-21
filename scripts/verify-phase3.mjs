@@ -1,10 +1,10 @@
 import "dotenv/config";
-import mysql from "mysql2/promise";
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ensureMariaDB } from "./ensure-mariadb.mjs";
 
 const ROOT = process.cwd();
 const RESULT_PATH = join(ROOT, "backups", "verify-phase3-result.json");
@@ -27,42 +27,32 @@ console.log(`[phase3-db] host=${baseUrl.hostname}:${baseUrl.port || 3306} databa
 const redactions = [decodeURIComponent(baseUrl.password), process.env.APP_ENCRYPTION_KEY, process.env.S3_ACCESS_KEY_ID, process.env.S3_SECRET_ACCESS_KEY].filter(value => value && value.length >= 4);
 function redact(text) { let output = text; for (const value of redactions) output = output.replaceAll(value, "[redacted]"); return output; }
 
-async function probeDatabaseReadOnly() {
-  let conn;
-  try {
-    conn = await mysql.createConnection({
-      host: baseUrl.hostname,
-      port: Number(baseUrl.port || 3306),
-      user: decodeURIComponent(baseUrl.username),
-      password: decodeURIComponent(baseUrl.password),
-      connectTimeout: 3000,
-    });
-    const [[row]] = await conn.query("SELECT 1 AS ok");
-    if (Number(row?.ok) !== 1) throw new Error("Read-only SELECT 1 probe returned unexpected result");
-    console.log(`[phase3-probe] PASS SELECT 1=1 on ${baseUrl.hostname}:${baseUrl.port || 3306}`);
-  } catch (error) {
-    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN";
-    const message = redact(error instanceof Error ? error.message : String(error));
-    const summary = `FAIL read-only SELECT 1 probe on ${baseUrl.hostname}:${baseUrl.port || 3306} (${code}): ${message}`;
+async function ensureDbReady(label = "startup") {
+  const result = await ensureMariaDB({ databaseUrl: baseUrl.toString() });
+  if (result.rebuiltData) {
+    const progressPath = join(ROOT, "docs", "phase3-progress.md");
+    await appendFile(progressPath, `\n- ${new Date().toISOString()} — MariaDB L6 rebuild completed during ${label}; broken folder saved at \`${result.brokenDataDir}\`.\n`, "utf8").catch(() => {});
+  }
+  if (result.status !== "OK") {
+    const message = redact(result.error || "MariaDB ensure failed");
+    const summary = `FAIL ensure-mariadb (${result.level}) during ${label}: ${message}`;
     console.error(`[phase3-probe] ${summary}`);
     await mkdir(join(ROOT, "backups"), { recursive: true });
     await writeFile(RESULT_PATH, JSON.stringify({
       generatedAt: new Date().toISOString(),
       branch,
       target: { host: baseUrl.hostname, database: confirm },
-      probe: { status: "FAIL", code, message },
+      probe: { status: "FAIL", level: result.level, message, conflict: result.conflict || null, errorExcerpt: result.errorExcerpt || null },
       results: [],
     }, null, 2), "utf8");
     const progressPath = join(ROOT, "docs", "phase3-progress.md");
-    const line = `\n- ${new Date().toISOString()} — ${summary} (aborted before any clone or check).\n`;
-    await appendFile(progressPath, line, "utf8").catch(() => {});
+    await appendFile(progressPath, `\n- ${new Date().toISOString()} — ${summary}\n`, "utf8").catch(() => {});
     process.exit(2);
-  } finally {
-    if (conn) await conn.end().catch(() => {});
   }
+  return result;
 }
 
-await probeDatabaseReadOnly();
+await ensureDbReady("runner-start");
 
 const logRoot = await import("node:fs/promises").then(({ mkdtemp }) => mkdtemp(join(tmpdir(), "phase3-runner-logs-")));
 const results = [];

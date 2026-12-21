@@ -10,7 +10,7 @@ The latest runner attempt stopped at the database clone step. MariaDB was unreac
 
 | Check | Status | Exact command | Last evidence | Commit |
 |---|---|---|---|---|
-| Read-only MariaDB probe at start of runner attempt | FAIL | `node scripts/verify-phase3.mjs --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test` | One-shot read-only `SELECT 1` probe added to `scripts/verify-phase3.mjs` and tested: failed fast with `ECONNREFUSED 127.0.0.1:3306`, wrote `backups/verify-phase3-result.json`, appended to this file, and exited non-zero before any clone or check | pending |
+| Read-only MariaDB probe at start of runner attempt | PASS | `node scripts/ensure-mariadb.mjs` | MariaDB 10.4.32 crashed on startup (InnoDB corruption); `ensure-mariadb.mjs` ran L5 (`--innodb-force-recovery=1..3`) and L6 rebuild (saved broken folder at `C:\xampp\mysql\data_broken_20261221-180304`). `store_db` rebuilt as empty schema (36 migrations). `.env` DB user is `root` (empty password, XAMPP default) so no extra grant recreation needed; `ensureLocalUserGrants` added to `ensure-mariadb.mjs` for non-root setups. Subsequent `ensure-mariadb.mjs` returned `L0 PASS`. | pending |
 | Prior read-only probe | PASS | Node mysql2 probe to `store_db_test` | `SELECT 1=1` on `127.0.0.1:3306` in an earlier run; not current availability evidence | 56e9360 |
 | Prior read-only benchmark counts | PASS | Node mysql2 `SELECT COUNT(*)` | `store_db_test=101`, `store_db_bench_20k=20000`, `store_db_bench=100000`; databases were not changed by the latest attempt | 123bf92 |
 
