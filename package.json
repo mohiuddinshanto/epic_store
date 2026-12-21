@@ -12,6 +12,7 @@
     "test:admin:navigation": "node scripts/verify-admin-navigation.mjs",
     "test:orders:browser": "node scripts/verify-orders-browser.mjs",
     "test:products:browser": "node scripts/verify-products-browser.mjs",
+    "verify:phase3": "node scripts/verify-phase3.mjs",
     "test:checkout:api": "tsx scripts/verify-checkout-api.ts",
     "test:order-source": "tsx api/test-order-source.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",

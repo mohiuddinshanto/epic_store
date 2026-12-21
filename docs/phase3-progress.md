@@ -2,7 +2,7 @@
 
 Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
-Current progress commit: `4bd4a0449ce073c09ef1e812ff75877dcc68892a`
+Current progress commit: `5b14bfa1575d308bf7fdc341f48f4b94330fb215`
 
 ## Infrastructure checkpoint
 
@@ -44,4 +44,4 @@ Statuses below track the required automated Phase 3 runner results. Evidence fro
 
 ## Next action
 
-Build `scripts/verify-phase3.mjs` and add `verify:phase3` to `package.json`. It must require an exact `--confirm-db=phase3_verify_test`, clone `store_db_test` into that fresh `_test` database before each check, run M1-M4 using `scripts/test-restore-cli-matrix.mjs`, and write the required table/JSON results. Then implement and run P1-P7, F1-F4, D1, S1, L1, A1, T1, G1, X1, R1, and Q1. Preserve `store_db_bench` (100,000 orders); never touch `store_db`.
+Runner entrypoint, npm script, `--only`, `--skip-slow`, fresh test database clone, table/JSON output, and per-check progress commits are implemented. Run `npm run verify:phase3 -- --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test`; then add the missing dedicated handlers for P4/P5, F1-F4, D1, S1, L1, A1, T1, G1, X1, R1 and Q1. Keep unsupported checks failing; never report them as passing. Preserve `store_db_bench` (100,000 orders); never touch `store_db`.

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import mysql from "mysql2/promise";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -84,6 +84,17 @@ async function waitHealthy(proc, url) {
   }
   throw new Error("Restored app did not become healthy within 60 seconds");
 }
+async function folderSnapshot(root, prefix = "") {
+  const output = {};
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(error => error.code === "ENOENT" ? [] : Promise.reject(error))) {
+    const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) Object.assign(output, await folderSnapshot(path, name));
+    else if (entry.isFile()) output[name] = createHash("sha256").update(await readFile(path)).digest("hex");
+    else if (entry.isSymbolicLink()) throw new Error("Unexpected symbolic link in restore test folder");
+  }
+  return output;
+}
 async function startS3Mock() {
   mockServer = createServer(async (request, response) => {
     try {
@@ -160,6 +171,20 @@ try {
   const restoreEnv = { ...tempEnv, UPLOADS_DIR: filesDest, RESTORE_ALLOWED_ROOTS: tempRoot, ...(migration === "M2" || migration === "M4" ? { S3_ACCESS_KEY_ID: testAccessKey, S3_SECRET_ACCESS_KEY: testSecretKey } : {}) };
   const restoreArgs = [join(ROOT, "scripts", "restore-backup.mjs"), "--archive", archivePath, `--confirm-db=${target.database}`, "--storage-dest", isS3Destination ? "s3" : "local", "--files-dest", filesDest, "--public-base-url", destinationPublicBase, "--on-conflict=skip-identical"];
   if (isS3Destination) restoreArgs.push("--s3-endpoint", endpoint, "--s3-region", "us-east-1", "--s3-bucket", destBucket, "--s3-prefix", destPrefix);
+  const dryRunCounts = await counts(target.database);
+  const [[dryRunSettingsRow]] = await connection.query("SELECT storageConfig FROM StoreConfig WHERE id='store-config-singleton'");
+  const dryRunFiles = await folderSnapshot(filesDest);
+  const dryRunObjects = new Map([...mockObjects].map(([key, bytes]) => [key, createHash("sha256").update(bytes).digest("hex")]));
+  const dryRun = child(process.execPath, [...restoreArgs, "--dry-run"], restoreEnv);
+  const dryRunExit = await dryRun.closed;
+  assert.equal(dryRunExit.code, 0, `restore dry-run failed: ${dryRun.stdout}\n${dryRun.stderr}`);
+  const dryRunEvidence = lastJson(dryRun.stdout);
+  assert.equal(dryRunEvidence.status, "DRY_RUN_VALID");
+  assert.deepEqual(await counts(target.database), dryRunCounts, "restore dry-run changed database row counts");
+  const [[dryRunSettingsAfter]] = await connection.query("SELECT storageConfig FROM StoreConfig WHERE id='store-config-singleton'");
+  assert.deepEqual(dryRunSettingsAfter.storageConfig, dryRunSettingsRow.storageConfig, "restore dry-run changed storage settings");
+  assert.deepEqual(await folderSnapshot(filesDest), dryRunFiles, "restore dry-run changed local storage");
+  assert.deepEqual(new Map([...mockObjects].map(([key, bytes]) => [key, createHash("sha256").update(bytes).digest("hex")])), dryRunObjects, "restore dry-run changed remote storage objects");
   const restore = child(process.execPath, restoreArgs, restoreEnv);
   const restoreExit = await restore.closed;
   assert.equal(restoreExit.code, 0, `Local to Local restore failed: ${restore.stdout}\n${restore.stderr}`);
@@ -184,7 +209,7 @@ try {
   const image = await fetch(imageUrl);
   assert.equal(image.status, 200, "restored image must be served by the booted app");
   const archiveSha256 = createHash("sha256").update(await readFile(archivePath)).digest("hex");
-  console.log(JSON.stringify({ status: "PASS", check: migration, database: target.database, tables: Object.keys(expectedCounts).length, totalRows: Object.values(expectedCounts).reduce((a, b) => a + b, 0), appStatus, imageStatus: image.status, storageDestination: isS3Destination ? "s3" : "local", settingsVerified: true, archiveSha256, restorePhaseMs: restoreEvidence.phaseMs, peakRssMiB: restoreEvidence.peakRssMiB }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", check: migration, dryRun: dryRunEvidence.status, dryRunNoChanges: true, database: target.database, tables: Object.keys(expectedCounts).length, totalRows: Object.values(expectedCounts).reduce((a, b) => a + b, 0), appStatus, imageStatus: image.status, storageDestination: isS3Destination ? "s3" : "local", settingsVerified: true, archiveSha256, restorePhaseMs: restoreEvidence.phaseMs, peakRssMiB: restoreEvidence.peakRssMiB }, null, 2));
 } finally {
   for (const proc of processes) if (proc.exitCode === null) proc.kill("SIGTERM");
   for (const proc of processes) if (proc.exitCode === null) await new Promise(resolveClose => proc.once("close", resolveClose));
