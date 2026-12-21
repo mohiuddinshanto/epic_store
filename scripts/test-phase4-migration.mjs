@@ -160,7 +160,7 @@ try {
   ]);
 
   await conn.query("INSERT INTO User (id, name, email, passwordHash, role, image, createdAt, updatedAt) VALUES (?, 'P4 User', ?, 'hash', 'ADMIN', ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [userId, `p4-${uid}@example.invalid`, `${OLD_UPLOADS}/users/u1.png`]);
-  await conn.query("INSERT INTO Session (id, userId, token, expiresAt, createdAt) VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY), CURRENT_TIMESTAMP(3))", [`p4s_${uid}`, userId, sessToken]);
+  await conn.query("INSERT INTO Session (id, userId, token, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [`p4s_${uid}`, userId, sessToken]);
   await conn.query("INSERT INTO Category (id, name, slug, image, createdAt) VALUES (?, 'P4 Cat', ?, ?, CURRENT_TIMESTAMP(3))", [catId, `p4-cat-${uid}`, `${OLD_UPLOADS}/cats/c1.png`]);
   await conn.query("INSERT INTO Product (id, categoryId, name, slug, description, price, stock, images, productType, createdAt, updatedAt) VALUES (?, ?, 'P4 Product', ?, 'Desc', 100.00, 5, ?, 'SIMPLE', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [prodId, catId, `p4-prod-${uid}`, JSON.stringify([`${OLD_UPLOADS}/products/fixture/deep/product.png`, "http://old-store.example.com/uploads/products/http.png", "https://old-store.example.com.evil.com/uploads/bad.png", "https://cdn.external.test/keep.png"])]);
   await conn.query("INSERT INTO ProductImage (id, productId, url, sortOrder, isFeatured, createdAt) VALUES (?, ?, ?, 0, 1, CURRENT_TIMESTAMP(3))", [imgId, prodId, `${OLD_UPLOADS}/products/fixture/deep/product.png`]);
@@ -282,9 +282,15 @@ try {
 
   // U5: End-to-end restore CLI with domain/path rewrite, old encryption keys, session invalidation, checklist, HTTP 200 image
   if (["ALL", "U5", "U6"].includes(check)) {
+    const u4Ran = ["ALL", "U4", "U6"].includes(check);
+    const urlsRewritten = ["ALL", "U1", "U2", "U3"].includes(check);
+    const archiveAppKey = u4Ran ? NEW_APP_KEY : OLD_APP_KEY;
+    const archiveTrackingKey = u4Ran ? NEW_TRACKING_KEY : OLD_TRACKING_KEY;
+    const sourceUploadsBase = urlsRewritten ? NEW_UPLOADS : OLD_UPLOADS;
+
     // Re-seed clean storageConfig pointing to uploadsOld for backup
-    const backupEnv = { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsOld, APP_ENCRYPTION_KEY: NEW_APP_KEY, SETTINGS_ENC_KEY: NEW_TRACKING_KEY };
-    await conn.query("UPDATE StoreConfig SET storageConfig=? WHERE id='store-config-singleton'", [encApp({ provider: "local", folderPath: uploadsOld, publicBaseUrl: OLD_UPLOADS }, NEW_APP_KEY)]);
+    const backupEnv = { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsOld, APP_ENCRYPTION_KEY: archiveAppKey, SETTINGS_ENC_KEY: archiveTrackingKey };
+    await conn.query("UPDATE StoreConfig SET storageConfig=? WHERE id='store-config-singleton'", [encApp({ provider: "local", folderPath: uploadsOld, publicBaseUrl: sourceUploadsBase }, archiveAppKey)]);
     // Remove ActivityLog dummy URL so backup doesn't flag an audit-log string as a missing media file
     await conn.query("DELETE FROM ActivityLog WHERE id=?", [`p4log_${uid}`]);
     const bk = await runNode([join(ROOT, "scripts", "create-backup.mjs"), `--confirm-db=${target.database}`, "--out", tempRoot, `--database=${target.database}`], backupEnv);
@@ -300,9 +306,17 @@ try {
     const localBase = `http://127.0.0.1:${port}`;
     const newPublicBase = `${localBase}/uploads`;
 
-    // Wrong old key via CLI must fail cleanly before touching DB
+    // Simulate a destination server whose existing DB is encrypted with its own keys (restoreAppKey/restoreTrackingKey)
     const restoreAppKey = randomBytes(24).toString("hex");
     const restoreTrackingKey = randomBytes(24).toString("hex");
+    await reencryptDatabaseSecrets(conn, target.database, {
+      oldAppKey: archiveAppKey,
+      newAppKey: restoreAppKey,
+      oldTrackingKey: archiveTrackingKey,
+      newTrackingKey: restoreTrackingKey,
+    });
+
+    // Wrong old key via CLI must fail cleanly before touching DB
     const badRestore = await runNode([
       join(ROOT, "scripts", "restore-backup.mjs"),
       "--archive", bkEv.archive,
@@ -310,9 +324,9 @@ try {
       "--storage-dest=local",
       "--files-dest", uploadsNew,
       "--public-base-url", newPublicBase,
-      "--old-base-url", NEW_UPLOADS,
+      "--old-base-url", sourceUploadsBase,
       "--on-conflict=overwrite",
-    ], { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsNew, RESTORE_ALLOWED_ROOTS: tempRoot, APP_ENCRYPTION_KEY: restoreAppKey, SETTINGS_ENC_KEY: restoreTrackingKey, OLD_APP_ENCRYPTION_KEY: WRONG_KEY, OLD_SETTINGS_ENC_KEY: NEW_TRACKING_KEY });
+    ], { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsNew, RESTORE_ALLOWED_ROOTS: tempRoot, APP_ENCRYPTION_KEY: restoreAppKey, SETTINGS_ENC_KEY: restoreTrackingKey, OLD_APP_ENCRYPTION_KEY: WRONG_KEY, OLD_SETTINGS_ENC_KEY: archiveTrackingKey });
     capturedLogs += `${badRestore.stdout}\n${badRestore.stderr}\n`;
     assert.notEqual(badRestore.code, 0, "U4 CLI: wrong OLD_APP_ENCRYPTION_KEY must fail restore");
 
@@ -324,10 +338,10 @@ try {
       "--storage-dest=local",
       "--files-dest", uploadsNew,
       "--public-base-url", newPublicBase,
-      "--old-base-url", NEW_UPLOADS,
+      "--old-base-url", sourceUploadsBase,
       "--on-conflict=overwrite",
       "--vapid-changed",
-    ], { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsNew, RESTORE_ALLOWED_ROOTS: tempRoot, APP_ENCRYPTION_KEY: restoreAppKey, SETTINGS_ENC_KEY: restoreTrackingKey, OLD_APP_ENCRYPTION_KEY: NEW_APP_KEY, OLD_SETTINGS_ENC_KEY: NEW_TRACKING_KEY });
+    ], { ...process.env, DATABASE_URL: target.url.toString(), UPLOADS_DIR: uploadsNew, RESTORE_ALLOWED_ROOTS: tempRoot, APP_ENCRYPTION_KEY: restoreAppKey, SETTINGS_ENC_KEY: restoreTrackingKey, OLD_APP_ENCRYPTION_KEY: archiveAppKey, OLD_SETTINGS_ENC_KEY: archiveTrackingKey });
     capturedLogs += `${okRestore.stdout}\n${okRestore.stderr}\n`;
     assert.equal(okRestore.code, 0, `U5 restore failed: ${okRestore.stderr}\n${okRestore.stdout.slice(-600)}`);
     const okEv = lastJson(okRestore.stdout);

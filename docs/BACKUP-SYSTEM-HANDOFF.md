@@ -37,8 +37,8 @@ Build a production-ready **Full Website Backup, Restore & Migration System** ins
 | 1 | Backup engine: database export, local files, ZIP, manifest, checksums, `verify-backup` | DONE and verified |
 | 2 | Restore (local storage): validation, pre-restore backup, staged swap, rollback, lock, maintenance mode | DONE and verified |
 | 3 | S3 provider + chosen-destination restore + cross-provider migration + journal rollback | DONE and verified |
-| 4 | Domain/URL rewrite and encrypted-secret handling | **IN PROGRESS** (section 7) |
-| 5 | Admin UI, API routes, security hardening, audit log, job state, optional archive encryption | TODO |
+| 4 | Domain/URL rewrite and encrypted-secret handling | DONE and verified |
+| 5 | Admin UI, API routes, security hardening, audit log, job state, optional archive encryption | **IN PROGRESS** (section 8) |
 | 6 | Final audit, end-to-end drill, documentation | TODO |
 
 ## 3. Repository and git state
