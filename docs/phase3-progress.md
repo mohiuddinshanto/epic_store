@@ -2,7 +2,7 @@
 
 Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
-Current progress commit: `bd735b1842eb9c250e4799f267aa9bd6b8a3d132`
+Current progress commit: `4bd4a0449ce073c09ef1e812ff75877dcc68892a`
 
 ## Infrastructure checkpoint
 
@@ -44,4 +44,4 @@ Statuses below track the required automated Phase 3 runner results. Evidence fro
 
 ## Next action
 
-Build the independent-check runner and reusable fresh test database setup from the existing disposable MariaDB template. Preserve the already verified 100,000-order database; never use `store_db`.
+Build `scripts/verify-phase3.mjs` and add `verify:phase3` to `package.json`. It must require an exact `--confirm-db=phase3_verify_test`, clone `store_db_test` into that fresh `_test` database before each check, run M1-M4 using `scripts/test-restore-cli-matrix.mjs`, and write the required table/JSON results. Then implement and run P1-P7, F1-F4, D1, S1, L1, A1, T1, G1, X1, R1, and Q1. Preserve `store_db_bench` (100,000 orders); never touch `store_db`.
