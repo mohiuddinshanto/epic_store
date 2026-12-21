@@ -77,6 +77,16 @@ async function main() {
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
 
+  const restoreLocks = require("./scripts/lib/restore-lock.cjs");
+  app.use((req, res, next) => {
+    let databaseName = "";
+    try { databaseName = decodeURIComponent(new URL(process.env.DATABASE_URL).pathname.slice(1)); } catch {}
+    if (!databaseName || !fs.existsSync(restoreLocks.lockPath(databaseName))) return next();
+    res.status(503).setHeader("Retry-After", "60");
+    if (req.path.startsWith("/api/")) return res.json({ error: "The store is temporarily unavailable while data is being restored." });
+    return res.type("html").send("<!doctype html><html><head><title>Maintenance</title></head><body><h1>Store maintenance in progress</h1><p>Please try again shortly.</p></body></html>");
+  });
+
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "SAMEORIGIN");

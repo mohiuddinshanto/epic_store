@@ -42,6 +42,7 @@ async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024
   let bytes = 0;
   let collected = keep ? [] : null;
   let lineBuffer = "";
+  let gcChunks = 0;
   const insertCounts = sqlCounts;
   for await (const rawChunk of stream) {
     const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
@@ -73,7 +74,7 @@ async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024
         }
       }
     }
-    if (insertCounts && typeof global.gc === "function") global.gc();
+    if (insertCounts && typeof global.gc === "function" && ++gcChunks % 64 === 0) global.gc();
   }
   if (insertCounts && lineBuffer.trim()) {
     const parsed = countInsertRowsFromSqlLine(lineBuffer.trim());
@@ -123,19 +124,30 @@ function assertManifestCounts(manifest, checksums, actualEntries, insertCounts, 
   if (fileBytes !== manifest.storage.totalBytes) throw new Error("Storage byte total does not match manifest");
 }
 
-export async function verifyBackupArchive(path) {
+export async function verifyBackupArchive(path, limits = {}) {
+  const maxEntries = limits.maxEntries ?? 100_000;
+  const maxEntryBytes = limits.maxEntryBytes ?? 20 * 1024 * 1024 * 1024;
+  const maxTotalBytes = limits.maxTotalBytes ?? 50 * 1024 * 1024 * 1024;
+  const maxCompressionRatio = limits.maxCompressionRatio ?? 500;
   const zip = await openZip(path);
   const entries = new Map();
   const actualEntries = new Map();
   const insertCounts = new Map();
   const declaredCounts = new Map();
   let entryCount = 0;
+  let totalUncompressedBytes = 0;
   try {
     for await (const entry of zip.eachEntry()) {
       entryCount += 1;
-      if (entryCount > 1_000_000) throw new Error("Archive contains too many entries");
+      if (entryCount > maxEntries) throw new Error(`Archive contains too many entries (limit ${maxEntries})`);
       if (!safeEntryName(entry.fileName)) throw new Error(`Unsafe archive path: ${entry.fileName}`);
       if (entries.has(entry.fileName)) throw new Error(`Duplicate archive entry: ${entry.fileName}`);
+      if (entry.uncompressedSize > maxEntryBytes) throw new Error(`Archive entry exceeds size limit: ${entry.fileName}`);
+      totalUncompressedBytes += entry.uncompressedSize;
+      if (totalUncompressedBytes > maxTotalBytes) throw new Error("Archive exceeds total uncompressed size limit");
+      const unixMode = (entry.externalFileAttributes >>> 16) & 0xffff;
+      if ((unixMode & 0xf000) === 0xa000) throw new Error(`Archive contains a symbolic link: ${entry.fileName}`);
+      if (entry.uncompressedSize > 1024 * 1024 && entry.uncompressedSize / Math.max(1, entry.compressedSize) > maxCompressionRatio) throw new Error(`Archive entry compression ratio exceeds limit: ${entry.fileName}`);
       if (entry.isEncrypted()) throw new Error("Encrypted ZIP entries are not supported in Phase 1");
       if (!entry.canDecodeFileData()) throw new Error(`Unsupported compression method for ${entry.fileName}`);
       const keep = entry.fileName === "manifest.json" || entry.fileName === "checksums/sha256.json" || entry.fileName === "configuration/storage-manifest.json";
@@ -169,6 +181,10 @@ export async function verifyBackupArchive(path) {
     fileBytes: manifest.storage.totalBytes,
     warningCount: manifest.storage.warningCount,
     archiveEntries: entryCount,
+    manifest,
+    storageManifest,
+    checksumEntries: checksums.entries,
+    totalUncompressedBytes,
   };
 }
 

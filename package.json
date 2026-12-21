@@ -40,7 +40,8 @@
     "smoke": "node scripts/smoke.mjs",
     "prisma:studio": "prisma studio",
     "optimize:images": "tsx scripts/optimize-existing-images.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "restore-backup": "node scripts/restore-backup.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1126.0",

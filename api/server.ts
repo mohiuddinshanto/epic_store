@@ -4,6 +4,9 @@ import cors from "cors";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import * as webpush from "web-push";
 import multer from "multer";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library.js";
@@ -3242,14 +3245,21 @@ const abandonedCheckoutCleanup = async () => {
 };
 
 let backgroundJobsStarted = false;
+function restoreMaintenanceActive() {
+  try {
+    const database = decodeURIComponent(new URL(process.env.DATABASE_URL ?? "").pathname.slice(1));
+    const safe = database.replace(/[^A-Za-z0-9_-]/g, "_");
+    return Boolean(database) && existsSync(join(tmpdir(), "store-app-restore-locks", `${safe}.json`));
+  } catch { return false; }
+}
 export function startBackgroundJobs() {
   if (backgroundJobsStarted) return;
   backgroundJobsStarted = true;
-  const pushSweepTimer = setInterval(() => { void notifyAdminBacklogAndStock(); }, 15 * 60 * 1000);
-  const checkoutCleanupTimer = setInterval(() => { void abandonedCheckoutCleanup(); }, 24 * 60 * 60 * 1000);
+  const pushSweepTimer = setInterval(() => { if (!restoreMaintenanceActive()) void notifyAdminBacklogAndStock(); }, 15 * 60 * 1000);
+  const checkoutCleanupTimer = setInterval(() => { if (!restoreMaintenanceActive()) void abandonedCheckoutCleanup(); }, 24 * 60 * 60 * 1000);
   pushSweepTimer.unref();
   checkoutCleanupTimer.unref();
-  void abandonedCheckoutCleanup();
+  if (!restoreMaintenanceActive()) void abandonedCheckoutCleanup();
 }
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

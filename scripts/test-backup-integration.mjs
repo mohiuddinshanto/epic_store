@@ -12,6 +12,7 @@ import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const databaseArg = args.find((arg) => arg.startsWith("--database="))?.slice("--database=".length);
+const keepArchivePath = args.find((arg) => arg.startsWith("--keep-archive="))?.slice("--keep-archive=".length);
 if (!databaseArg) throw new Error("Usage: node scripts/test-backup-integration.mjs --database=<name ending _test> --confirm-db=<name>");
 const url = new URL(process.env.DATABASE_URL ?? "");
 url.pathname = `/${databaseArg}`;
@@ -184,6 +185,7 @@ try {
   }
   const result = parseCommandJson(backupRun.stdout);
   const archivePath = result.archive;
+  if (keepArchivePath) { const preserved = resolve(keepArchivePath); await mkdir(dirname(preserved), { recursive: true }); await copyFile(archivePath, preserved); }
   const verifyRun = runVerify(archivePath);
   if (verifyRun.status !== 0 || !JSON.parse(verifyRun.stdout).status.includes("VERIFIED")) throw new Error("verify-backup rejected the fresh seeded archive");
   const sql = await readSqlEntry(archivePath);
@@ -211,7 +213,7 @@ try {
   const logSecretMatch = containsSecretInText(logText, knownSecrets);
   if (archiveSecretMatch || logSecretMatch) throw new Error("A known secret value was found in archive bytes or captured CLI logs");
 
-  console.log(JSON.stringify({ status: "PASS", database: target.database, host: target.host, archiveBytes: archiveStat.size, durationMs: result.durationMs, baseRssMiB: result.baseRssMiB, peakRssMiB: result.peakRssMiB, peakRssDeltaMiB: result.peakRssDeltaMiB, backupRows: result.totalRows, tableCounts: result.tableCounts, localFileCount: result.files.count, localFileBytes: result.files.bytes, nestedFixturePaths: imageRefs.length, verifierStatus: JSON.parse(verifyRun.stdout).status, tamperVerifierStatus: JSON.parse(tamperRun.stderr).status, secretCandidatesChecked: knownSecrets.size, archiveSecretMatches: 0, logSecretMatches: 0 }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", database: target.database, host: target.host, archiveBytes: archiveStat.size, preservedArchive: keepArchivePath ? resolve(keepArchivePath) : null, durationMs: result.durationMs, baseRssMiB: result.baseRssMiB, peakRssMiB: result.peakRssMiB, peakRssDeltaMiB: result.peakRssDeltaMiB, backupRows: result.totalRows, tableCounts: result.tableCounts, localFileCount: result.files.count, localFileBytes: result.files.bytes, nestedFixturePaths: imageRefs.length, verifierStatus: JSON.parse(verifyRun.stdout).status, tamperVerifierStatus: JSON.parse(tamperRun.stderr).status, secretCandidatesChecked: knownSecrets.size, archiveSecretMatches: 0, logSecretMatches: 0 }, null, 2));
   await rm(tempRoot, { recursive: true, force: true });
 } finally {
   if (connection && fixtureSeeded) {
