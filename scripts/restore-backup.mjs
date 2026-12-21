@@ -364,8 +364,8 @@ try {
     else if (promotedFiles) rollback = "new-files-removed";
     else await rm(stageFiles, { recursive: true, force: true });
     if (switched) { await rollbackDb(); rollback = "database-and-files-restored"; }
-    else if (oldCreated) await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(oldDb)}`).catch(() => {});
-    if (!switched && stageCreated) await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(stageDb)}`).catch(() => {});
+    else if (oldCreated) { await connection.query("SET FOREIGN_KEY_CHECKS=0").catch(() => {}); await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(oldDb)}`).catch(() => {}); await connection.query("SET FOREIGN_KEY_CHECKS=1").catch(() => {}); }
+    if (!switched && stageCreated) { await connection.query("SET FOREIGN_KEY_CHECKS=0").catch(() => {}); await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(stageDb)}`).catch(() => {}); await connection.query("SET FOREIGN_KEY_CHECKS=1").catch(() => {}); }
     if (lockOwned) { if (lockHandle) await lockHandle.close().catch(() => {}); lockHandle = null; await rm(lockPath, { force: true }); } lockOwned = false;
   } catch (rollbackError) { rollback = `FAILED: ${rollbackError.message}`; }
   console.error(JSON.stringify({ status: "RESTORE_FAILED", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", stack: error instanceof Error ? error.stack : undefined, rollback, maintenanceLockRetained: lockOwned, archive: archivePath }, null, 2));

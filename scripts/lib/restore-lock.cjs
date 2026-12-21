@@ -80,8 +80,13 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
         else if (targetTables.length && stageTables.length) return { status: "RECOVERY_REQUIRED", phase: saved.phase };
         await rename(saved.oldDb, database, oldTables);
       }
-      await connection.query(`DROP DATABASE IF EXISTS ${quoteId(saved.stageDb)}`);
-      await connection.query(`DROP DATABASE IF EXISTS ${quoteId(saved.oldDb)}`);
+      await connection.query("SET FOREIGN_KEY_CHECKS=0");
+      try {
+        await connection.query(`DROP DATABASE IF EXISTS ${quoteId(saved.stageDb)}`);
+        await connection.query(`DROP DATABASE IF EXISTS ${quoteId(saved.oldDb)}`);
+      } finally {
+        await connection.query("SET FOREIGN_KEY_CHECKS=1").catch(() => {});
+      }
 
       const dest = saved.filesDest;
       const oldFiles = saved.oldFiles;

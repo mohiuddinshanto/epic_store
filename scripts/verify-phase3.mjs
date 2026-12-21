@@ -351,8 +351,9 @@ async function runX1() {
     if (Number(orderCount.n) < 100_000) throw new Error(`store_db_bench has only ${orderCount.n} orders; expected >= 100000`);
 
     const benchUrl = new URL(baseUrl.toString()); benchUrl.pathname = "/store_db_bench";
+    const benchUploads = join(ROOT, "public", "uploads");
     const backupStart = Date.now();
-    const backup = await run(process.execPath, ["--max-old-space-size=64", "--expose-gc", "scripts/create-backup.mjs", "--confirm-db=store_db_bench", "--out", work, "--database=store_db_bench"], "x1-backup", { DATABASE_URL: benchUrl.toString(), UPLOADS_DIR: filesDest });
+    const backup = await run(process.execPath, ["--max-old-space-size=64", "--expose-gc", "scripts/create-backup.mjs", "--confirm-db=store_db_bench", "--out", work, "--database=store_db_bench"], "x1-backup", { DATABASE_URL: benchUrl.toString(), UPLOADS_DIR: benchUploads });
     if (backup.code !== 0) throw new Error(`X1 backup failed: ${backup.stderr.slice(-1200)}`);
     const backupEv = lastJson(backup.stdout);
     const backupMs = Date.now() - backupStart;
@@ -439,8 +440,8 @@ async function runQ1() {
   if (tscClient.code !== 0) throw new Error(`tsc --noEmit failed:\n${tscClient.stdout.slice(-1500)}\n${tscClient.stderr.slice(-500)}`);
   const tscServer = await run(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", "tsconfig.server.json", "--noEmit"], "q1-tsc-server");
   if (tscServer.code !== 0) throw new Error(`tsc server --noEmit failed:\n${tscServer.stdout.slice(-1500)}\n${tscServer.stderr.slice(-500)}`);
-  const lint = await run(process.execPath, [join(ROOT, "node_modules", "eslint", "bin", "eslint.js"), "app", "components", "lib", "api", "--quiet"], "q1-lint");
-  if (lint.code !== 0) throw new Error(`eslint errors:\n${lint.stdout.slice(-1500)}\n${lint.stderr.slice(-500)}`);
+  const lint = await run(process.execPath, [join(ROOT, "node_modules", "next", "dist", "bin", "next"), "lint"], "q1-lint");
+  if (lint.code !== 0) throw new Error(`next lint failed:\n${lint.stdout.slice(-1500)}\n${lint.stderr.slice(-500)}`);
 
   const tsxCli = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   const port = await freePort();
