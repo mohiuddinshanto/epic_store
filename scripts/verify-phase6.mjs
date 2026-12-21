@@ -76,7 +76,7 @@ async function execute(id) {
     return { apiBuild: "PASS", nextBuild: "PASS" };
   }
   if (id === "A1") {
-    const audit = await run("npm", ["audit", "--json"]);
+    const audit = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["audit", "--json"], {}, process.platform === "win32" ? { shell: true } : {});
     let report;
     try { report = JSON.parse(audit.stdout); } catch { throw new Error(`npm audit did not return JSON: ${audit.stderr.slice(-500)}`); }
     const counts = report.metadata?.vulnerabilities ?? {};
