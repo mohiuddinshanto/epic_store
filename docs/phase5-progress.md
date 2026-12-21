@@ -23,3 +23,8 @@ Branch: `backup-system`
 - Optional archive encryption uses streaming AES-256-GCM with `scrypt` (`ESTENC01` header + 16B salt + 12B IV + ciphertext + 16B tag).
 - Very large archives must use server-side backup storage under `BACKUP_DIR` (UI clearly explains this).
 - All admin backup routes require `requireAuth` + `requireRole("ADMIN")` and enforce explicit allow-list checks, typed confirmation (`RESTORE` or database name), rate limiting, and `ActivityLog` auditing.
+
+## Latest continuation checkpoint (2026-12-21)
+- Read-only port probe: `Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet` returned `False` (`PORT_3306_UNREACHABLE`). No database connection or mutation was attempted.
+- Per the owner's earlier instruction not to start or stop MariaDB and to stop when port 3306 is unreachable, database-backed verification is blocked until MariaDB is started by the owner. No `ensure-mariadb.mjs`, runner, migration, or DB-writing command was run.
+- Current required outstanding evidence: Phase 5 `R1` is recorded FAIL and must be rerun/fixed; Phase 6 has not been started. Once MariaDB is reachable, continue with `node scripts/verify-phase5.mjs --only R1 --confirm-db=phase5_verify_test`, repair product code for any proven failure, then complete Phase 5 and Phase 6 requirements from `docs/BACKUP-SYSTEM-HANDOFF.md`.
