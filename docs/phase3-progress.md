@@ -20,7 +20,7 @@ Statuses below reflect this runner version. M1-M4 remain TODO because the latest
 
 | ID | Status | Exact proof command | Last evidence | Commit |
 |---|---|---|---|---|
-| M1 Local to Local restore CLI | TODO | `npm run verify:phase3 -- --only M1 --confirm-db=phase3_verify_test` | Runner blocked before clone by MariaDB connection refusal; prior direct run passed | 6e310fb |
+| M1 Local to Local restore CLI | PASS | `node scripts/verify-phase3.mjs -- --only M1 --confirm-db=phase3_verify_test` | {"status":"PASS","check":"M1","dryRun":"DRY_RUN_VALID","dryRunNoChanges":true,"database":"phase3_verify_test","tables":33,"totalRows":47,"appStatus":200,"imageStatus":200,"storageDestination":"local","settingsVerified":true,"archiveSha256":"4dbf511f86fa791abc10cb48ec150e27ae462416075f90504e3b8aa7b5e0054a","restorePhaseMs":{"preRestoreBackup":1137,"databaseImport":568,"fileExtract":10,"databaseCutover":381,"total":2210},"peakRssMiB":75.3} | 930ffd3 |
 | M2 Local to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M2 --confirm-db=phase3_verify_test` | Runner blocked before clone by MariaDB connection refusal; prior direct run passed | e3b3488 |
 | M3 S3 to Local restore CLI | TODO | `npm run verify:phase3 -- --only M3 --confirm-db=phase3_verify_test` | Runner blocked before clone by MariaDB connection refusal; prior direct run passed after fixing S3-to-Local object placement | bd735b1 |
 | M4 S3 to S3 restore CLI | TODO | `npm run verify:phase3 -- --only M4 --confirm-db=phase3_verify_test` | Runner blocked before clone by MariaDB connection refusal; prior direct run passed | bd735b1 |
