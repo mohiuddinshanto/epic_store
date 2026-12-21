@@ -26,9 +26,9 @@ if (ensure.status !== "OK") throw new Error(`MariaDB unavailable: ${ensure.level
 const secretValues = [decodeURIComponent(base.password), process.env.APP_ENCRYPTION_KEY, process.env.SETTINGS_ENC_KEY, process.env.VAPID_PRIVATE_KEY, process.env.S3_ACCESS_KEY_ID, process.env.S3_SECRET_ACCESS_KEY].filter(x => x && x.length >= 6);
 const redact = input => secretValues.reduce((s, secret) => s.replaceAll(secret, "[redacted]"), String(input ?? ""));
 
-function run(cmd, argv, env = {}) {
+function run(cmd, argv, env = {}, options = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, argv, { cwd: root, env: { ...process.env, DATABASE_URL: base.toString(), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, argv, { cwd: root, env: { ...process.env, DATABASE_URL: base.toString(), ...env }, stdio: ["ignore", "pipe", "pipe"], ...options });
     let stdout = "", stderr = "";
     child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
     child.stdout.on("data", chunk => { stdout += redact(chunk); });
@@ -69,7 +69,7 @@ async function execute(id) {
     return { migrationMatrix: "PASS", s3Mode: "in-process test emulator", evidence: "M1-M4 SHA-256, row counts, restored settings and app checks in Phase 3 runner" };
   }
   if (id === "B1") {
-    const api = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:api"]);
+    const api = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:api"], {}, process.platform === "win32" ? { shell: true } : {});
     if (api.code !== 0) throw new Error(`API build failed: ${api.stderr.slice(-1000)}`);
     const next = await run(process.execPath, ["node_modules/next/dist/bin/next", "build"]);
     if (next.code !== 0) throw new Error(`Next production build failed: ${next.stderr.slice(-1000)}`);
