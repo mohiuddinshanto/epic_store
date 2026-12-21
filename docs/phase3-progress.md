@@ -48,6 +48,13 @@ Statuses below reflect this runner version. M1-M4 remain TODO because the latest
 
 ## Exact next step
 
-Do not start or stop MariaDB. The one-shot read-only `SELECT 1` probe is now implemented in `scripts/verify-phase3.mjs` and verified to fail fast when port 3306 is closed. After the owner starts MariaDB from XAMPP Control Panel (MySQL -> Start, port 3306), rerun `node scripts/verify-phase3.mjs --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test` (or `npm run verify:phase3 -- --only M1,M2,M3,M4,W1 --confirm-db=phase3_verify_test`). Then implement the remaining Phase 3 runner check handlers (P4, P5, F1-F4, D1, S1, L1, A1, T1, G1, X1, R1, Q1), run the full `verify:phase3` suite and a second Q1, and proceed to Phases 4, 5, and 6.
+Phase 3 verified (all 25 required checks PASS; F1, F2, F3, L1, T1 passed 3 consecutive flakiness runs; X1 verified 100,000 orders / 1,398,620 search tokens with backup peak RSS 93.4 MiB and restore peak RSS 109.7 MiB). Proceeding to Phase 4 (`docs/phase4-progress.md`).
+
+## Decisions
+- Added `scripts/ensure-mariadb.mjs` implementing L0–L6 with local `.env` grant recovery when rebuilding from XAMPP `backup`.
+- Broken MariaDB data directory saved at `C:\xampp\mysql\data_broken_20261221-180304` (owner may delete once satisfied).
+- Re-seeded `store_db_bench` with 100,000 orders and 1,398,620 `OrderSearchToken` rows; rebuilt `store_db` as empty schema only (36 migrations).
+- Fixed `recoverStorageJournal` missing `readFile` import (`TypeError` on stale journal replay).
+- Hardened `restore-lock.cjs` recovery against mid-`RENAME TABLE` races and disabled FK checks during temp DB drops (`restore_old_*` / `restore_stage_*`).
 
 - 2026-12-21T11:53:46.959Z — FAIL read-only SELECT 1 probe on 127.0.0.1:3306 (ECONNREFUSED): connect ECONNREFUSED 127.0.0.1:3306 (aborted before any clone or check).

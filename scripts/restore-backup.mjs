@@ -10,6 +10,9 @@ import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import lockModule from "./lib/restore-lock.cjs";
 import { LocalStorageProvider } from "./lib/storage-provider.mjs";
 import { archiveStoragePlan, assertLocalFreeSpace, createStorageJournal, extractPlannedObjects, journalStorageWrite, makeS3Destination, preflightStorageDestination, rollbackStorageJournal, validatePublicBaseUrl } from "./lib/restore-storage.mjs";
+import { rewriteDatabaseUrls } from "./lib/url-rewriter.mjs";
+import { reencryptDatabaseSecrets } from "./lib/secret-reencrypt.mjs";
+import { generatePostRestoreChecklist } from "./lib/post-restore-checklist.mjs";
 import yauzl from "yauzl";
 
 const args = process.argv.slice(2);
@@ -54,6 +57,12 @@ if (!physicalRoots.some(root => physicalTarget === root || physicalTarget.starts
 const verification = await verifyBackupArchive(archivePath);
 if (verification.status !== "VERIFIED") throw new Error("Archive verification did not succeed");
 const sourceProvider = verification.storageManifest.remote?.included ? "s3" : "local";
+const oldBaseUrlOpt = option("--old-base-url");
+const vapidChanged = has("--vapid-changed");
+// Reject old encryption keys passed as CLI flags (must come from environment variables only)
+if (args.some(arg => /^--old-?(app|settings|tracking)?-?(enc|encryption)?-?key/i.test(arg))) {
+  throw new Error("Old encryption keys must not be passed as CLI arguments; set OLD_APP_ENCRYPTION_KEY / OLD_SETTINGS_ENC_KEY in the environment");
+}
 const sourceBaseUrl = verification.storageManifest.remote?.publicBaseUrl || verification.storageManifest.localRoots?.find(root => root.source === "StoreConfig.storageConfig")?.publicBaseUrl || verification.storageManifest.localRoots?.find(root => root.publicBaseUrl)?.publicBaseUrl;
 const destinationBaseUrl = option("--public-base-url") || (storageDest === sourceProvider ? sourceBaseUrl : undefined);
 const validatedPublicBase = validatePublicBaseUrl(destinationBaseUrl);
@@ -222,7 +231,7 @@ async function updateStorageSettings() {
   const secret = process.env.APP_ENCRYPTION_KEY;
   if (!secret || secret.length < 32) throw new Error("APP_ENCRYPTION_KEY is required to set restored storage settings");
   const key = Buffer.from(secret.slice(0, 32));
-  if (wrapper?.encrypted) {
+  if (wrapper?.encrypted && !process.env.OLD_APP_ENCRYPTION_KEY) {
     const [ivText, tagText, dataText] = String(wrapper.encrypted).split(".");
     if (!dataText) throw new Error("Stored storage settings have an unsupported encrypted format");
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivText, "base64")); decipher.setAuthTag(Buffer.from(tagText, "base64"));
@@ -304,6 +313,30 @@ try {
       }
       if (has("--fail-at=after-object-writes")) throw new Error("Injected failure after object writes");
     }
+    let reencryptSummary = null;
+    if (process.env.OLD_APP_ENCRYPTION_KEY || process.env.OLD_SETTINGS_ENC_KEY) {
+      const oldAppKey = process.env.OLD_APP_ENCRYPTION_KEY || process.env.APP_ENCRYPTION_KEY;
+      const newAppKey = process.env.APP_ENCRYPTION_KEY;
+      const oldTrackingKey = process.env.OLD_SETTINGS_ENC_KEY || process.env.SETTINGS_ENC_KEY;
+      const newTrackingKey = process.env.SETTINGS_ENC_KEY;
+      reencryptSummary = await reencryptDatabaseSecrets(connection, stageDb, { oldAppKey, newAppKey, oldTrackingKey, newTrackingKey });
+    }
+    let urlRewriteSummary = null;
+    if (oldBaseUrlOpt) {
+      urlRewriteSummary = await rewriteDatabaseUrls(connection, stageDb, { oldBaseUrl: oldBaseUrlOpt, newBaseUrl: validatedPublicBase.toString().replace(/\/+$/, ""), dryRun: false });
+      try {
+        const oldOrigin = new URL(oldBaseUrlOpt).origin;
+        const newOrigin = new URL(validatedPublicBase.toString()).origin;
+        if (oldOrigin !== newOrigin) {
+          const originRes = await rewriteDatabaseUrls(connection, stageDb, { oldBaseUrl: oldOrigin, newBaseUrl: newOrigin, dryRun: false });
+          urlRewriteSummary.originRowsChanged = originRes.totalRowsChanged;
+          urlRewriteSummary.totalRowsChanged += originRes.totalRowsChanged;
+          urlRewriteSummary.totalReplacements += originRes.totalReplacements;
+        }
+      } catch {
+        // origin rewrite is best-effort after base-path rewrite
+      }
+    }
     await updateStorageSettings();
     const targetTables = await listTables(targetDb);
     const stageTables = await listTables(stageDb);
@@ -351,7 +384,18 @@ try {
     peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss);
     phaseMs.total = Number((process.hrtime.bigint() - restoreStarted) / 1_000_000n);
     await destinationProvider.close();
-    console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, schemaWarnings, sourceStorage: sourceProvider, destinationStorage: storageDest, conflictPolicy: onConflict, transferredObjects: storagePlan.length, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
+    const checklistPath = await generatePostRestoreChecklist({
+      backupDir,
+      database: targetDb,
+      sourceBaseUrl: oldBaseUrlOpt || sourceBaseUrl,
+      destinationBaseUrl: validatedPublicBase.toString().replace(/\/+$/, ""),
+      discoveredCallbacks: reencryptSummary?.discoveredCallbacks || [],
+      sessionsInvalidated: Boolean(sessionTable),
+      vapidChanged,
+      urlRewriteSummary,
+      reencryptSummary,
+    });
+    console.log(JSON.stringify({ status: "RESTORE_SUCCESS", host, database: targetDb, targetEngineVersion, compatibilityWarnings, schemaWarnings, sourceStorage: sourceProvider, destinationStorage: storageDest, conflictPolicy: onConflict, transferredObjects: storagePlan.length, archive: archivePath, preRestoreBackup: preBackup, rows: verification.totalRows, tables: verification.tableCount, files: verification.fileCount, retainedOldDatabase: oldDb, retainedOldFiles: oldFilesMoved ? oldFiles : null, urlRewriteSummary, secretsReencrypted: reencryptSummary?.totalSecretsReencrypted || 0, checklistPath, phaseMs, baseRssMiB: Number((baseRssBytes / 1048576).toFixed(1)), peakRssMiB: Number((peakRssBytes / 1048576).toFixed(1)), peakRssDeltaMiB: Number(((peakRssBytes - baseRssBytes) / 1048576).toFixed(1)), note: "Sessions invalidated. Old database schema, prior file tree, and pre-restore archive are retained for operator review." }, null, 2));
   } finally { zip.close(); }
 } catch (error) {
   clearInterval(heartbeatTimer);
