@@ -52,8 +52,9 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
         const restoreStorage = await import(moduleUrl);
         await restoreStorage.recoverStorageJournal(saved.storageJournalPath);
         console.info(`[restore-recovery] removed storage objects from stale restore for ${database}`);
-      } catch {
-        console.error(`[restore-recovery] storage journal cleanup failed for ${database}; operator recovery required`);
+      } catch (err) {
+        const errInfo = err && typeof err === "object" ? `${err.name || "Error"}:${err.code || ""}` : "Error";
+        console.error(`[restore-recovery] storage journal cleanup failed for ${database} (${errInfo}); operator recovery required`);
         return { status: "RECOVERY_REQUIRED", phase: saved.phase };
       }
     }

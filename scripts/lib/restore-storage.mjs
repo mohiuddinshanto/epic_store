@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, open, rm, statfs } from "node:fs/promises";
+import { mkdir, open, readFile, rm, statfs } from "node:fs/promises";
 import { platform } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -203,7 +203,7 @@ async function writeJournal(path, journal) {
 }
 
 export async function recoverStorageJournal(path, env = process.env) {
-  const journal = JSON.parse(await (await import("node:fs/promises")).then(({ readFile }) => readFile(path, "utf8")));
+  const journal = JSON.parse(await readFile(path, "utf8"));
   let provider;
   if (journal.destinationKind === "s3") {
     if (!env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY) throw new Error("S3 credentials are required to recover the restore journal");

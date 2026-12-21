@@ -231,7 +231,7 @@ async function runA1() {
 
     // Schema-version mismatch: valid formatVersion=1 archive missing required Prisma tables (Order, StoreConfig, etc.)
     const schemaMismatchZip = join(work, "schema-mismatch.zip");
-    const sqlBuf = Buffer.from("-- table: DummyOnly expected=0\nCREATE TABLE `DummyOnly` (id INT PRIMARY KEY);\n");
+    const sqlBuf = Buffer.from(`-- BACKUP_TABLE_COUNT ${Buffer.from("DummyOnly", "utf8").toString("base64url")} 0\nCREATE TABLE \`DummyOnly\` (id INT PRIMARY KEY);\n`);
     const cfgBuf = Buffer.from(JSON.stringify({ fileCount: 0, totalBytes: 0, localRoots: [], warnings: [], missingCount: 0, unreadableCount: 0 }));
     const manifestObj = {
       formatVersion: 1,
