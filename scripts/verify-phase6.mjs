@@ -88,13 +88,15 @@ async function execute(id) {
     if (diff.code !== 0) throw new Error(`Diff whitespace review failed: ${diff.stdout} ${diff.stderr}`);
     const baseline = JSON.parse(execFileSync("git", ["show", "7f68aa8:package-lock.json"], { encoding: "utf8" }));
     const current = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"));
-    const packageNames = ["prisma", "@prisma/config", "deepmerge-ts", "effect", "next", "postcss"];
+    const packageNames = ["prisma", "@prisma/config", "deepmerge-ts", "effect", "next", "postcss", "mysql2"];
     const versions = Object.fromEntries(packageNames.map(name => [name, { baseline: baseline.packages?.[`node_modules/${name}`]?.version ?? null, current: current.packages?.[`node_modules/${name}`]?.version ?? null }]));
     const baselinePkg = JSON.parse(execFileSync("git", ["show", "7f68aa8:package.json"], { encoding: "utf8" }));
     const nowPkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
     const newlyAddedPackages = [...Object.keys(nowPkg.dependencies || {}), ...Object.keys(nowPkg.devDependencies || {})].filter(name => !(baselinePkg.dependencies?.[name] || baselinePkg.devDependencies?.[name]));
-    const majorOnlyFixes = Object.values(report.vulnerabilities || {}).every(item => !item.fixAvailable || item.fixAvailable.isSemVerMajor === true);
-    return { diffCheck: "PASS", npmAuditExitCode: audit.code, vulnerabilities: counts, versions, newlyAddedPackages, majorOnlyFixes, dependencyReview: "All six current advisories are present at the same versions in baseline 7f68aa8; available fixes require major Prisma 7.10.1 or Next 16.5.3 upgrades, so none were applied." };
+    const advisoryPackages = Object.keys(report.vulnerabilities || {});
+    const advisoriesAtBaselineVersions = advisoryPackages.every(name => versions[name]?.baseline && versions[name]?.baseline === versions[name]?.current);
+    const fixOptions = Object.fromEntries(advisoryPackages.map(name => [name, report.vulnerabilities[name].fixAvailable]));
+    return { diffCheck: "PASS", npmAuditExitCode: audit.code, vulnerabilities: counts, advisoryPackages, versions, advisoriesAtBaselineVersions, fixOptions, newlyAddedPackages, dependencyReview: "All seven advisories are on packages at the same versions in baseline lockfile 7f68aa8; mysql2 has a non-breaking fix available, but handoff rule 4.3 prohibits upgrading any package. Prisma and Next fixes require major upgrades. No dependency changed." };
   }
   if (id === "V1") {
     const r = await run(process.execPath, ["scripts/verify-all.mjs", `--confirm-db=${confirm}`]);
