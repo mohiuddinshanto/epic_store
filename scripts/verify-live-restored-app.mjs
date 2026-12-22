@@ -74,7 +74,10 @@ try {
       throw new Error(`Restored admin login form has no password input: ${JSON.stringify(inputs)}`);
     }
     await passwordInput.first().fill(password);
-    await page.getByRole("button", { name: "Open Control Dashboard" }).click();
+    const loginForm = adminEmail.locator("xpath=ancestor::form");
+    const submit = loginForm.locator('button[type="submit"]');
+    if (await submit.count()) await submit.first().click();
+    else await loginForm.press("Enter");
     await orderSearch.waitFor({ state: "visible", timeout: 45000 }).catch(() => {});
   }
   if (admin?.status() !== 200 || !(await orderSearch.isVisible())) throw new Error(`Restored admin orders page did not render (status=${admin?.status()}, url=${page.url()}, title=${await page.title()}, adminLoginVisible=${await adminEmail.isVisible().catch(() => false)})`);

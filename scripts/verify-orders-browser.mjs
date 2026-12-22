@@ -53,7 +53,13 @@ async function createPage(width, records, failedIds = new Set()) {
   });
   await page.goto(`${baseUrl}/admin?section=orders`, { waitUntil: "domcontentloaded" });
   await page.getByRole("navigation", { name: "Mobile admin navigation" }).waitFor().catch(() => {});
-  await page.getByRole("tab", { name: /All/ }).waitFor();
+  const allTab = page.getByRole("tab", { name: /All/ });
+  try {
+    await allTab.waitFor();
+  } catch (error) {
+    const state = await page.evaluate(() => ({ title: document.title, url: location.href, body: document.body.innerText.slice(0, 1200), inputs: [...document.querySelectorAll("input")].map(input => ({ type: input.type, aria: input.getAttribute("aria-label"), placeholder: input.placeholder })) }));
+    throw new Error(`Orders browser fixture did not render its All status tab: ${JSON.stringify(state)}; ${error.message}`);
+  }
   return { context, page, requests };
 }
 
