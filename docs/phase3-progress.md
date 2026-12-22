@@ -4,7 +4,7 @@ Branch: `backup-system`
 Starting commit: `80149749c0152d49da78edc576bc477b9b6da370`
 Current code commit before this progress update: `1a7dee391471fa53fb0b2eebf6fca67af15d715e`
 
-The latest runner attempt stopped at the database clone step. MariaDB was unreachable; no database writes occurred in that attempt. `store_db` was not accessed.
+The latest full Phase 6 verification re-proved Phase 3 through `verify:all`; see `docs/phase6-progress.md` for current runner evidence. The outage notes below are historical.
 
 ## Latest infrastructure check
 
@@ -16,7 +16,7 @@ The latest runner attempt stopped at the database clone step. MariaDB was unreac
 
 ## Required checks
 
-Statuses below reflect this runner version. M1-M4 remain TODO because the latest runner could not reach MariaDB to re-prove them. W1 remains PASS from its earlier direct `icacls` verification; the latest runner could not re-run it.
+Statuses below reflect the completed checks; M1-M4 and W1 are PASS and were re-proven by the final full Phase 6 run.
 
 | ID | Status | Exact proof command | Last evidence | Commit |
 |---|---|---|---|---|
@@ -46,9 +46,9 @@ Statuses below reflect this runner version. M1-M4 remain TODO because the latest
 | R1 Phase 1/2 regression | PASS | `node scripts/verify-phase3.mjs --only R1 --confirm-db=phase3_verify_test` | {"status":"PASS","backupRows":47,"backupPeakRssMiB":73.1,"restorePeakRssMiB":76.6,"tamperRejected":true,"interruptionCleaned":true,"guardRefused":true,"fixtureVerified":true,"liveAppVerified":true} | f479a18 |
 | Q1 Typecheck, lint, API/unit, browser twice | PASS | `node scripts/verify-phase3.mjs --only Q1 --confirm-db=phase3_verify_test` | {"status":"PASS","tscClient":"PASS","tscServer":"PASS","lint":"PASS (0 errors)","checkoutApi":"PASS","orderSource":"PASS","browserSuites":{"verify-orders-browser.mjs":"PASS x2","verify-products-browser.mjs":"PASS x2","verify-overview-browser.mjs":"PASS x2","verify-admin-navigation.mjs":"PASS x2","verify-admin-pwa.mjs":"PASS x2"}} | 8abdeef |
 
-## Exact next step
+## Final checkpoint (2026-12-22)
 
-Phase 3 verified (all 25 required checks PASS; F1, F2, F3, L1, T1 passed 3 consecutive flakiness runs; X1 verified 100,000 orders / 1,398,620 search tokens with backup peak RSS 93.4 MiB and restore peak RSS 109.7 MiB). Proceeding to Phase 4 (`docs/phase4-progress.md`).
+Phase 3 required checks remain PASS and were re-proven during the final fresh `verify:all` run recorded in `docs/phase6-progress.md`. The current 100k run is recorded there with three consecutive backup/restore results. Q1 passed twice per browser suite; L1 passed after its lock wait was made robust under runner startup. Phase 3 work is complete; no outstanding Phase 3 check remains.
 
 ## Decisions
 - Added `scripts/ensure-mariadb.mjs` implementing L0–L6 with local `.env` grant recovery when rebuilding from XAMPP `backup`.
@@ -56,5 +56,3 @@ Phase 3 verified (all 25 required checks PASS; F1, F2, F3, L1, T1 passed 3 conse
 - Re-seeded `store_db_bench` with 100,000 orders and 1,398,620 `OrderSearchToken` rows; rebuilt `store_db` as empty schema only (36 migrations).
 - Fixed `recoverStorageJournal` missing `readFile` import (`TypeError` on stale journal replay).
 - Hardened `restore-lock.cjs` recovery against mid-`RENAME TABLE` races and disabled FK checks during temp DB drops (`restore_old_*` / `restore_stage_*`).
-
-- 2026-12-21T11:53:46.959Z — FAIL read-only SELECT 1 probe on 127.0.0.1:3306 (ECONNREFUSED): connect ECONNREFUSED 127.0.0.1:3306 (aborted before any clone or check).

@@ -1,4 +1,4 @@
-# Phase 5 verification progress
+﻿# Phase 5 verification progress
 
 Branch: `backup-system`
 
@@ -28,3 +28,8 @@ Branch: `backup-system`
 - Read-only port probe: `Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet` returned `False` (`PORT_3306_UNREACHABLE`). No database connection or mutation was attempted.
 - Per the owner's earlier instruction not to start or stop MariaDB and to stop when port 3306 is unreachable, database-backed verification is blocked until MariaDB is started by the owner. No `ensure-mariadb.mjs`, runner, migration, or DB-writing command was run.
 - Current required outstanding evidence: Phase 5 `R1` is recorded FAIL and must be rerun/fixed; Phase 6 has not been started. Once MariaDB is reachable, continue with `node scripts/verify-phase5.mjs --only R1 --confirm-db=phase5_verify_test`, repair product code for any proven failure, then complete Phase 5 and Phase 6 requirements from `docs/BACKUP-SYSTEM-HANDOFF.md`.
+
+
+## Final continuation checkpoint (2026-12-22)
+
+Phase 5 required checks are PASS. The final fresh `verify:all` run was invoked by Phase 6 V1 and passed Phases 1–5, including Phase 5 R1 and Q1. See `docs/phase6-progress.md` for the exact full-run evidence. The older 2026-12-21 MariaDB-unreachable note above is historical and no longer describes the current state.

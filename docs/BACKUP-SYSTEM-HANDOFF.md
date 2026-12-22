@@ -1,4 +1,4 @@
-# Backup, Restore & Migration System: AI Handoff File (version 2)
+﻿# Backup, Restore & Migration System: AI Handoff File (version 2)
 
 **Purpose.** This file lets any AI coding agent (Claude Code, Codex, Cursor, Gemini CLI, etc.) take over this project at the exact point where the last agent stopped, and **finish all remaining work completely on its own**: start the local database when it is off, run every check itself, fix every failure, and move from phase to phase without asking questions. Read it fully before touching anything. Keep it in the repo (for example `docs/BACKUP-SYSTEM-HANDOFF.md`) and keep it updated.
 
@@ -38,8 +38,8 @@ Build a production-ready **Full Website Backup, Restore & Migration System** ins
 | 2 | Restore (local storage): validation, pre-restore backup, staged swap, rollback, lock, maintenance mode | DONE and verified |
 | 3 | S3 provider + chosen-destination restore + cross-provider migration + journal rollback | DONE and verified |
 | 4 | Domain/URL rewrite and encrypted-secret handling | DONE and verified |
-| 5 | Admin UI, API routes, security hardening, audit log, job state, optional archive encryption | **IN PROGRESS** (section 8) |
-| 6 | Final audit, end-to-end drill, documentation | TODO |
+| 5 | Admin UI, API routes, security hardening, audit log, job state, optional archive encryption | DONE and verified |
+| 6 | Final audit, end-to-end drill, documentation | DONE; required checks pass, external scenarios listed in section 9 |
 
 ## 3. Repository and git state
 
@@ -226,6 +226,11 @@ No new features: verify, fix defects, document.
 6. List known limitations (real S3, MySQL 8 if not run, ZIP64, anything else unverified).
 
 Final status must be exactly one of: "Fully implemented and verified", "Implemented with some unverified scenarios" (list them), "Partially implemented", or "Blocked" (state why).
+### Final verification result (2026-12-22)
+
+**Implemented with some unverified scenarios.** The Phase 6 runner completed a fresh `verify:all` run successfully; Phase 6 checks E1, E2, B1, A1 and V1 are PASS in `docs/phase6-progress.md`. E1 completed three consecutive Local 100,000-order backup/restore drills (33 tables, 1,598,662 rows matched each run; archives about 29.16 MB; backup peak RSS about 91–93 MiB; restore peak RSS about 102–118 MiB). V1 reran all Phase 1–5 suites successfully.
+
+Not verified: real S3 service and credentials (the migration matrix uses the in-process emulator), MySQL 8 (local SQL verification used MariaDB 10.4), and ZIP64 archives or individual entries above 4 GB. `npm audit` reported 7 advisories (1 moderate, 6 high, 0 critical) across `@prisma/config`, `deepmerge-ts`, `effect`, `mysql2`, `next`, `postcss`, and `prisma`; all versions match the baseline lockfile and no new packages were added. Per the no-upgrade rule, none were changed. The damaged XAMPP data directory was preserved at `C:\xampp\mysql\data_broken_20261222-164317`; only disposable databases were rebuilt or seeded during verification, and `store_db` was not accessed.
 
 ## 10. Quick reference
 
