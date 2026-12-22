@@ -78,10 +78,10 @@ try {
   await page.getByRole("button", { name: "Send to Courier", exact: true }).click();
   const pathaoOption = page.getByRole("menuitem", { name: "Pathao" });
   await pathaoOption.waitFor({ state: "visible" });
-  // React Aria's animated popup can detach its option during the pointer-click
-  // stability window. Select the visible option through the same keyboard
-  // path a user can use; later assertions still verify the full courier flow.
-  await pathaoOption.press("Enter");
+  // React Aria's animated popup can detach its option during Playwright's
+  // pointer-stability retries. Trigger the visible option's native activation
+  // directly, then keep the downstream state assertions strict.
+  await pathaoOption.evaluate((element) => (element as HTMLElement).click());
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).waitFor();
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).click();
   await page.getByRole("button", { name: "Mark Paid", exact: true }).waitFor();
