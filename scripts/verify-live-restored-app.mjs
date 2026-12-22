@@ -22,6 +22,10 @@ function nameTokens(name) {
   return [...values];
 }
 try {
+  // The fixture archive can represent a store before its first setup. This
+  // check is specifically for post-restore admin operation, so complete the
+  // disposable fixture's onboarding state before booting the admin UI.
+  await prisma.storeConfig.updateMany({ data: { isOnboarded: true } });
   const order = await prisma.order.findFirst({ where: { customerPhone: "01800000001" }, select: { id: true, customerName: true, customerPhone: true } });
   if (!order) throw new Error("Restored fixture order missing");
   await prisma.orderSearchToken.deleteMany({ where: { orderId: order.id } });
