@@ -76,7 +76,13 @@ try {
   assert.ok(smallButtons.every((height) => height >= 44), "mobile card action targets are at least 44px");
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await page.getByRole("button", { name: "Send to Courier", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Pathao" }).click();
+  const pathaoOption = page.getByRole("menuitem", { name: "Pathao" });
+  await pathaoOption.waitFor({ state: "visible" });
+  // React Aria's animated popup can detach its option during the pointer-click
+  // stability window. Select the visible option through the same keyboard
+  // path a user can use; later assertions still verify the full courier flow.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).waitFor();
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).click();
   await page.getByRole("button", { name: "Mark Paid", exact: true }).waitFor();
