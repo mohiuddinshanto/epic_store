@@ -30,6 +30,8 @@ try {
     update: { isOnboarded: true },
     create: { id: "store-config-singleton", storeName: "Restored Fixture Store", isOnboarded: true },
   });
+  const fixtureConfig = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { isOnboarded: true } });
+  if (!fixtureConfig?.isOnboarded) throw new Error(`Restored disposable onboarding fixture did not persist (database=${target.database})`);
   const order = await prisma.order.findFirst({ where: { customerPhone: "01800000001" }, select: { id: true, customerName: true, customerPhone: true } });
   if (!order) throw new Error("Restored fixture order missing");
   await prisma.orderSearchToken.deleteMany({ where: { orderId: order.id } });
@@ -55,6 +57,9 @@ try {
   }
   browser = await chromium.launch({ headless: true, executablePath: browserPath, args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const storeStatusResponse = await fetch(`${baseUrl}/api/store/status`);
+  const storeStatus = await storeStatusResponse.json();
+  if (!storeStatus.onboarded) throw new Error(`Restored app reports onboarding incomplete although fixture DB reports complete: ${JSON.stringify(storeStatus)}`);
   await context.addCookies([{ name: "epic_session", value: sessionToken, url: baseUrl, httpOnly: true, sameSite: "Lax" }]);
   const page = await context.newPage();
   const shop = await page.goto(`${baseUrl}/shop`);
