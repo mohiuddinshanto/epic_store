@@ -40,9 +40,16 @@ async function ensureMigrationsTable(connection) {
       \`rolled_back_at\` TIMESTAMP(3) NULL,
       \`started_at\` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
       \`applied_steps_count\` INT UNSIGNED NOT NULL DEFAULT 0,
+      PRIMARY KEY (\`id\`),
       INDEX \`_prisma_migrations_finished_at_idx\`(\`finished_at\`)
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
   );
+  const [[primaryKey]] = await connection.query(
+    "SELECT COUNT(*) AS count FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='_prisma_migrations' AND CONSTRAINT_TYPE='PRIMARY KEY'",
+  );
+  if (!Number(primaryKey.count)) {
+    await connection.query("ALTER TABLE `_prisma_migrations` ADD PRIMARY KEY (`id`)");
+  }
 }
 
 function readMigrations() {
