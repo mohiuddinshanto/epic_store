@@ -81,7 +81,7 @@ try {
   // React Aria's animated popup can detach its option during Playwright's
   // pointer-stability retries. Trigger the visible option's native activation
   // directly, then keep the downstream state assertions strict.
-  await pathaoOption.evaluate((element) => (element as HTMLElement).click());
+  await pathaoOption.evaluate((element) => element.click());
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).waitFor();
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).click();
   await page.getByRole("button", { name: "Mark Paid", exact: true }).waitFor();
