@@ -111,7 +111,9 @@ async function lockExists() {
   return stat(lockModule.lockPath(target.database)).then(() => true, () => false);
 }
 
-async function waitForPhase(phase, timeoutMs = 20_000, cutoverState = null) {
+// Starting restore involves archive verification and child-process startup;
+// the phase lock may take longer than 20 seconds on a freshly rebuilt DB.
+async function waitForPhase(phase, timeoutMs = 90_000, cutoverState = null) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     try {
