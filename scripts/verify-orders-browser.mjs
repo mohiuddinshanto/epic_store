@@ -81,8 +81,7 @@ try {
   // React Aria's animated popup can detach its option during the pointer-click
   // stability window. Select the visible option through the same keyboard
   // path a user can use; later assertions still verify the full courier flow.
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
+  await pathaoOption.press("Enter");
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).waitFor();
   await page.getByRole("button", { name: "Mark Delivered", exact: true }).click();
   await page.getByRole("button", { name: "Mark Paid", exact: true }).waitFor();
