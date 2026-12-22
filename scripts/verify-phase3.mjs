@@ -108,7 +108,10 @@ async function startApp(port, env = {}) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`App server exited early (${child.exitCode}): ${output.slice(-800)}`);
-    try { const r = await fetch(`http://127.0.0.1:${port}/api/store/status`); if (r.status === 200) return { child, get output() { return output; } }; } catch {}
+    // Use the DB-only readiness endpoint. Calling store status here primes its
+    // process cache before restored fixture setup can finish and can leave a
+    // stale false onboarding result for the browser checks.
+    try { const r = await fetch(`http://127.0.0.1:${port}/ready`); if (r.status === 200) return { child, get output() { return output; } }; } catch {}
     await new Promise(r => setTimeout(r, 250));
   }
   child.kill("SIGTERM");

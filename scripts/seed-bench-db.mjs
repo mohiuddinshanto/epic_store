@@ -64,7 +64,7 @@ try {
   const storageJson = JSON.stringify({ provider: "local", folderPath: `${process.cwd()}/public/uploads/products`, publicBaseUrl: "http://127.0.0.1:3100/uploads" });
   const body = Buffer.concat([cipher.update(storageJson, "utf8"), cipher.final()]);
   const encryptedStorage = JSON.stringify({ encrypted: `${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${body.toString("base64")}` });
-  await conn.query("INSERT IGNORE INTO StoreConfig (id, storeName, storageConfig, updatedAt) VALUES ('store-config-singleton', 'Benchmark Store', ?, CURRENT_TIMESTAMP(3))", [encryptedStorage]);
+  await conn.query("INSERT IGNORE INTO StoreConfig (id, storeName, isOnboarded, storageConfig, updatedAt) VALUES ('store-config-singleton', 'Benchmark Store', TRUE, ?, CURRENT_TIMESTAMP(3))", [encryptedStorage]);
   await conn.query("INSERT IGNORE INTO User (id, name, email, passwordHash, role, createdAt, updatedAt) VALUES ('bench-admin', 'Benchmark Admin', 'bench-admin@example.invalid', 'not-a-real-hash', 'ADMIN', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))");
   await conn.query("INSERT IGNORE INTO Category (id, name, slug, createdAt) VALUES ('bench-category', 'Benchmark Category', 'benchmark-category', CURRENT_TIMESTAMP(3))");
   await conn.query("INSERT IGNORE INTO Product (id, categoryId, name, slug, description, price, stock, images, productType, createdAt, updatedAt) VALUES ('bench-product', 'bench-category', 'Benchmark Product', 'benchmark-product', 'Bench', 500.00, 1000, '[]', 'SIMPLE', CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))");
