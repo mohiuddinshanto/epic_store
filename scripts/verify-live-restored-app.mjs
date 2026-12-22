@@ -64,7 +64,9 @@ try {
   const page = await context.newPage();
   const shop = await page.goto(`${baseUrl}/shop`);
   if (shop?.status() !== 200) throw new Error(`Shop page returned ${shop?.status()}`);
-  const admin = await page.goto(`${baseUrl}/admin?section=orders`);
+  // Bust the middleware's short negative onboarding cache after setting up the
+  // disposable restored fixture above.
+  const admin = await page.goto(`${baseUrl}/admin?section=orders&refresh_onboarding=1`);
   const orderSearch = page.getByRole("textbox", { name: "Search orders" });
   const adminEmail = page.getByRole("textbox", { name: "Admin email" });
   // A browser context may not retain a cookie injected after a cross-origin
