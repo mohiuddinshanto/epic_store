@@ -179,7 +179,7 @@ function ClassicCard({
           <span className="text-xs font-medium text-slate-500">{p.category.name}</span>
           <button onClick={allowAddToCart ? onAdd : buyNow}
             className={`inline-flex items-center gap-1.5 whitespace-normal rounded-lg px-3 py-2 text-left text-xs font-bold transition-all active:scale-[0.98] ${allowAddToCart ? "bg-slate-100 text-slate-700 hover:bg-gradient-to-r hover:from-primary hover:to-indigo-600 hover:text-white" : "bg-gradient-to-r from-primary to-indigo-600 text-white shadow-sm hover:shadow-md"}`}>
-            {allowAddToCart ? <><FiShoppingBag size={13} /> Quick Add</> : <><FiZap size={13} /> Order Now</>}
+            {allowAddToCart ? <><FiShoppingBag size={13} /> কার্টে যোগ করুন</> : <><FiZap size={13} /> এখনই অর্ডার করুন</>}
           </button>
         </div>
       </div>
@@ -304,10 +304,10 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
     <main>
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center justify-between gap-3 px-[6vw] pt-8 max-w-[1400px] mx-auto">
         <Link href="/" className="inline-flex items-center gap-2 font-mono text-[0.85rem] font-medium text-slate-500 hover:text-primary transition-colors">
-          <FiArrowLeft /> Collection
+          <FiArrowLeft /> সব কালেকশন
         </Link>
         <span className="text-xs tracking-widest text-slate-400">
-          Home <span className="mx-1 text-slate-300">/</span> Shop <span className="mx-1 text-slate-300">/</span>{" "}
+          হোম <span className="mx-1 text-slate-300">/</span> শপ <span className="mx-1 text-slate-300">/</span>{" "}
           <span className="text-primary">{categoryName}</span>
         </span>
       </nav>
@@ -315,15 +315,15 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
       <section className="relative overflow-hidden px-[6vw] pt-10 pb-6 max-w-[1400px] mx-auto">
         <div aria-hidden className="pointer-events-none absolute -top-32 right-[-10%] h-80 w-80 rounded-full bg-gradient-to-br from-primary/15 to-cyan/15 blur-3xl" />
         <div className="relative">
-          <span className="eyebrow">COLLECTION</span>
+          <span className="eyebrow">কালেকশন</span>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 md:text-5xl">{categoryName}</h1>
             <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 font-mono text-sm font-semibold text-slate-500 shadow-sm">
               <span className="h-2 w-2 rounded-full bg-gradient-to-br from-primary to-cyan" />
-              {products.length} {products.length === 1 ? "item" : "items"}
+              {products.length}টি পণ্য
             </span>
           </div>
-          <p className="muted mt-3 max-w-lg">Explore every product in this collection — handpicked quality, honest prices.</p>
+          <p className="muted mt-3 max-w-lg">এই কালেকশনের সব পণ্য একসাথে — প্রিমিয়াম কোয়ালিটি, সঠিক দাম, সারাদেশে ক্যাশ অন ডেলিভারি।</p>
         </div>
       </section>
 
