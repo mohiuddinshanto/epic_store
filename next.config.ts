@@ -21,6 +21,8 @@ const nextConfig: NextConfig = {
     "express",
     "multer",
     "nodemailer",
+    // The backup engine (bundled from scripts/lib) loads mysql2 at runtime.
+    "mysql2",
   ],
   images: {
     // Some hosts (e.g. the production server) cannot reach upstream image

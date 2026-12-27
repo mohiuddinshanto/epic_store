@@ -31,7 +31,7 @@ export function storageConfigFromRow(row) {
   return raw;
 }
 
-function makeRootMappings(storageConfig, uploadRoot) {
+export function makeRootMappings(storageConfig, uploadRoot) {
   const roots = [{ path: resolve(uploadRoot), source: "UPLOADS_DIR", publicBaseUrl: null }];
   if (storageConfig?.provider === "local") {
     if (typeof storageConfig.folderPath !== "string" || !storageConfig.folderPath) throw new Error("Local storage configuration is missing folderPath");
@@ -97,13 +97,13 @@ function collectStrings(value, output, depth = 0) {
   }
 }
 
-async function hashFile(path, readStream = createReadStream) {
+export async function hashFile(path, readStream = createReadStream) {
   const hash = createHash("sha256");
   for await (const chunk of readStream(path)) hash.update(chunk);
   return hash.digest("hex");
 }
 
-async function walkRoot(root, rootIndex, warnings, skipped, readStream = createReadStream) {
+export async function walkRoot(root, rootIndex, warnings, skipped, readStream = createReadStream) {
   let realRoot;
   try {
     const info = await lstat(root.path);

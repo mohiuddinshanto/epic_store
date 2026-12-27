@@ -35,11 +35,16 @@ const candidates = [
   "C:\\xampp\\mysql\\bin\\mysqldump.exe",
 ].filter(Boolean);
 
+// Credentials are passed via the MYSQL_PWD environment variable, never on the
+// command line, so the password is not visible in the process argument list.
+const env = { ...process.env };
+if (target.password) env.MYSQL_PWD = target.password;
+else delete env.MYSQL_PWD;
+
 const args = [
   "--host", target.host,
   "--port", String(target.port),
   "--user", target.user,
-  ...(target.password ? [`--password=${target.password}`] : []),
   "--single-transaction",
   "--routines",
   "--events",
@@ -49,7 +54,7 @@ const args = [
 
 let ran = false;
 for (const bin of candidates) {
-  const result = spawnSync(bin, args, { stdio: "inherit" });
+  const result = spawnSync(bin, args, { stdio: "inherit", env });
   if (result.error && result.error.code === "ENOENT") continue;
   ran = true;
   if (result.status !== 0) {

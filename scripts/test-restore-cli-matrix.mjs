@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import mysql from "mysql2/promise";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { mkdtemp, mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -13,6 +13,7 @@ import { verifyBackupArchive } from "./lib/backup-archive.mjs";
 import { S3StorageProvider } from "./lib/storage-provider.mjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
+import lockModule from "./lib/restore-lock.cjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -30,6 +31,9 @@ let app;
 let connection;
 let restoreEvidence;
 let schemasBefore = new Set();
+let restoreAndAppChecksVerified = false;
+let originalStorageConfig;
+let originalStorageUpdatedAt;
 let mockServer;
 const mockObjects = new Map();
 const testAccessKey = randomBytes(24).toString("hex");
@@ -137,12 +141,30 @@ try {
   connection = await mysql.createConnection({ host: target.url.hostname, port: Number(target.url.port || 3306), user: decodeURIComponent(target.url.username), password: decodeURIComponent(target.url.password), database: target.database, charset: "utf8mb4" });
   const [schemasBeforeRows] = await connection.query("SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA");
   schemasBefore = new Set(schemasBeforeRows.map(row => row.name));
+  const [[previousStorage]] = await connection.query("SELECT storageConfig, updatedAt FROM StoreConfig WHERE id='store-config-singleton'");
+  if (previousStorage) {
+    originalStorageConfig = previousStorage.storageConfig;
+    originalStorageUpdatedAt = previousStorage.updatedAt;
+  }
   const tempEnv = { ...process.env, DATABASE_URL: target.url.toString() };
   if (["M1", "M2"].includes(migration)) {
     const seeded = child(process.execPath, [join(ROOT, "scripts", "test-backup-integration.mjs"), `--database=${target.database}`, `--confirm-db=${target.database}`, `--keep-archive=${archivePath}`], tempEnv);
     const seedExit = await seeded.closed;
     assert.equal(seedExit.code, 0, `seeded backup integration failed: ${seeded.stdout}\n${seeded.stderr}`);
     assert.equal(lastJson(seeded.stdout).verifierStatus, "VERIFIED");
+    const mediaFixtures = [
+      ["products/fixture/deep/product.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=", "base64")],
+      ["banners/home/desktop/hero.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=", "base64")],
+      ["categories/featured/icons/category.svg", Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><text>\u09AC\u09BE\u0982\u09B2\u09BE</text></svg>\n")],
+    ];
+    for (const [relative, bytes] of mediaFixtures) {
+      const path = join(filesDest, ...relative.split("/"));
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes, { mode: 0o600 });
+    }
+    const keyText = process.env.APP_ENCRYPTION_KEY;
+    assert.ok(keyText && keyText.length >= 32, "APP_ENCRYPTION_KEY is required for the temporary local storage fixture");
+    await connection.query("UPDATE StoreConfig SET storageConfig=? WHERE id='store-config-singleton'", [encryptStorage({ provider: "local", folderPath: filesDest, publicBaseUrl: "https://backup-phase1.invalid/uploads" })]);
   } else {
     await startS3Mock();
     const sourceBucket = "phase3-source"; const sourcePrefix = "source/uploads/products";
@@ -210,15 +232,23 @@ try {
   assert.equal(image.status, 200, "restored image must be served by the booted app");
   const archiveSha256 = createHash("sha256").update(await readFile(archivePath)).digest("hex");
   console.log(JSON.stringify({ status: "PASS", check: migration, dryRun: dryRunEvidence.status, dryRunNoChanges: true, database: target.database, tables: Object.keys(expectedCounts).length, totalRows: Object.values(expectedCounts).reduce((a, b) => a + b, 0), appStatus, imageStatus: image.status, storageDestination: isS3Destination ? "s3" : "local", settingsVerified: true, archiveSha256, restorePhaseMs: restoreEvidence.phaseMs, peakRssMiB: restoreEvidence.peakRssMiB }, null, 2));
+  restoreAndAppChecksVerified = true;
 } finally {
   for (const proc of processes) if (proc.exitCode === null) proc.kill("SIGTERM");
   for (const proc of processes) if (proc.exitCode === null) await new Promise(resolveClose => proc.once("close", resolveClose));
   if (connection) {
     if (restoreEvidence?.preRestoreBackup) await rm(restoreEvidence.preRestoreBackup, { force: true }).catch(() => {});
     const [databases] = await connection.query("SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA").catch(() => [[]]);
-    for (const row of databases) if (!schemasBefore.has(row.name) && /^restore_(?:stage|old)_\d+_\d+$/.test(row.name)) await connection.query(`DROP DATABASE IF EXISTS \`${row.name}\``).catch(() => {});
+    if (restoreAndAppChecksVerified) {
+      for (const row of databases) if (!schemasBefore.has(row.name) && /^restore_(?:stage|old)_\d+_\d+$/.test(row.name)) await connection.query(`DROP DATABASE IF EXISTS \`${row.name}\``).catch(() => {});
+    }
+    if (originalStorageConfig !== undefined) {
+      const locked = await stat(lockModule.lockPath(target.database)).then(() => true, () => false);
+      if (!locked) await connection.query("UPDATE StoreConfig SET storageConfig=?, updatedAt=? WHERE id='store-config-singleton'", [originalStorageConfig, originalStorageUpdatedAt]).catch(() => {});
+    }
     await connection.end();
   }
   if (mockServer) await new Promise(resolveClose => mockServer.close(resolveClose));
-  await rm(tempRoot, { recursive: true, force: true });
+  if (restoreAndAppChecksVerified) await rm(tempRoot, { recursive: true, force: true });
+  else console.error(`[test-recovery-evidence] preserved temporary evidence at ${tempRoot}`);
 }

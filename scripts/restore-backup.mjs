@@ -1,6 +1,7 @@
 import "dotenv/config";
 import mysql from "mysql2/promise";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
@@ -13,6 +14,7 @@ import { archiveStoragePlan, assertLocalFreeSpace, createStorageJournal, extract
 import { rewriteDatabaseUrls } from "./lib/url-rewriter.mjs";
 import { reencryptDatabaseSecrets } from "./lib/secret-reencrypt.mjs";
 import { generatePostRestoreChecklist } from "./lib/post-restore-checklist.mjs";
+import { isAllowedRestoreStatement, parseRestoreInsert } from "./lib/restore-sql-import.mjs";
 import yauzl from "yauzl";
 
 const args = process.argv.slice(2);
@@ -54,8 +56,52 @@ async function realPathForNewTarget(path) {
 const physicalTarget = await realPathForNewTarget(filesDest);
 const physicalRoots = await Promise.all(allowedRoots.map(root => realPathForNewTarget(root)));
 if (!physicalRoots.some(root => physicalTarget === root || physicalTarget.startsWith(`${root}${sep}`))) throw new Error("File destination resolves through a symlink outside its allow-listed root");
+const trustedSourceArg = option("--trusted-source-archive");
+const isolatedTestDatabase = targetDb.endsWith("_test") || targetDb.endsWith("_bench");
+if (!isolatedTestDatabase) {
+  if (!trustedSourceArg) throw new Error("A server backup source record is required in production");
+  const trustedSourcePath = resolve(trustedSourceArg);
+  const backupDir = resolve(process.env.BACKUP_DIR || join(ROOT, "backups"));
+  if (dirname(trustedSourcePath) !== backupDir || basename(trustedSourcePath) !== basename(trustedSourceArg)) {
+    throw new Error("Trusted source archive must be inside the configured server backup directory");
+  }
+  const sourceInfo = await import("node:fs/promises").then(fs => fs.lstat(trustedSourcePath)).catch(() => null);
+  if (!sourceInfo?.isFile() || sourceInfo.isSymbolicLink()) throw new Error("Trusted source archive must be a regular file");
+  const trustedConnection = await mysql.createConnection(url.toString());
+  try {
+    const [rows] = await trustedConnection.query(
+      "SELECT summary FROM BackupJob WHERE type = 'BACKUP' AND status = 'COMPLETED' AND archiveName = ? AND databaseName = ? ORDER BY completedAt DESC LIMIT 1",
+      [basename(trustedSourcePath), targetDb],
+    );
+    const row = Array.isArray(rows) ? rows[0] : undefined;
+    let summary = row?.summary;
+    if (typeof summary === "string") {
+      try { summary = JSON.parse(summary); } catch { summary = undefined; }
+    }
+    if (!summary || typeof summary !== "object" || Array.isArray(summary)
+      || !/^[a-f0-9]{64}$/.test(summary.archiveSha256 || "")
+      || !/^[a-f0-9]{64}$/.test(summary.contentSha256 || "")) {
+      throw new Error("No completed server-generated backup record matches this archive");
+    }
+    async function digest(path) {
+      return await new Promise((resolveHash, rejectHash) => {
+        const hash = createHash("sha256");
+        const stream = createReadStream(path);
+        stream.on("error", rejectHash);
+        stream.on("data", chunk => hash.update(chunk));
+        stream.on("end", () => resolveHash(hash.digest("hex")));
+      });
+    }
+    if (await digest(trustedSourcePath) !== summary.archiveSha256 || await digest(archivePath) !== summary.contentSha256) {
+      throw new Error("Archive bytes do not match the completed server backup record");
+    }
+  } finally {
+    await trustedConnection.end();
+  }
+}
 const verification = await verifyBackupArchive(archivePath);
 if (verification.status !== "VERIFIED") throw new Error("Archive verification did not succeed");
+const allowedRestoreTables = Object.keys(verification.manifest.database.tableCounts);
 const sourceProvider = verification.storageManifest.remote?.included ? "s3" : "local";
 const oldBaseUrlOpt = option("--old-base-url");
 const vapidChanged = has("--vapid-changed");
@@ -108,8 +154,8 @@ if (has("--dry-run")) {
   process.exit(0);
 }
 const target = { host, database: targetDb };
-if (option("--fail-at") && (!targetDb.endsWith("_test") || !["during-db-import", "during-file-copy", "after-file-copy", "during-object-writes", "after-object-writes", "after-swap", "after-file-promotion"].includes(option("--fail-at")))) throw new Error("Failure injection is restricted to named phases on a _test database");
-for (const optionName of ["--hold-lock-ms", "--hold-after-swap-ms", "--hold-during-import-ms", "--hold-after-old-rename-ms"]) {
+if (option("--fail-at") && (!targetDb.endsWith("_test") || !["during-db-import", "during-file-copy", "after-file-copy", "during-object-writes", "after-object-writes", "after-old-rename", "after-swap", "after-file-promotion", "during-database-rollback", "after-old-rename-and-rollback", "storage-rollback", "file-rollback", "after-restore-complete", "checklist-writing"].includes(option("--fail-at")))) throw new Error("Failure injection is restricted to named phases on a _test database");
+for (const optionName of ["--hold-lock-ms", "--hold-after-swap-ms", "--hold-during-import-ms", "--hold-after-old-rename-ms", "--hold-after-file-promotion-ms"]) {
   const ms = Number(option(optionName) || 0);
   if (ms && (!targetDb.endsWith("_test") || ms > 30_000)) throw new Error(`${optionName} is restricted to _test databases and at most 30000 ms`);
 }
@@ -144,11 +190,13 @@ let sourceArchiveName;
 let lockPhase = "LOCKED";
 let databaseCutoverState = "NOT_STARTED";
 let filesCutoverState = "NOT_STARTED";
+let journalTargetTables;
+let journalStageTables;
 let lockWriteQueue = Promise.resolve();
 const updateLock = (phase, extra = {}) => {
   lockPhase = phase;
   lockWriteQueue = lockWriteQueue.then(async () => {
-    const record = { token: lockToken, phase, databaseCutoverState, filesCutoverState, pid: process.pid, heartbeatAt: new Date().toISOString(), host, database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, storageJournalPath: storageJournal?.path, ...extra };
+    const record = { token: lockToken, phase, databaseCutoverState, filesCutoverState, pid: process.pid, heartbeatAt: new Date().toISOString(), host, database: targetDb, stageDb, oldDb, stageFiles, oldFiles, filesDest, storageJournalPath: storageJournal?.path, ...(journalTargetTables ? { targetTables: journalTargetTables, stageTables: journalStageTables } : {}), ...extra };
     const content = Buffer.from(JSON.stringify(record), "utf8");
     await lockHandle.write(content, 0, content.length, 0);
     await lockHandle.truncate(content.length);
@@ -159,7 +207,24 @@ const updateLock = (phase, extra = {}) => {
 let heartbeatTimer;
 const mysqlOptions = { host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), charset: "utf8mb4", timezone: "Z", multipleStatements: false };
 const sqlIdent = safeId;
-const runSql = async statement => { const trimmed = statement.trim(); if (!trimmed) return; if (/^(CREATE\s+DATABASE|USE\s+)/i.test(trimmed)) return; if (/^SET\s+(?:NAMES|FOREIGN_KEY_CHECKS)/i.test(trimmed)) return connection.query(trimmed); await connection.query(trimmed); };
+const runSql = async statement => {
+  const trimmed = statement.trim();
+  if (!trimmed) return;
+  const insert = parseRestoreInsert(trimmed);
+  let expectedColumns = null;
+  if (insert) {
+    const [columns] = await connection.query(
+      "SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? ORDER BY ORDINAL_POSITION",
+      [stageDb, insert.table],
+    );
+    expectedColumns = columns.map(column => column.name);
+  }
+  if (!isAllowedRestoreStatement(trimmed, stageDb, targetDb, allowedRestoreTables, expectedColumns)) {
+    throw new Error(`Restore SQL statement is not allowed: ${trimmed.slice(0, 120)}`);
+  }
+  if (/^(CREATE\s+DATABASE|USE\s+)/i.test(trimmed)) return;
+  await connection.query(trimmed);
+};
 let restoreStatementCount = 0;
 let importHoldDone = false;
 async function importSql(zip, entry) {
@@ -253,9 +318,10 @@ async function listTables(db) { const [rows] = await connection.query("SELECT TA
 async function renameTables(from, to, tables) { if (!tables.length) return; const clauses = tables.map(t => `${sqlIdent(from)}.${sqlIdent(t)} TO ${sqlIdent(to)}.${sqlIdent(t)}`).join(", "); await connection.query(`RENAME TABLE ${clauses}`); }
 async function rollbackDb() {
   const targetTables = await listTables(targetDb);
-  const oldTables = await listTables(oldDb).catch(() => []);
+  const oldTables = await listTables(oldDb);
   if (oldTables.length) {
     await renameTables(targetDb, stageDb, targetTables);
+    if (has("--fail-at=during-database-rollback") || has("--fail-at=after-old-rename-and-rollback")) throw new Error("Injected failure during database rollback");
     await renameTables(oldDb, targetDb, oldTables);
   }
 }
@@ -333,14 +399,19 @@ try {
           urlRewriteSummary.totalRowsChanged += originRes.totalRowsChanged;
           urlRewriteSummary.totalReplacements += originRes.totalReplacements;
         }
-      } catch {
-        // origin rewrite is best-effort after base-path rewrite
+      } catch (originRewriteError) {
+        // A failed origin rewrite would leave same-origin URLs unrevised, so the
+        // restore must fail and roll back instead of silently continuing.
+        const detail = originRewriteError instanceof Error ? originRewriteError.message : "unknown error";
+        throw new Error(`Origin URL rewrite failed: ${detail}`);
       }
     }
     await updateStorageSettings();
     const targetTables = await listTables(targetDb);
     const stageTables = await listTables(stageDb);
     if (!targetTables.length || !stageTables.length) throw new Error("Target or staging database has no tables");
+    journalTargetTables = targetTables;
+    journalStageTables = stageTables;
     await connection.query(`CREATE DATABASE ${sqlIdent(oldDb)}`); oldCreated = true;
     phaseStarted = process.hrtime.bigint();
     databaseCutoverState = "PREPARED";
@@ -348,13 +419,14 @@ try {
     await renameTables(targetDb, oldDb, targetTables);
     databaseCutoverState = "OLD_DATABASE_PRESERVED";
     await updateLock("DATABASE_CUTOVER", { targetTables, stageTables });
+    if (has("--fail-at=after-old-rename") || has("--fail-at=after-old-rename-and-rollback")) throw new Error("Injected failure after preserving original database");
     const holdAfterOldRenameMs = Number(option("--hold-after-old-rename-ms") || 0);
     if (holdAfterOldRenameMs > 0) await new Promise(resolvePromise => setTimeout(resolvePromise, holdAfterOldRenameMs));
     await renameTables(stageDb, targetDb, stageTables); switched = true;
     databaseCutoverState = "DATABASE_SWAPPED";
     await updateLock("DATABASE_CUTOVER", { targetTables, stageTables });
     phaseMs.databaseCutover = Number((process.hrtime.bigint() - phaseStarted) / 1_000_000n);
-    if (has("--fail-at=after-swap")) throw new Error("Injected failure after database cutover");
+    if (has("--fail-at=after-swap") || has("--fail-at=storage-rollback") || has("--fail-at=file-rollback")) throw new Error("Injected failure after database cutover");
     const holdAfterSwapMs = Number(option("--hold-after-swap-ms") || 0);
     if (holdAfterSwapMs > 0) {
       if (!targetDb.endsWith("_test") || holdAfterSwapMs > 30_000) throw new Error("--hold-after-swap-ms is restricted to test databases and at most 30000 ms");
@@ -368,6 +440,8 @@ try {
     await rename(stageFiles, filesDest); promotedFiles = true;
     filesCutoverState = "FILES_PROMOTED";
     await updateLock("FILE_CUTOVER");
+    const holdAfterFilePromotionMs = Number(option("--hold-after-file-promotion-ms") || 0);
+    if (holdAfterFilePromotionMs > 0) await new Promise(resolvePromise => setTimeout(resolvePromise, holdAfterFilePromotionMs));
     if (has("--fail-at=after-file-promotion")) throw new Error("Injected failure after file promotion");
     await updateLock("VERIFYING");
     const restoredTables = await listTables(targetDb);
@@ -376,7 +450,9 @@ try {
     for (const [table, expected] of inv) { const [[row]] = await connection.query(`SELECT COUNT(*) AS n FROM ${sqlIdent(targetDb)}.${sqlIdent(table)}`); if (Number(row.n) !== expected.exported) throw new Error(`Restored row count mismatch for ${table}`); }
     const sessionTable = restoredTables.find(t => t.toLowerCase() === "session");
     if (sessionTable) { const [columns] = await connection.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=?", [targetDb, sessionTable]); const expires = columns.some(c => c.COLUMN_NAME.toLowerCase() === "expiresat"); if (expires) await connection.query(`UPDATE ${sqlIdent(targetDb)}.${sqlIdent(sessionTable)} SET ${sqlIdent(columns.find(c => c.COLUMN_NAME.toLowerCase() === "expiresat").COLUMN_NAME)} = UTC_TIMESTAMP() - INTERVAL 1 SECOND`); }
+    databaseCutoverState = "RESTORE_COMPLETE";
     await updateLock("RESTORE_COMPLETE");
+    if (has("--fail-at=after-restore-complete") || has("--fail-at=checklist-writing")) throw new Error("Injected post-restore completion error");
     clearInterval(heartbeatTimer);
     await lockWriteQueue;
     await lockHandle.close(); lockHandle = null; await rm(lockPath, { force: true }); lockOwned = false;
@@ -400,18 +476,59 @@ try {
 } catch (error) {
   clearInterval(heartbeatTimer);
   await lockWriteQueue.catch(() => {});
+  if (databaseCutoverState === "RESTORE_COMPLETE") {
+    if (lockOwned) {
+      if (lockHandle) await lockHandle.close().catch(() => {});
+      lockHandle = null;
+      await rm(lockPath, { force: true }).catch(() => {});
+      lockOwned = false;
+    }
+    console.error(JSON.stringify({ status: "RESTORE_COMPLETED_WITH_CLEANUP_ERROR", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", rollback: "not-attempted-after-commit", maintenanceLockRetained: false }, null, 2));
+    process.exitCode = 1;
+  } else {
   let rollback = "not-needed";
   try {
-    if (storageJournal) await rollbackStorageJournal(storageJournal.path, storageJournal.journal, destinationProvider);
-    if (promotedFiles) await rm(filesDest, { recursive: true, force: true });
-    if (oldFilesMoved) { await rename(oldFiles, filesDest); rollback = "files-restored"; }
-    else if (promotedFiles) rollback = "new-files-removed";
-    else await rm(stageFiles, { recursive: true, force: true });
-    if (switched) { await rollbackDb(); rollback = "database-and-files-restored"; }
-    else if (oldCreated) { await connection.query("SET FOREIGN_KEY_CHECKS=0").catch(() => {}); await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(oldDb)}`).catch(() => {}); await connection.query("SET FOREIGN_KEY_CHECKS=1").catch(() => {}); }
-    if (!switched && stageCreated) { await connection.query("SET FOREIGN_KEY_CHECKS=0").catch(() => {}); await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(stageDb)}`).catch(() => {}); await connection.query("SET FOREIGN_KEY_CHECKS=1").catch(() => {}); }
-    if (lockOwned) { if (lockHandle) await lockHandle.close().catch(() => {}); lockHandle = null; await rm(lockPath, { force: true }); } lockOwned = false;
+    let storageRollbackError;
+    try {
+      if (has("--fail-at=storage-rollback")) throw new Error("Injected storage rollback failure");
+      if (storageJournal) {
+        await rollbackStorageJournal(storageJournal.path, storageJournal.journal, destinationProvider);
+        storageJournal = null;
+        await updateLock(lockPhase, { storageJournalPath: null });
+      }
+    } catch (rollbackError) { storageRollbackError = rollbackError; }
+    let filesRollbackError;
+    try {
+      if (has("--fail-at=file-rollback")) throw new Error("Injected file rollback failure");
+      if (promotedFiles) await rm(filesDest, { recursive: true, force: true });
+      if (oldFilesMoved) { await rename(oldFiles, filesDest); rollback = "files-restored"; }
+      else if (promotedFiles) rollback = "new-files-removed";
+      else await rm(stageFiles, { recursive: true, force: true });
+    } catch (rollbackError) { filesRollbackError = rollbackError; }
+    let databaseRollbackError;
+    try {
+      if (switched || databaseCutoverState === "OLD_DATABASE_PRESERVED") {
+        await rollbackDb();
+        rollback = "database-and-files-restored";
+      } else if (oldCreated) {
+        const [remaining] = await connection.query("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_TYPE='BASE TABLE'", [oldDb]);
+        if (remaining.length) throw new Error("Refusing to drop old database while it contains original tables");
+        await connection.query("DROP DATABASE IF EXISTS " + sqlIdent(oldDb));
+      }
+    } catch (rollbackError) { databaseRollbackError = rollbackError; }
+    if (!databaseRollbackError && !switched && stageCreated) {
+      try { await connection.query("SET FOREIGN_KEY_CHECKS=0"); await connection.query(`DROP DATABASE IF EXISTS ${sqlIdent(stageDb)}`); await connection.query("SET FOREIGN_KEY_CHECKS=1"); }
+      catch (rollbackError) { databaseRollbackError = rollbackError; }
+    }
+    const rollbackErrors = [storageRollbackError, filesRollbackError, databaseRollbackError].filter(Boolean);
+    if (rollbackErrors.length) {
+      rollback = `FAILED: ${rollbackErrors.map(e => e.message).join("; ")}`;
+    } else if (lockOwned) {
+      if (lockHandle) await lockHandle.close().catch(() => {}); lockHandle = null;
+      await rm(lockPath, { force: true }); lockOwned = false;
+    }
   } catch (rollbackError) { rollback = `FAILED: ${rollbackError.message}`; }
-  console.error(JSON.stringify({ status: "RESTORE_FAILED", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", stack: error instanceof Error ? error.stack : undefined, rollback, maintenanceLockRetained: lockOwned, archive: archivePath }, null, 2));
+  console.error(JSON.stringify({ status: "RESTORE_FAILED", host, database: targetDb, reason: error instanceof Error ? error.message : "unknown error", rollback, maintenanceLockRetained: lockOwned, archive: archivePath }, null, 2));
   process.exitCode = 1;
+  }
 } finally { clearInterval(memoryTimer); clearInterval(heartbeatTimer); await destinationProvider.close().catch(() => {}); if (lockHandle) await lockHandle.close().catch(() => {}); if (connection) await connection.end().catch(() => {}); }

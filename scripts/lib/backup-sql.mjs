@@ -4,11 +4,11 @@ import { once } from "node:events";
 import { finished } from "node:stream/promises";
 import mysql from "mysql2/promise";
 
-const quoteId = (value) => `\`${String(value).replaceAll("`", "``")}\``;
+export const quoteId = (value) => `\`${String(value).replaceAll("`", "``")}\``;
 const sqlString = (value) => mysql.escape(value, false, "Z");
-const BINARY_TYPES = new Set(["binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob"]);
+export const BINARY_TYPES = new Set(["binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob"]);
 
-function sqlValue(value, binary = false) {
+export function sqlValue(value, binary = false) {
   if (value === null || value === undefined) return "NULL";
   if (binary) {
     const hex = Buffer.isBuffer(value) ? value.toString("hex") : String(value);

@@ -2,7 +2,7 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import express from "express";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import { cached, purgeCache, PUBLIC_CACHE_CONTROL } from "./lib/cache.js";
 import { apiCompression } from "./lib/compress.js";
 import { checkIpCooldown, restrictStaffOrderView, staffCanAccessOrderItems } from "./middleware/security.js";
 import { rateLimit } from "./lib/rate-limit.js";
-import { makeSessionToken, readSessionToken, requireAuth, requireRole, requireStaffArea, setSessionCookie, clearSessionCookie, SESSION_MAX_AGE_MS } from "./middleware/auth.js";
+import { makeSessionToken, readSessionToken, requireAuth, requireRole, requireStaffArea, setSessionCookie, clearSessionCookie, SESSION_COOKIE, SESSION_MAX_AGE_MS } from "./middleware/auth.js";
 import { decrypt, encrypt } from "./lib/crypto.js";
 import { decryptTrackingSecret, encryptTrackingSecret, maskTrackingSecret } from "./lib/tracking-crypto.js";
 import { tiktokEventProperties } from "./lib/tiktok-content.js";
@@ -26,7 +26,7 @@ import { orderNameSearchTokens, orderPhoneLastFourToken, orderSearchTokens } fro
 import { uploadImage, deleteImage, getLocalProductsDirectory, imageContentType, isPersistentLocalStoragePath, listImages } from "./lib/storage.js";
 import { baseSkuForParts, generateVariationsForProduct, makeUniqueSku, replaceProductVariations } from "./lib/product-variations.js";
 import { resendStoredEmail, sendEmailVerification, sendNewOrderToOwner, sendOrderConfirmation, sendOrderStatusEmail, sendPasswordReset, sendTestMail } from "./lib/mailer.js";
-import { recoverStaleBackupJobs, registerBackupRoutes } from "./lib/backup-routes.js";
+import { backupMaintenanceMiddleware, recoverStaleBackupJobs, registerBackupRoutes } from "./lib/backup-routes.js";
 
 const app = express();
 function withOrderSource<T extends { shippingDetails: unknown; source?: string | null; medium?: string | null; campaign?: string | null; adContent?: string | null; placement?: string | null; clickIdType?: string | null }>(order: T) {
@@ -61,13 +61,35 @@ app.use(
       if (!origin) return cb(null, true);
       const allowed =
         allowedOrigins.includes(origin) ||
-        /^https?:\/\/([a-z0-9-]+\.)?gadgetlagbe\.online$/i.test(origin) ||
+        /^https?:\/\/(www\.)?gadgetlagbe\.online$/i.test(origin) ||
         (process.env.NODE_ENV !== "production" && /^https?:\/\/localhost(:\d+)?$/i.test(origin));
       cb(null, allowed);
     },
     credentials: true,
   })
 );
+// SameSite=Lax cookies do not cover every same-site sibling-subdomain case.
+// For cookie-authenticated mutations, require an explicit trusted Origin; CORS
+// alone only controls response access and does not stop a forged request.
+app.use((req, res, next) => {
+  if (!req.path.startsWith("/api/") || !["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
+  const hasSessionCookie = (req.headers.cookie ?? "").split(";").some(part => part.trim().startsWith(`${SESSION_COOKIE}=`));
+  if (!hasSessionCookie) return next();
+  const origin = req.get("origin");
+  if (!origin) return res.status(403).json({ error: "A trusted request origin is required." });
+  const requestOrigin = `${req.secure ? "https" : "http"}://${req.get("host")}`;
+  const trusted = origin === requestOrigin
+    || allowedOrigins.includes(origin)
+    || /^https?:\/\/(www\.)?gadgetlagbe\.online$/i.test(origin)
+    || (process.env.NODE_ENV !== "production" && /^https?:\/\/localhost(?::\d+)?$/i.test(origin));
+  if (!trusted) return res.status(403).json({ error: "Request origin is not trusted." });
+  next();
+});
+// Backup maintenance write-block: while a full backup runs, every mutating
+// request (admin API, checkout, payment/courier webhooks, uploads,
+// tracking events) is rejected with a retryable 503, and in-flight writes
+// are lease-tracked so the backup can drain them before exporting.
+app.use((req, res, next) => { void backupMaintenanceMiddleware(req, res, next); });
 app.use(express.json({ limit: "1mb" }));
 app.use((req, res, next) => {
   if (req.path.startsWith("/api/")) {
@@ -153,6 +175,7 @@ const upload = multer({
 });
 
 const onboardingSchema = z.object({
+  setupToken: z.string().min(32).max(512),
   storeName: z.string().trim().min(2).max(100),
   adminName: z.string().trim().min(2).max(100),
   adminEmail: z.string().email(),
@@ -305,7 +328,10 @@ app.get("/api/store/status", async (_req, res) => {
 });
 
 const trackingStatus = z.enum(["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]);
-const getTrackingSettings = () => prisma.trackingSetting.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
+const getTrackingSettings = async () => {
+  const existing = await prisma.trackingSetting.findUnique({ where: { id: 1 } });
+  return existing ?? prisma.trackingSetting.create({ data: { id: 1 } });
+};
 const maskSecretInput = (value: string | undefined) => !value || value.includes("••••") ? undefined : value.trim();
 
 app.get("/api/settings/tracking/public", async (_req, res) => {
@@ -987,22 +1013,42 @@ app.post("/api/coupons/validate", rateLimit({ windowMs: 5 * 60_000, max: 40, mes
 });
 
 // Onboarding
-app.post("/api/onboarding", async (req, res) => {
+app.post("/api/onboarding", rateLimit({ windowMs: 15 * 60_000, max: 5, message: "Too many setup attempts. Please wait before trying again." }), async (req, res) => {
   const parsed = onboardingSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid onboarding data", issues: parsed.error.flatten() });
-  const existing = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" } });
-  if (existing?.isOnboarded) return res.status(403).json({ error: "Onboarding is already complete" });
-  const duplicateAdmin = await prisma.user.findUnique({ where: { email: parsed.data.adminEmail } });
-  if (duplicateAdmin) return res.status(409).json({ error: "An account with this email already exists" });
+  const configuredSetupToken = process.env.INITIAL_ADMIN_SETUP_TOKEN;
+  if (!configuredSetupToken || configuredSetupToken.length < 32) {
+    return res.status(503).json({ error: "Initial setup is not enabled. Configure a temporary setup token or create the initial administrator through the secure CLI." });
+  }
+  const providedSetupToken = Buffer.from(parsed.data.setupToken, "utf8");
+  const expectedSetupToken = Buffer.from(configuredSetupToken, "utf8");
+  if (providedSetupToken.length !== expectedSetupToken.length || !timingSafeEqual(providedSetupToken, expectedSetupToken)) {
+    return res.status(403).json({ error: "Initial setup authorization failed." });
+  }
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  await prisma.$transaction([
-    prisma.user.create({ data: { name: parsed.data.adminName, email: parsed.data.adminEmail, passwordHash, role: "ADMIN" } }),
-    prisma.storeConfig.upsert({
-      where: { id: "store-config-singleton" },
-      update: { storeName: parsed.data.storeName, themeSettings: parsed.data.themeSettings, featureFlags: defaultFeatureFlags, isOnboarded: true },
-      create: { id: "store-config-singleton", storeName: parsed.data.storeName, themeSettings: parsed.data.themeSettings, featureFlags: defaultFeatureFlags, isOnboarded: true },
-    }),
-  ]);
+  const setupResult = await prisma.$transaction(async tx => {
+    const lock = await tx.$queryRaw<Array<{ got: number | bigint }>>`SELECT GET_LOCK('store_initial_onboarding', 5) AS got`;
+    if (!lock.length || Number(lock[0].got) !== 1) return "LOCK_TIMEOUT";
+    try {
+      const existing = await tx.storeConfig.findUnique({ where: { id: "store-config-singleton" } });
+      if (existing?.isOnboarded) return "COMPLETED";
+      const duplicateAdmin = await tx.user.findUnique({ where: { email: parsed.data.adminEmail } });
+      if (duplicateAdmin) return "DUPLICATE";
+      await tx.user.create({ data: { name: parsed.data.adminName, email: parsed.data.adminEmail, passwordHash, role: "ADMIN" } });
+      await tx.storeConfig.upsert({
+        where: { id: "store-config-singleton" },
+        update: { storeName: parsed.data.storeName, themeSettings: parsed.data.themeSettings, featureFlags: defaultFeatureFlags, isOnboarded: true },
+        create: { id: "store-config-singleton", storeName: parsed.data.storeName, themeSettings: parsed.data.themeSettings, featureFlags: defaultFeatureFlags, isOnboarded: true },
+      });
+      return "CREATED";
+    } finally {
+      await tx.$queryRaw`SELECT RELEASE_LOCK('store_initial_onboarding')`.catch(() => {});
+    }
+  });
+  if (setupResult === "COMPLETED") return res.status(403).json({ error: "Onboarding is already complete" });
+  if (setupResult === "DUPLICATE") return res.status(409).json({ error: "An account with this email already exists" });
+  if (setupResult === "LOCK_TIMEOUT") return res.status(503).json({ error: "Initial setup is busy. Please retry shortly." });
+  delete process.env.INITIAL_ADMIN_SETUP_TOKEN;
   purgeCache("store:");
   res.status(201).json({ message: "Store onboarding completed" });
 });
@@ -3252,7 +3298,8 @@ function restoreMaintenanceActive() {
   try {
     const database = decodeURIComponent(new URL(process.env.DATABASE_URL ?? "").pathname.slice(1));
     const safe = database.replace(/[^A-Za-z0-9_-]/g, "_");
-    return Boolean(database) && existsSync(join(tmpdir(), "store-app-restore-locks", `${safe}.json`));
+    const lockRoot = process.env.RESTORE_STATE_DIR || join(tmpdir(), "store-app-restore-locks");
+    return Boolean(database) && (existsSync(join(lockRoot, `${safe}.json`)) || existsSync(join(lockRoot, "backup-maintenance.json")));
   } catch { return false; }
 }
 export function startBackgroundJobs() {

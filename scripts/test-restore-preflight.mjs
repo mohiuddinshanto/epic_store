@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import mysql from "mysql2/promise";
 import { S3StorageProvider } from "./lib/storage-provider.mjs";
+import lockModule from "./lib/restore-lock.cjs";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
@@ -33,6 +34,9 @@ let mockServer;
 let endpoint;
 let connection;
 let schemasBefore = new Set();
+let allSelectedCasesVerified = false;
+let originalStorageConfig;
+let originalStorageUpdatedAt;
 
 function runNode(scriptArgs, env) {
   return new Promise((resolveRun, reject) => {
@@ -149,6 +153,28 @@ try {
   assert.equal(seeded.code, 0, `seed backup failed: ${seeded.stderr}`);
   assert.equal(lastJson(seeded.stdout).verifierStatus, "VERIFIED");
 
+  const mediaFixtures = [
+    ["products/fixture/deep/product.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=", "base64")],
+    ["banners/home/desktop/hero.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=", "base64")],
+    ["categories/featured/icons/category.svg", Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><text>\u09AC\u09BE\u0982\u09B2\u09BE</text></svg>\n")],
+  ];
+  for (const [relative, bytes] of mediaFixtures) {
+    const path = join(allowedRoot, ...relative.split("/"));
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes, { mode: 0o600 });
+  }
+  const [[previousStorage]] = await connection.query("SELECT storageConfig, updatedAt FROM StoreConfig WHERE id='store-config-singleton'");
+  assert.ok(previousStorage, "temporary local storage fixture requires the seeded StoreConfig row");
+  originalStorageConfig = previousStorage.storageConfig;
+  originalStorageUpdatedAt = previousStorage.updatedAt;
+  const keyText = process.env.APP_ENCRYPTION_KEY;
+  assert.ok(keyText && keyText.length >= 32, "APP_ENCRYPTION_KEY is required for the temporary local storage fixture");
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", Buffer.from(keyText.slice(0, 32)), iv);
+  const payload = Buffer.concat([cipher.update(JSON.stringify({ provider: "local", folderPath: allowedRoot, publicBaseUrl: "https://backup-phase1.invalid/uploads" }), "utf8"), cipher.final()]);
+  const storageConfig = JSON.stringify({ encrypted: `${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${payload.toString("base64")}` });
+  await connection.query("UPDATE StoreConfig SET storageConfig=?, updatedAt=CURRENT_TIMESTAMP(3) WHERE id='store-config-singleton'", [storageConfig]);
+
   const report = {};
   const countsBefore = await tableCounts(target.database);
   const settingsBefore = await getSettings();
@@ -259,12 +285,20 @@ try {
   }
 
   console.log(JSON.stringify({ status: "PASS", check, database: target.database, ...report }, null, 2));
+  allSelectedCasesVerified = true;
 } finally {
   if (connection) {
     const [dbs] = await connection.query("SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA").catch(() => [[]]);
-    for (const r of dbs) if (!schemasBefore.has(r.name) && /^restore_(?:stage|old)_\d+_\d+$/.test(r.name)) await connection.query(`DROP DATABASE IF EXISTS \`${r.name}\``).catch(() => {});
+    if (allSelectedCasesVerified) {
+      for (const r of dbs) if (!schemasBefore.has(r.name) && /^restore_(?:stage|old)_\d+_\d+$/.test(r.name)) await connection.query(`DROP DATABASE IF EXISTS \`${r.name}\``).catch(() => {});
+    }
+    if (originalStorageConfig !== undefined) {
+      const locked = await stat(lockModule.lockPath(target.database)).then(() => true, () => false);
+      if (!locked) await connection.query("UPDATE StoreConfig SET storageConfig=?, updatedAt=? WHERE id='store-config-singleton'", [originalStorageConfig, originalStorageUpdatedAt]).catch(() => {});
+    }
     await connection.end();
   }
   if (mockServer) await new Promise(r => mockServer.close(r));
-  await rm(tempRoot, { recursive: true, force: true });
+  if (allSelectedCasesVerified) await rm(tempRoot, { recursive: true, force: true });
+  else console.error(`[test-recovery-evidence] preserved temporary evidence at ${tempRoot}`);
 }

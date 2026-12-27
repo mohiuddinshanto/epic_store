@@ -1,4 +1,6 @@
-# Order scale deployment runbook
+# Historical order-scale deployment runbook — not the Hostinger procedure
+
+This older runbook contains explicit `store_db` examples and backfill commands. It is not applicable to a fresh Hostinger production database. Follow [hostinger-deployment.md](hostinger-deployment.md) for the current hosting target; do not copy the database examples below.
 
 The commands below require the database name in `.env` to be the intended production database. Every mutating script prints the host and database, then refuses to continue unless `--confirm-db` exactly matches that database. Never put the password in the confirmation argument.
 

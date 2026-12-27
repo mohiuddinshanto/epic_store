@@ -9,7 +9,7 @@ import { Transform } from "node:stream";
 import yauzl from "yauzl";
 import { LocalStorageProvider, S3StorageProvider } from "./storage-provider.mjs";
 
-function validKey(value) {
+export function isSafeStorageKey(value) {
   return typeof value === "string" && value.length > 0 && !value.includes("\\") && !value.includes("\0") && !value.split("/").some(part => !part || part === "." || part === "..");
 }
 
@@ -30,11 +30,11 @@ export async function archiveStoragePlan(archivePath, verification, destinationK
         if (!sourcePrefix || !stored.startsWith(`${sourcePrefix}/`)) throw new Error(`S3 object is outside the archived application prefix: ${entry.fileName}`);
         key = stored.slice(sourcePrefix.length + 1); sourceKind = "s3";
       } else continue;
-      if (!validKey(key)) throw new Error(`Unsafe storage key in archive: ${entry.fileName}`);
+      if (!isSafeStorageKey(key)) throw new Error(`Unsafe storage key in archive: ${entry.fileName}`);
       const destinationKey = destinationKind === "s3"
         ? (sourceKind === "s3" ? key : key.replace(/^products\//i, ""))
         : (sourceKind === "s3" ? `products/${key}` : key);
-      if (!validKey(destinationKey)) throw new Error(`Unsafe mapped storage key: ${entry.fileName}`);
+      if (!isSafeStorageKey(destinationKey)) throw new Error(`Unsafe mapped storage key: ${entry.fileName}`);
       const checksum = verification.checksumEntries?.[entry.fileName];
       if (!checksum) throw new Error(`Archive checksum missing for storage entry: ${entry.fileName}`);
       const localStageKey = sourceKind === "s3" ? `products/${key}` : key;

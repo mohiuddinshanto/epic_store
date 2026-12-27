@@ -11,7 +11,16 @@ export type StorageConfig =
 
 const has = (value: unknown, key: string): boolean => Boolean(value && typeof value === "object" && key in (value as Record<string, unknown>));
 
-const uploadsRoot = process.env.UPLOADS_DIR ?? join(process.cwd(), "public", "uploads");
+// Local fallback must use UPLOADS_DIR outside the deployment.
+// Never default to a folder inside the app (it is wiped on redeploy).
+export function safeUploadsRoot(): string {
+  const dir = process.env.UPLOADS_DIR;
+  if (!dir || !isAbsolute(dir)) throw new Error("Storage is not configured and UPLOADS_DIR is not set to an absolute path outside the deployment. Set UPLOADS_DIR or configure storage, then retry.");
+  const root = resolve(dir);
+  const cwd = resolve(process.cwd());
+  if (root === cwd || root.startsWith(`${cwd}${sep}`) || !isPersistentLocalStoragePath(root)) throw new Error("UPLOADS_DIR points inside the deployment (hbuilds/public_html/app folder) and would be lost on redeploy. Move it outside the deployment, then retry.");
+  return root;
+}
 const IMAGE_CONTENT_TYPES: Record<string, string> = {
   ".avif": "image/avif",
   ".gif": "image/gif",
@@ -44,8 +53,9 @@ export function isPersistentLocalStoragePath(value: string): boolean {
 }
 
 export async function getLocalProductsDirectory(): Promise<string> {
-  const config = await loadStorageConfig();
-  return config?.provider === "local" ? resolve(config.folderPath) : join(uploadsRoot, "products");
+  const state = await loadStorageConfigState();
+  if (state.status === "undecryptable" || state.status === "invalid") throw new Error("Storage configuration exists but cannot be decrypted/read (wrong APP_ENCRYPTION_KEY after restore?). Refusing to switch storage silently. Restore the original key or reconfigure storage.");
+  return state.config?.provider === "local" ? resolve(state.config.folderPath) : join(safeUploadsRoot(), "products");
 }
 
 export async function readProductImage(filename: string): Promise<{ buffer: Buffer; contentType: string } | null> {
@@ -53,7 +63,8 @@ export async function readProductImage(filename: string): Promise<{ buffer: Buff
   const contentType = imageContentType(safeName);
   if (!contentType || safeName !== filename || safeName.startsWith(".")) return null;
 
-  const roots = [await getLocalProductsDirectory(), join(uploadsRoot, "products")];
+  const roots = [await getLocalProductsDirectory()];
+  try { roots.push(join(safeUploadsRoot(), "products")); } catch { /* no safe local fallback */ }
   for (const rootValue of [...new Set(roots)]) {
     const root = resolve(rootValue);
     const filePath = resolve(root, safeName);
@@ -76,12 +87,24 @@ export function isHostingerConfig(value: unknown): value is Extract<StorageConfi
   return has(value, "provider") && (value as { provider: string }).provider === "hostinger-object-storage" && ["endpoint", "bucket", "accessKeyId", "secretAccessKey"].every(key => typeof (value as Record<string, unknown>)[key] === "string");
 }
 
-export async function loadStorageConfig(): Promise<StorageConfig | null> {
+export type StorageConfigState =
+  | { status: "ok"; config: StorageConfig }
+  | { status: "missing"; config: null }
+  | { status: "undecryptable" | "invalid"; config: null };
+
+export async function loadStorageConfigState(): Promise<StorageConfigState> {
   const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { storageConfig: true } });
   const stored = config?.storageConfig as { encrypted?: string } | null;
-  const parsed = stored?.encrypted ? decrypt<unknown>(stored.encrypted) : undefined;
-  if (isLocalConfig(parsed) || isHostingerConfig(parsed)) return parsed;
-  return null;
+  if (!stored?.encrypted) return { status: "missing", config: null };
+  let parsed: unknown;
+  try { parsed = decrypt<unknown>(stored.encrypted); }
+  catch { return { status: "undecryptable", config: null }; }
+  if (isLocalConfig(parsed) || isHostingerConfig(parsed)) return { status: "ok", config: parsed };
+  return { status: "invalid", config: null };
+}
+
+export async function loadStorageConfig(): Promise<StorageConfig | null> {
+  return (await loadStorageConfigState()).config;
 }
 
 export async function uploadImage(file: { buffer: Buffer; mimetype: string; originalname: string }, hero = false): Promise<string> {
@@ -116,12 +139,17 @@ export async function uploadImage(file: { buffer: Buffer; mimetype: string; orig
 }
 
 export async function listImages(): Promise<Array<{ url: string; filename: string; size: number; modifiedAt: Date }>> {
-  const config = await loadStorageConfig();
-  if (!config) throw new Error("Storage is not configured.");
-  if (config.provider === "local") {
-    const directory = resolve(config.folderPath);
+  const state = await loadStorageConfigState();
+  // A config that exists but cannot be decrypted may be an S3 store:
+  // never silently switch it to local storage.
+  if (state.status === "undecryptable" || state.status === "invalid") throw new Error("Storage configuration exists but cannot be decrypted/read (wrong APP_ENCRYPTION_KEY after restore?). Refusing to switch storage silently. Restore the original key or reconfigure storage.");
+  const config = state.config;
+  // Fresh installs / restored stores may have no storage config yet:
+  // list from UPLOADS_DIR/products (outside the deployment) only.
+  if (!config || config.provider === "local") {
+    const directory = config ? resolve(config.folderPath) : join(safeUploadsRoot(), "products");
     mkdirSync(directory, { recursive: true });
-    const base = config.publicBaseUrl.replace(/\/+$/, "");
+    const base = config ? config.publicBaseUrl.replace(/\/+$/, "") : "/uploads/products";
     return readdirSync(directory).flatMap((filename) => {
       try {
         const info = statSync(join(directory, filename));

@@ -96,7 +96,7 @@ async function consumeEntry(zip, entry, { keep = false, maxKeepBytes = 64 * 1024
 }
 
 function assertManifestCounts(manifest, checksums, actualEntries, insertCounts, declaredCounts) {
-  if (manifest?.formatVersion !== 1) throw new Error("Unsupported backup manifest version");
+  if (![1, 2].includes(manifest?.formatVersion)) throw new Error("Unsupported backup manifest version");
   if (!manifest.database || !manifest.database.tableCounts || !manifest.storage) throw new Error("Backup manifest is missing required database or storage metadata");
   const expectedNames = new Set(Object.keys(checksums.entries ?? {}));
   expectedNames.delete("checksums/sha256.json");
@@ -151,14 +151,17 @@ export async function verifyBackupArchive(path, limits = {}) {
       if (entry.isEncrypted()) throw new Error("Encrypted ZIP entries are not supported in Phase 1");
       if (!entry.canDecodeFileData()) throw new Error(`Unsupported compression method for ${entry.fileName}`);
       const keep = entry.fileName === "manifest.json" || entry.fileName === "checksums/sha256.json" || entry.fileName === "configuration/storage-manifest.json";
-      const detail = await consumeEntry(zip, entry, { keep, sqlCounts: entry.fileName === "database/database.sql" ? insertCounts : null, declaredCounts });
+      const detail = await consumeEntry(zip, entry, { keep, sqlCounts: entry.fileName === "database/database.sql" || /^database\/part-\d+\.sql$/.test(entry.fileName) ? insertCounts : null, declaredCounts });
       entries.set(entry.fileName, detail.data);
       actualEntries.set(entry.fileName, { size: detail.size, sha256: detail.sha256 });
     }
   } finally {
     zip.close();
   }
-  for (const required of ["manifest.json", "database/database.sql", "configuration/storage-manifest.json", "checksums/sha256.json"]) if (!entries.has(required)) throw new Error(`Required archive entry missing: ${required}`);
+  for (const required of ["manifest.json", "configuration/storage-manifest.json", "checksums/sha256.json"]) if (!entries.has(required)) throw new Error(`Required archive entry missing: ${required}`);
+  const hasDatabaseSql = entries.has("database/database.sql")
+    || [...entries.keys()].some((name) => /^database\/part-\d+\.sql$/.test(name));
+  if (!hasDatabaseSql) throw new Error("Required archive entry missing: database SQL");
 
   let manifest;
   let checksums;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createCipheriv, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ import yazl from "yazl";
 import { chromium } from "playwright-core";
 import { requireConfirmedDatabase } from "./lib/db-confirmation.mjs";
 import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
+import lockModule from "./lib/restore-lock.cjs";
 import { encryptArchiveFile, decryptArchiveFile, isEncryptedArchiveFile } from "./lib/archive-encryption.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,7 +28,7 @@ const tempRoot = await mkdtemp(join(tmpdir(), "phase5-test-"));
 const backupDir = join(tempRoot, "backups");
 const uploadsDir = join(tempRoot, "uploads");
 const outsideDir = join(tempRoot, "outside");
-const screenshotsDir = join(ROOT, "backups", "phase5-screenshots");
+const screenshotsDir = join(tempRoot, "screenshots");
 await mkdir(backupDir, { recursive: true });
 await mkdir(uploadsDir, { recursive: true });
 await mkdir(outsideDir, { recursive: true });
@@ -47,6 +48,11 @@ let appProc;
 let baseUrl;
 let getAppOut = () => "";
 const createdUsers = [];
+const createdJobIds = [];
+let allSelectedCasesPassed = false;
+let originalStoreConfig;
+let originalIsOnboarded;
+let originalStoreUpdatedAt;
 
 async function startApp(port, env = {}) {
   const child = spawn(process.execPath, [tsxCli, "server.js", "--dev"], {
@@ -123,6 +129,12 @@ try {
     database: target.database,
     charset: "utf8mb4",
   });
+  const [[originalStore]] = await conn.query("SELECT storageConfig, isOnboarded, updatedAt FROM StoreConfig WHERE id='store-config-singleton'");
+  if (originalStore) {
+    originalStoreConfig = originalStore.storageConfig;
+    originalIsOnboarded = originalStore.isOnboarded;
+    originalStoreUpdatedAt = originalStore.updatedAt;
+  }
   const users = await seedUsers();
   const report = {};
 
@@ -133,7 +145,11 @@ try {
   appProc = started.child;
   getAppOut = () => started.out;
 
-  const req = (path, opts = {}) => fetch(`${baseUrl}${path}`, opts);
+  const req = (path, opts = {}) => {
+    const headers = new Headers(opts.headers || {});
+    if (headers.has("Cookie") && !headers.has("Origin")) headers.set("Origin", baseUrl);
+    return fetch(`${baseUrl}${path}`, { ...opts, headers });
+  };
 
   if (["ALL", "UI1"].includes(check)) {
     const routes = [
@@ -220,6 +236,7 @@ try {
     const staleTemp = join(backupDir, "stale-partial-ui4.partial");
     await writeFile(staleTemp, "partial-bytes");
     const staleId = `stale_${randomUUID().slice(0, 8)}`;
+    createdJobIds.push(staleId);
     await conn.query("INSERT INTO BackupJob (id, type, status, phase, progress, tempPath, startedAt, createdAt, updatedAt) VALUES (?, 'BACKUP', 'RUNNING', 'EXPORTING_DATABASE', 30, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))", [staleId, staleTemp]);
     await stopApp(appProc);
     const restarted = await startApp(port);
@@ -239,7 +256,7 @@ try {
     await writeFile(dummy, "zip");
     const b = await req("/api/admin/backups", { method: "POST", headers: { "Content-Type": "application/json", Cookie: users.adminCookie }, body: JSON.stringify({}) });
     assert.equal(b.status, 409, `UI5: concurrent backup expected 409, got ${b.status}`);
-    const r = await req("/api/admin/backups/restore", { method: "POST", headers: { "Content-Type": "application/json", Cookie: users.adminCookie }, body: JSON.stringify({ archiveName: "dummy-ui5.zip", confirmation: "RESTORE" }) });
+    const r = await req("/api/admin/backups/restore", { method: "POST", headers: { "Content-Type": "application/json", Cookie: users.adminCookie }, body: JSON.stringify({ archiveName: "dummy-ui5.zip", confirmation: "RESTORE", accountPassword: users.adminPass }) });
     assert.equal(r.status, 409, `UI5: concurrent restore expected 409, got ${r.status}`);
     await conn.query("DELETE FROM BackupJob WHERE id=?", [lockJobId]);
     await rm(dummy, { force: true });
@@ -287,6 +304,12 @@ try {
   }
 
   if (["ALL", "UI8"].includes(check)) {
+    if (check === "ALL") {
+      await stopApp(appProc);
+      const limited = await startApp(port, { BACKUP_RATE_LIMIT_MAX: "3" });
+      appProc = limited.child;
+      getAppOut = () => limited.out;
+    }
     const statuses = [];
     for (let i = 0; i < 6; i += 1) {
       const r = await req("/api/admin/backups/nonexistent-rl.zip", { method: "DELETE", headers: { Cookie: users.adminCookie } });
@@ -294,6 +317,12 @@ try {
     }
     assert.ok(statuses.includes(429), `UI8: expected HTTP 429 rate limit, got ${JSON.stringify(statuses)}`);
     report.UI8 = { statuses, rateLimited429: true };
+    if (check === "ALL") {
+      await stopApp(appProc);
+      const restarted = await startApp(port);
+      appProc = restarted.child;
+      getAppOut = () => restarted.out;
+    }
   }
 
   if (["ALL", "UI9"].includes(check)) {
@@ -359,6 +388,7 @@ try {
     report.UI9 = { viewportsVerified: [375, 768, 1280], screenshots: shots, overflow: false, createdArchive: createdArchiveName, validatedInBrowser: true, downloaded200: true };
   }
 
+  allSelectedCasesPassed = true;
   console.log(JSON.stringify({ status: "PASS", check, database: target.database, ...report }, null, 2));
 } catch (err) {
   console.error("[server-log]", getAppOut().slice(-2500));
@@ -366,11 +396,19 @@ try {
 } finally {
   if (appProc) await stopApp(appProc);
   if (conn) {
+    for (const id of createdJobIds) await conn.query("DELETE FROM BackupJob WHERE id=?", [id]).catch(() => {});
     for (const id of createdUsers) {
+      await conn.query("DELETE FROM BackupJob WHERE actorId=?", [id]).catch(() => {});
+      await conn.query("DELETE FROM ActivityLog WHERE actorId=?", [id]).catch(() => {});
       await conn.query("DELETE FROM Session WHERE userId=?", [id]).catch(() => {});
       await conn.query("DELETE FROM User WHERE id=?", [id]).catch(() => {});
     }
+    if (originalStoreConfig !== undefined) {
+      const locked = await stat(lockModule.lockPath(target.database)).then(() => true, () => false);
+      if (!locked) await conn.query("UPDATE StoreConfig SET storageConfig=?, isOnboarded=?, updatedAt=? WHERE id='store-config-singleton'", [originalStoreConfig, originalIsOnboarded, originalStoreUpdatedAt]).catch(() => {});
+    }
     await conn.end();
   }
-  await rm(tempRoot, { recursive: true, force: true });
+  if (allSelectedCasesPassed) await rm(tempRoot, { recursive: true, force: true });
+  else console.error(`[test-recovery-evidence] preserved temporary evidence at ${tempRoot}`);
 }

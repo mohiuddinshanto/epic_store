@@ -1,6 +1,7 @@
 {
   "name": "store-app",
   "private": true,
+  "engines": { "node": ">=20.9.0" },
   "scripts": {
     "dev": "tsx watch --clear-screen=false --ignore \".next/**\" --ignore \"app/**\" --ignore \"components/**\" --ignore \"lib/**\" --ignore \"public/**\" server.js --dev",
     "build": "prisma generate && npm run build:api && next build",
@@ -46,7 +47,10 @@
     "prisma:studio": "prisma studio",
     "optimize:images": "tsx scripts/optimize-existing-images.ts",
     "postinstall": "prisma generate",
-    "restore-backup": "node scripts/restore-backup.mjs"
+    "restore-backup": "node scripts/restore-backup.mjs",
+    "test:backup:phase1": "node scripts/test-backup-phase1.mjs",
+    "test:backup:phase1:http": "node scripts/test-backup-phase1-http.mjs",
+    "test:backup:all": "node scripts/test-backup-all.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1126.0",

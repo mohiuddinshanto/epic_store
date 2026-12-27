@@ -220,7 +220,11 @@ try {
 } finally {
   if (connection && fixtureSeeded) {
     try {
+      await connection.query("DELETE FROM OrderSearchToken WHERE orderId = ?", [ids.order]);
+      await connection.query("DELETE FROM OrderCategory WHERE orderId = ?", [ids.order]);
+      await connection.query("DELETE FROM OrderStatusHistory WHERE orderId = ?", [ids.order]);
       await connection.query("DELETE FROM `Order` WHERE id = ?", [ids.order]);
+      await connection.query("DELETE FROM ProductImage WHERE id = ?", [ids.productImage]);
       await connection.query("DELETE FROM Product WHERE id = ?", [ids.product]);
       await connection.query("DELETE FROM Category WHERE id = ?", [ids.category]);
       await connection.query("DELETE FROM User WHERE id = ?", [ids.user]);

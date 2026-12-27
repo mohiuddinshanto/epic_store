@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import yazl from "yazl";
 import { verifyBackupArchive } from "./lib/backup-archive.mjs";
+import { isSafeStorageKey } from "./lib/restore-storage.mjs";
 import { assertDisposableTestDatabase } from "./lib/test-db-guard.mjs";
 
 assertDisposableTestDatabase();
@@ -29,7 +30,7 @@ async function mustReject(name, callback) {
   catch (error) { if (error.message === `${name} archive was accepted`) throw error; }
 }
 try {
-  const pathCases = ["../escape", "/absolute", "C:/drive", "storage\\local\\escape"];
+  const pathCases = ["../escape", "/absolute", "C:/drive", "storage\\local\\escape", "//server/share", "\\\\server\\share"];
   for (let i = 0; i < pathCases.length; i += 1) {
     const evilName = pathCases[i];
     const benignName = "x".repeat(Buffer.byteLength(evilName));
@@ -39,6 +40,8 @@ try {
     await writeFile(archive, bytes);
     await mustReject(pathCases[i], () => verifyBackupArchive(archive));
   }
+  assert.equal(isSafeStorageKey("%2e%2e/escape"), true, "URL-encoded text stays a literal path component in ZIP extraction");
+  assert.equal(isSafeStorageKey("../escape"), false, "literal parent traversal is rejected");
   const symlink = await makeZip("symlink.zip", [{ name: "link", data: Buffer.from("outside"), options: { mode: 0o120777 } }]);
   await mustReject("symlink", () => verifyBackupArchive(symlink));
   const bomb = await makeZip("bomb.zip", [{ name: "payload", data: Buffer.alloc(2 * 1024 * 1024) }]);
@@ -59,5 +62,5 @@ try {
   const handle = await open(corrupt, "r+");
   try { const byte = Buffer.alloc(1); await handle.read(byte, 0, 1, 0); byte[0] ^= 1; await handle.write(byte, 0, 1, 0); } finally { await handle.close(); }
   await mustReject("corrupt", () => verifyBackupArchive(corrupt));
-  console.log(JSON.stringify({ status: "PASS", rejected: [...pathCases, "symlink", "compression-ratio", "entry-count-limit", "entry-size-limit", "missing-checksum", "wrong-format-version", "corrupt"] }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", rejected: [...pathCases, "symlink", "compression-ratio", "entry-count-limit", "entry-size-limit", "missing-checksum", "wrong-format-version", "corrupt"], encodedTraversal: "accepted only as literal text; no URL decoding in extraction key mapping" }, null, 2));
 } finally { await rm(workspace, { recursive: true, force: true }); }

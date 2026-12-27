@@ -1,7 +1,7 @@
 import "dotenv/config";
 import mysql from "mysql2/promise";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -13,6 +13,7 @@ import { exportDatabaseSql } from "./lib/backup-sql.mjs";
 import { discoverLocalFiles, parseDatabaseMediaReferences } from "./lib/backup-files.mjs";
 import { S3StorageProvider } from "./lib/storage-provider.mjs";
 import { createZipArchive, verifyBackupArchive } from "./lib/backup-archive.mjs";
+import { verifyAndPublishBackup } from "./lib/backup-publication.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -163,12 +164,16 @@ try {
   });
   markStage("afterArchiveWriteMiB");
   if (controller.signal.aborted) throw new Error("Backup interrupted");
-  await rename(partialPath, finalPath);
+  const verification = await verifyAndPublishBackup({
+    partialPath,
+    finalPath,
+    verify: verifyBackupArchive,
+    beforePublish: () => {
+      if (controller.signal.aborted) throw new Error("Backup interrupted before publication");
+    },
+  });
   archivePath = finalPath;
-
-  const verification = await verifyBackupArchive(finalPath);
   markStage("afterVerifyMiB");
-  if (verification.status !== "VERIFIED") throw new Error("Archive verification did not return VERIFIED");
   const archiveStat = await stat(finalPath);
   const result = {
     status: "SUCCESS",

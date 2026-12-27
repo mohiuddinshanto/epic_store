@@ -18,6 +18,7 @@ export function OnboardingWizard() {
     const form = new FormData(event.currentTarget);
     const payload = {
       storeName: form.get("storeName"),
+      setupToken: form.get("setupToken"),
       adminName: form.get("adminName"),
       adminEmail: form.get("adminEmail"),
       password: form.get("password"),
@@ -59,6 +60,17 @@ export function OnboardingWizard() {
             আপনার অ্যাডমিন তথ্য দিন এবং স্টোরের থিম বেছে নিন।
           </p>
         </div>
+
+        <Input
+          isRequired
+          name="setupToken"
+          type="password"
+          label="Temporary setup authorization token"
+          description="Ask the deployment operator for the one-time token. It is removed after setup completes."
+          minLength={32}
+          autoComplete="one-time-code"
+          startContent={<FiLock className="text-gray-400" />}
+        />
 
         <Input
           isRequired

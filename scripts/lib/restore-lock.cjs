@@ -4,7 +4,9 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const mysql = require("mysql2/promise");
-const root = path.join(os.tmpdir(), "store-app-restore-locks");
+const root = process.env.RESTORE_STATE_DIR
+  ? path.resolve(process.env.RESTORE_STATE_DIR)
+  : path.join(os.tmpdir(), "store-app-restore-locks");
 const recoveries = new Map();
 function lockPath(database) {
   const safe = String(database).replace(/[^A-Za-z0-9_-]/g, "_");
@@ -32,7 +34,24 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
     catch (error) { if (error.code === "ENOENT") return { status: "NO_LOCK" }; return { status: "LOCK_UNREADABLE" }; }
     const age = Date.now() - Date.parse(saved.heartbeatAt || saved.startedAt || 0);
     if (processAlive(saved.pid) && age <= staleAfterMs) return { status: "ACTIVE", phase: saved.phase };
-    if (saved.database !== database || !saved.stageDb || !saved.oldDb || !saved.token) return { status: "RECOVERY_REQUIRED" };
+    if (saved.database !== database
+      || typeof saved.stageDb !== "string" || !/^restore_stage_[0-9]+_[0-9]+$/.test(saved.stageDb)
+      || typeof saved.oldDb !== "string" || !/^restore_old_[0-9]+_[0-9]+$/.test(saved.oldDb)
+      || typeof saved.token !== "string" || !/^[a-f0-9]{32}$/.test(saved.token)
+      || !Number.isInteger(Number(saved.pid)) || Number(saved.pid) <= 0
+      || !["LOCKED", "PRE_BACKUP", "IMPORT_DATABASE", "EXTRACT_FILES", "RESTORE_OBJECTS", "DATABASE_CUTOVER", "FILE_CUTOVER", "VERIFYING", "RESTORE_COMPLETE"].includes(saved.phase)
+      || !["NOT_STARTED", "PREPARED", "OLD_DATABASE_PRESERVED", "DATABASE_SWAPPED", "RESTORE_COMPLETE"].includes(saved.databaseCutoverState)
+      || !["NOT_STARTED", "PROMOTION_STARTED", "OLD_FILES_PRESERVED", "NO_OLD_FILES", "FILES_PROMOTED"].includes(saved.filesCutoverState)) return { status: "RECOVERY_REQUIRED" };
+    // Once database cutover starts, recovery must know the exact original and
+    // staged table identities. Do not treat omitted or malformed arrays as an
+    // empty schema: that could make recovery drop the only remaining copy.
+    if (saved.databaseCutoverState !== "NOT_STARTED" && saved.databaseCutoverState !== "RESTORE_COMPLETE") {
+      const validTableList = value => Array.isArray(value)
+        && value.length > 0
+        && value.every(name => typeof name === "string" && /^[A-Za-z0-9_]{1,64}$/.test(name))
+        && new Set(value.map(name => name.toLowerCase())).size === value.length;
+      if (!validTableList(saved.targetTables) || !validTableList(saved.stageTables)) return { status: "RECOVERY_REQUIRED" };
+    }
     if (saved.phase === "RESTORE_COMPLETE") {
       if (saved.storageJournalPath) {
         const journalRoot = path.resolve(process.env.BACKUP_DIR || path.join(__dirname, "..", "..", "backups"), "restore-journals");
@@ -80,13 +99,25 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
       const expectedStageCount = Array.isArray(saved.stageTables) ? saved.stageTables.length : 0;
       const deadline = Date.now() + 5_000;
       while (true) {
-        oldTables = await listTables(saved.oldDb).catch(() => []);
-        stageTables = await listTables(saved.stageDb).catch(() => []);
+        oldTables = await listTables(saved.oldDb);
+        stageTables = await listTables(saved.stageDb);
         targetTables = await listTables(database);
         const partialOld = expectedTargetCount > 0 && oldTables.length > 0 && oldTables.length < expectedTargetCount;
         const partialStage = expectedStageCount > 0 && stageTables.length > 0 && stageTables.length < expectedStageCount && oldTables.length === expectedTargetCount;
         if ((!partialOld && !partialStage) || Date.now() >= deadline) break;
         await new Promise(resolveWait => setTimeout(resolveWait, 150));
+      }
+
+      // Before dropping either temporary schema, prove that every original
+      // table is still present in the target or preserved old schema. A valid
+      // stage schema is not evidence that an original table survived cutover.
+      if (expectedTargetCount > 0) {
+        const originalNamesStillPresent = new Set([...oldTables, ...targetTables].map(name => name.toLowerCase()));
+        const missingOriginals = saved.targetTables.filter(name => !originalNamesStillPresent.has(String(name).toLowerCase()));
+        if (missingOriginals.length) {
+          console.error(`[restore-recovery] refusing to drop temp DBs for ${database}; ${missingOriginals.length} original table(s) are missing from target and old schemas`);
+          return { status: "RECOVERY_REQUIRED", phase: saved.phase };
+        }
       }
 
       if (oldTables.length) {
@@ -118,7 +149,7 @@ async function recoverStaleRestoreLock(rawUrl, { staleAfterMs = 300_000 } = {}) 
             return { status: "RECOVERY_REQUIRED", phase: saved.phase };
           }
         }
-        const remainingOld = await listTables(saved.oldDb).catch(() => []);
+        const remainingOld = await listTables(saved.oldDb);
         if (remainingOld.length) return { status: "RECOVERY_REQUIRED", phase: saved.phase };
         void targetSet;
       }
