@@ -388,14 +388,14 @@ export default function CheckoutPage() {
               isDisabled={!cart.length || !methods.length || !selectedMethod}
               className="font-bold shadow-lg mt-4"
             >
-              Place Order — {money(totalAmount)}
+              অর্ডার করুন — {money(totalAmount)}
             </Button>
           </form>
         </div>
 
         {/* Right Column: Order Summary Sidebar */}
         <aside className="order-summary">
-          <h2>Order Summary</h2>
+          <h2>অর্ডার সারসংক্ষেপ</h2>
 
           {cart.length === 0 ? (
             <p style={{ color: "var(--muted)" }}>Your bag is empty.</p>
