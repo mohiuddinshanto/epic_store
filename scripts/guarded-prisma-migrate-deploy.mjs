@@ -2,7 +2,7 @@
 // Allowlist is exact: only u858169390_test_woocomme may ever run.
 // store_db (production) is always rejected, even if passed as --confirm-db.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
@@ -75,6 +75,14 @@ if (!existsSync(prismaCli)) throw new Error(`Prisma CLI not found at ${prismaCli
 // environment changed between validation and execution.
 const { url } = validateDatabaseIdentity(process.env.DATABASE_URL, process.argv);
 
+// Hostinger build can lose executable bits on Prisma engines (EACCES).
+for (const dir of ["node_modules/@prisma/engines", "node_modules/prisma/node_modules/@prisma/engines"]) {
+  const full = resolve(appRoot, dir);
+  if (!existsSync(full)) continue;
+  for (const name of readdirSync(full)) {
+    if (name.includes("engine")) { try { chmodSync(resolve(full, name), 0o755); } catch {} }
+  }
+}
 const result = spawnSync(
   process.execPath,
   [prismaCli, "migrate", "deploy", "--schema", schemaPath],
