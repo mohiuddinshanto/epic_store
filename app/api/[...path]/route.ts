@@ -4,7 +4,6 @@ import {
   proxyRequest,
   startApiServer,
 } from "../../../lib/api-bridge";
-import { compressBuffer, isCompressibleType, pickEncoding } from "../../../api/lib/compress";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +42,11 @@ async function forward(request: Request): Promise<Response> {
   } else if (encoding === "br") {
     try { bodyBuffer = brotliDecompressSync(bodyBuffer); } catch { /* ignore */ }
   }
+  // Some hosts/CDNs strip Content-Encoding but leave a gzip body; detect by
+  // magic bytes so the client never receives compressed JSON without a header.
+  while (bodyBuffer.length > 2 && bodyBuffer[0] === 0x1f && bodyBuffer[1] === 0x8b) {
+    try { bodyBuffer = gunzipSync(bodyBuffer); } catch { break; }
+  }
 
   const responseHeaders = new Headers();
   for (const [key, value] of Object.entries(upstream.headers)) {
@@ -54,24 +58,9 @@ async function forward(request: Request): Promise<Response> {
     }
   }
 
-  // The loopback call asked for an identity body, so compress here for the
-  // real client (covers the `next start` fallback where Express is not the
-  // request handler).
-  const clientEncoding = pickEncoding(request.headers.get("accept-encoding") || undefined);
-  const upstreamContentType = typeof upstream.headers["content-type"] === "string" ? upstream.headers["content-type"] : "";
-  if (
-    clientEncoding &&
-    ![204, 205, 304].includes(upstream.status) &&
-    bodyBuffer.length >= 1024 &&
-    isCompressibleType(upstreamContentType)
-  ) {
-    bodyBuffer = compressBuffer(bodyBuffer, clientEncoding);
-    responseHeaders.set("Content-Encoding", clientEncoding);
-    const vary = responseHeaders.get("vary");
-    if (!vary || !/accept-encoding/i.test(vary)) {
-      responseHeaders.set("Vary", vary ? `${vary}, Accept-Encoding` : "Accept-Encoding");
-    }
-  }
+  // Do NOT compress here: Next.js/Hostinger already compress the response.
+  // Compressing in this handler caused double-compressed JSON that browsers
+  // could not parse (empty product/category lists on the live site).
 
   // Preserve the cache policy chosen by the API: public read endpoints send an
   // explicit public policy, everything else (auth, admin, cart, orders) sends

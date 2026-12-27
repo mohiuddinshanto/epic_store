@@ -5,6 +5,9 @@ const withBundleAnalyzer = bundleAnalyzer({ enabled: process.env.ANALYZE === "tr
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Hostinger/CDN compresses responses; Next compressing too caused
+  // double-compressed API JSON that browsers could not parse.
+  compress: false,
   experimental: {
     // Next.js 15 defaults dynamic Router Cache to 0, so every menu click and
     // back/forward re-fetches from the server. Keep dynamic pages for 30s and
