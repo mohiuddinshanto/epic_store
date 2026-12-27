@@ -6,7 +6,7 @@
     "dev": "tsx watch --clear-screen=false --ignore \".next/**\" --ignore \"app/**\" --ignore \"components/**\" --ignore \"lib/**\" --ignore \"public/**\" server.js --dev",
     "build": "prisma generate && npm run build:api && next build",
     "build:api": "tsc -p tsconfig.server.json",
-    "start": "node server.js",
+    "start": "node scripts/guarded-prisma-migrate-deploy.mjs --confirm-db=u858169390_test_woocomme && node server.js",
     "lint": "next lint",
     "test:overview:browser": "node scripts/verify-overview-browser.mjs",
     "test:pwa:browser": "node scripts/verify-admin-pwa.mjs",
