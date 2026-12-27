@@ -1,9 +1,3 @@
-// Temporary: guarded TEST migration before startup. Remove after success.
-{
-  const { spawnSync } = require("node:child_process");
-  const r = spawnSync(process.execPath, ["scripts/guarded-prisma-migrate-deploy.mjs", "--confirm-db=u858169390_test_woocomme"], { stdio: "inherit" });
-  if (r.status !== 0) { console.error("Guarded migration failed; server not started."); process.exit(1); }
-}
 "use strict";
 
 const fs = require("node:fs");
