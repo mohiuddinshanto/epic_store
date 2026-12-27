@@ -251,7 +251,7 @@ export function StoreFooter({ config, storeName, storeLogo, whatsappUrl, phone, 
       <div className="ft-bottom">
         <div className="ft-bottom-row">
           <span>{copyright}</span>
-          <span className="ft-credit">{credit}</span>
+          <span className="ft-credit">{credit} · <Link href="/policies">নীতিমালা</Link> · <Link href="/track-order">অর্ডার ট্র্যাক</Link></span>
         </div>
         {links.length > 0 && (
           <div className="ft-flinks">

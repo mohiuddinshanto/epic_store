@@ -14,8 +14,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   title: {
-    default: "আমাদের স্টোর",
-    template: "%s | আমাদের স্টোর",
+    default: "Yes Fashion — প্রিমিয়াম পাঞ্জাবি ও পোশাক",
+    template: "%s | Yes Fashion",
   },
   description: "সেরা মানের পণ্য সংগ্রহ করুন। দ্রুত ডেলিভারি, নিরাপদ পেমেন্ট এবং সহজ রিটার্ন পলিসি।",
 };

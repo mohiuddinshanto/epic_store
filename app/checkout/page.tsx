@@ -51,8 +51,8 @@ type ShippingConfig = {
 const FALLBACK_SHIPPING = 80;
 
 const DEFAULT_CHECKOUT_FORM: CheckoutForm = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678" },
+  name: { enabled: true, required: true, label: "Full name", placeholder: "আপনার নাম লিখুন" },
+  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01XXXXXXXXX" },
   email: { enabled: true, required: false, label: "Email address (optional)", placeholder: "you@example.com" },
   address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B" },
   district: { enabled: true, required: true, label: "District", placeholder: "Dhaka" },
@@ -401,9 +401,9 @@ export default function CheckoutPage() {
             <p style={{ color: "var(--muted)" }}>Your bag is empty.</p>
           ) : (
             <div style={{ display: "grid", gap: "14px", marginBottom: "20px" }}>
-              {cart.map((item) => (
+              {cart.map((item, idx) => (
                 <div
-                  key={item.id}
+                  key={`${item.id}-${item.variationId ?? ""}-${idx}`}
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
@@ -413,7 +413,7 @@ export default function CheckoutPage() {
                 >
                   <div>
                     <strong style={{ display: "block" }}>{item.name}</strong>
-                    <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Qty: {item.qty}</span>
+                    <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Qty: {item.qty} <button type="button" aria-label="কমান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button> <button type="button" aria-label="বাড়ান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button> <button type="button" onClick={() => { const next = cart.filter((i) => i !== item); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>মুছুন</button></span>
                   </div>
                   <span style={{ fontWeight: 700 }}>{money(item.price * item.qty)}</span>
                 </div>
