@@ -325,35 +325,35 @@ type AdminLocation = { section: Section; view?: "incomplete-checkouts" };
 
 const NAV: { key: Section; label: string; icon: string }[] = [
   { key: "reports", label: "Reports", icon: "chart" },
-  { key: "overview", label: "Overview", icon: "Ã¢â€”Ë†" },
-  { key: "products", label: "Products", icon: "Ã¢â€“Â¦" },
-  { key: "media", label: "Media Library", icon: "Ã¢â€“Â§" },
-  { key: "categories", label: "Categories", icon: "Ã¢â€“Â¤" },
-  { key: "orders", label: "Orders", icon: "Ã¢Å Å¾" },
-  { key: "coupons", label: "Coupons", icon: "Ã¢â€žâ€¦" },
-  { key: "reviews", label: "Reviews", icon: "Ã¢Ëœâ€¦" },
-  { key: "staff", label: "Staff Team", icon: "Ã¢â€”â€°" },
+  { key: "overview", label: "Overview", icon: "-”Ë†" },
+  { key: "products", label: "Products", icon: "-“Â¦" },
+  { key: "media", label: "Media Library", icon: "-“Â§" },
+  { key: "categories", label: "Categories", icon: "-“Â¤" },
+  { key: "orders", label: "Orders", icon: "-Å¾" },
+  { key: "coupons", label: "Coupons", icon: "-žâ€¦" },
+  { key: "reviews", label: "Reviews", icon: "-â€¦" },
+  { key: "staff", label: "Staff Team", icon: "-”â€°" },
   { key: "activity", label: "Activity Log", icon: "clock" },
   { key: "backups", label: "Backups", icon: "archive" },
-  { key: "home", label: "Homepage Settings", icon: "Ã¢Å’â€š" },
-  { key: "banner", label: "Hero Banner", icon: "Ã¢â€“Â°" },
-  { key: "menu", label: "Menu Builder", icon: "Ã¢ËœÂ°" },
-  { key: "marketing", label: "Pixels & Chat", icon: "Ã¢Â¬Â¡" },
-  { key: "features", label: "Store Features", icon: "Ã¢Å â€¢" },
-  { key: "payments", label: "Payments", icon: "Ã‚Â¢" },
-  { key: "delivery", label: "Delivery", icon: "Ã¢â€”Â«" },
-  { key: "checkout", label: "Checkout Form", icon: "Ã¢â€“Â¤" },
-  { key: "storage", label: "Storage", icon: "Ã¢â€“Â£" },
+  { key: "home", label: "Homepage Settings", icon: "-â€š" },
+  { key: "banner", label: "Hero Banner", icon: "-“Â°" },
+  { key: "menu", label: "Menu Builder", icon: "-Â°" },
+  { key: "marketing", label: "Pixels & Chat", icon: "-Â¡" },
+  { key: "features", label: "Store Features", icon: "-â€¢" },
+  { key: "payments", label: "Payments", icon: "-" },
+  { key: "delivery", label: "Delivery", icon: "-”Â«" },
+  { key: "checkout", label: "Checkout Form", icon: "-“Â¤" },
+  { key: "storage", label: "Storage", icon: "-“Â£" },
 ];
 
 const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { label?: string; items: NavigationTarget[] }[] }[] = [
   { id: "reports", label: "Reports", icon: "chart", subsections: [{ items: ["reports"] }] },
-  { id: "home", label: "Home", icon: "Ã¢â€”Ë†", subsections: [{ items: ["overview"] }] },
-  { id: "orders", label: "Orders", icon: "Ã¢Å Å¾", subsections: [{ items: ["orders", "incomplete-checkouts", "reviews"] }] },
-  { id: "products", label: "Products", icon: "Ã¢â€“Â¦", subsections: [{ items: ["products", "categories", "media", "coupons"] }] },
-  { id: "design", label: "Store Design", icon: "Ã¢Å’â€š", subsections: [{ items: ["home", "banner", "menu"] }] },
-  { id: "marketing", label: "Marketing", icon: "Ã¢Â¬Â¡", subsections: [{ items: ["marketing"] }] },
-  { id: "settings", label: "Settings", icon: "Ã¢Å¡â„¢", subsections: [
+  { id: "home", label: "Home", icon: "-”Ë†", subsections: [{ items: ["overview"] }] },
+  { id: "orders", label: "Orders", icon: "-Å¾", subsections: [{ items: ["orders", "incomplete-checkouts", "reviews"] }] },
+  { id: "products", label: "Products", icon: "-“Â¦", subsections: [{ items: ["products", "categories", "media", "coupons"] }] },
+  { id: "design", label: "Store Design", icon: "-â€š", subsections: [{ items: ["home", "banner", "menu"] }] },
+  { id: "marketing", label: "Marketing", icon: "-Â¡", subsections: [{ items: ["marketing"] }] },
+  { id: "settings", label: "Settings", icon: "-â„¢", subsections: [
     { label: "General", items: ["features", "checkout"] },
     { label: "Delivery & Payments", items: ["delivery", "payments"] },
     { label: "System", items: ["storage", "backups", "staff", "activity"] },
@@ -604,7 +604,7 @@ export function AdminPanel() {
 
           <form onSubmit={login} className="flex flex-col gap-4">
             <Input labelPlacement="outside" isRequired name="email" type="email" label="Admin email" placeholder="admin@store.com" />
-            <Input labelPlacement="outside" isRequired name="password" type={showPassword ? "text" : "password"} label="Password" placeholder="Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢"
+            <Input labelPlacement="outside" isRequired name="password" type={showPassword ? "text" : "password"} label="Password" placeholder="-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢"
               endContent={
                 <button type="button" aria-label="Toggle password visibility" onClick={() => setShowPassword((v) => !v)} className="cursor-pointer text-gray-400 hover:text-primary transition-colors">
                   {showPassword ? <FiEyeOff size={16} /> : <FiEye size={16} />}
@@ -718,8 +718,8 @@ export function AdminPanel() {
           </div>
         </div>
 
-        {selectedGlobalResult && <div role="dialog" aria-modal="true" aria-label={`${selectedGlobalResult.type} result`} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedGlobalResult(null); }}><section className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-[#151522]"><div className="mb-3 flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase text-primary">{selectedGlobalResult.type}</p><h2 className="text-lg font-bold text-gray-900 dark:text-white">{selectedGlobalResult.title}</h2></div><button type="button" onClick={() => setSelectedGlobalResult(null)} className="min-h-11 min-w-11 rounded-lg border dark:border-white/10" aria-label="Close search result">Ãƒâ€”</button></div><p className="break-words text-sm text-gray-600 dark:text-slate-300">{selectedGlobalResult.subtitle}</p><p className="mt-3 break-all text-xs text-gray-400">{selectedGlobalResult.id}</p><button type="button" onClick={() => { if (selectedGlobalResult.type === "order") { setOpenOrderId(selectedGlobalResult.id); navigateTo("orders"); } else if (selectedGlobalResult.type === "product") navigateTo("products"); setSelectedGlobalResult(null); }} className="mt-4 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-white">{"Open"}</button></section></div>}
-        {globalSearchOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/50 p-3 pt-20 md:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setGlobalSearchOpen(false); }}><section role="dialog" aria-modal="true" aria-label="Admin search" className="w-full max-w-lg rounded-2xl bg-white p-3 shadow-xl dark:bg-[#151522]"><div className="flex gap-2"><input autoFocus type="search" aria-label={tr("Search")} value={globalQuery} onChange={(event) => setGlobalQuery(event.target.value)} placeholder={"Search orders, products, customers"} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><button type="button" aria-label="Close admin search" className="min-h-11 min-w-11 rounded-xl border dark:border-white/10" onClick={() => setGlobalSearchOpen(false)}>Ãƒâ€”</button></div><div className="mt-2 max-h-[65vh] overflow-y-auto">{globalResults.map((item) => <button key={`${item.type}:${item.id}`} type="button" onClick={() => { setSelectedGlobalResult(item); setGlobalSearchOpen(false); }} className="flex min-h-14 w-full flex-col items-start justify-center rounded-lg px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-white/8"><span className="text-xs font-bold uppercase text-primary">{item.type}</span><span className="text-sm font-semibold">{item.title}</span><span className="text-xs text-gray-500">{item.subtitle}</span></button>)}</div></section></div>}
+        {selectedGlobalResult && <div role="dialog" aria-modal="true" aria-label={`${selectedGlobalResult.type} result`} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedGlobalResult(null); }}><section className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:bg-[#151522]"><div className="mb-3 flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase text-primary">{selectedGlobalResult.type}</p><h2 className="text-lg font-bold text-gray-900 dark:text-white">{selectedGlobalResult.title}</h2></div><button type="button" onClick={() => setSelectedGlobalResult(null)} className="min-h-11 min-w-11 rounded-lg border dark:border-white/10" aria-label="Close search result">-”</button></div><p className="break-words text-sm text-gray-600 dark:text-slate-300">{selectedGlobalResult.subtitle}</p><p className="mt-3 break-all text-xs text-gray-400">{selectedGlobalResult.id}</p><button type="button" onClick={() => { if (selectedGlobalResult.type === "order") { setOpenOrderId(selectedGlobalResult.id); navigateTo("orders"); } else if (selectedGlobalResult.type === "product") navigateTo("products"); setSelectedGlobalResult(null); }} className="mt-4 min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-white">{"Open"}</button></section></div>}
+        {globalSearchOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/50 p-3 pt-20 md:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setGlobalSearchOpen(false); }}><section role="dialog" aria-modal="true" aria-label="Admin search" className="w-full max-w-lg rounded-2xl bg-white p-3 shadow-xl dark:bg-[#151522]"><div className="flex gap-2"><input autoFocus type="search" aria-label={tr("Search")} value={globalQuery} onChange={(event) => setGlobalQuery(event.target.value)} placeholder={"Search orders, products, customers"} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><button type="button" aria-label="Close admin search" className="min-h-11 min-w-11 rounded-xl border dark:border-white/10" onClick={() => setGlobalSearchOpen(false)}>-”</button></div><div className="mt-2 max-h-[65vh] overflow-y-auto">{globalResults.map((item) => <button key={`${item.type}:${item.id}`} type="button" onClick={() => { setSelectedGlobalResult(item); setGlobalSearchOpen(false); }} className="flex min-h-14 w-full flex-col items-start justify-center rounded-lg px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-white/8"><span className="text-xs font-bold uppercase text-primary">{item.type}</span><span className="text-sm font-semibold">{item.title}</span><span className="text-xs text-gray-500">{item.subtitle}</span></button>)}</div></section></div>}
 
         {/* CONTENT */}
         <div onInputCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} onChangeCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} className="flex-1 overflow-y-auto p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-6">
@@ -1003,10 +1003,10 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">{([ ["Today", 0], ["Yesterday", 1], ["Last 7 days", 7], ["This month", 30] ] as const).map(([label, days]) => <Button key={label} size="sm" className="min-h-11 w-full sm:w-auto" variant="flat" onPress={() => { const now = new Date(); if (days === 30) { now.setDate(1); setOverviewPreset("month"); } else if (days === 1) { now.setDate(now.getDate() - 1); setOverviewPreset("yesterday"); } else if (days === 7) { now.setDate(now.getDate() - 6); setOverviewPreset("7days"); } else setOverviewPreset("today"); setSelectedDate(now.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })); setActiveMetric(null); }}>{label}</Button>)}</div>
         </div>
       </section>
-        {activeMetric && activeCard && <div className="fixed inset-0 z-[100] flex items-end bg-black/55 sm:items-center sm:justify-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveMetric(null); }}><div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="overview-list-title" className="flex h-[96dvh] max-h-[96dvh] w-full max-w-[900px] flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-[#11111a] sm:h-[85vh] sm:max-h-[85vh] sm:rounded-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/8"><div className="min-w-0"><h4 id="overview-list-title" className="text-base font-bold text-gray-900 dark:text-white">{activeCard.label}</h4><p className="text-xs text-slate-600 dark:text-slate-400">{listRange === "all" ? "All dates" : listRange === "custom" ? `${listFrom || "Any date"} Ã¢â‚¬â€ ${listTo || "Any date"}` : listRange === "today" ? "Today" : listRange === "yesterday" ? "Yesterday" : "Last 7 days"}</p></div><button type="button" aria-label="Close order list" onClick={() => setActiveMetric(null)} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-white dark:hover:bg-white/10"><FiX size={20} /></button><div className="flex w-full min-w-0 flex-wrap items-center gap-2"><select aria-label="List date preset" value={listRange} onChange={e=>setListRange(e.target.value)} className="min-h-11 max-w-full rounded-lg border px-3 text-sm"><option value="all">All dates</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7days">Last 7 days</option><option value="custom">Custom From-To</option></select>{listRange === "custom" && <><input aria-label="From date" type="date" value={listFrom} onChange={e=>setListFrom(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"/><input aria-label="To date" type="date" value={listTo} onChange={e=>setListTo(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"/></>}<span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{listLoading ? "Loading..." : `${listData?.count ?? 0} ${activeMetric === "PRODUCTS" ? "products" : (activeMetric === "INCOMPLETE" || activeMetric === "TODO_INCOMPLETE") ? "checkouts" : "orders"} Ã¢â‚¬Â¢ ${money(listData?.amount ?? 0)}`}</span></div></div><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {listLoading ? <div className="grid min-h-48 place-items-center text-sm text-gray-500">Loading orders...</div> : listError ? <div role="alert" className="grid min-h-48 place-items-center text-sm text-rose-600">{listError}</div> : (activeMetric === "INCOMPLETE" || activeMetric === "TODO_INCOMPLETE") ? listData?.checkouts?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.checkouts.map((checkout) => { const wa = bdWa(checkout.phone); return <div key={checkout.sessionId} className="grid gap-2 px-4 py-4 text-sm sm:grid-cols-4"><div><p className="font-semibold">{checkout.name || "Guest"}</p><p className="text-xs text-gray-500">{checkout.phone || checkout.email || "No contact details"}</p><div className="mt-2 flex gap-2">{checkout.phone && <a className="inline-flex min-h-11 items-center rounded-lg bg-primary px-3 text-white" href={`tel:${checkout.phone}`}>Call</a>}{wa && <a className="inline-flex min-h-11 items-center rounded-lg bg-emerald-600 px-3 text-white" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}</div></div><p className="text-gray-500">{checkout.address || "No address provided"}</p><p className="text-gray-500">{(checkout.items || []).map(item => item.name + " x " + item.qty).join(", ")}</p><p className="font-bold">{money(Number(checkout.total))}</p></div>; })}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching checkouts</p> : activeMetric === "PRODUCTS" ? listData?.products?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.products.map(product => <div key={product.id} className="flex min-h-16 items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="truncate font-semibold">{product.name}</p><p className="text-xs text-gray-500">{product.sku || "No SKU"} Ã‚Â· {product.isActive ? "Active" : "Inactive"} Ã‚Â· Stock {product.stock}</p></div><b className="shrink-0">{money(product.price)}</b></div>)}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No products in the catalog.</p> : metricOrders.length ? <><div className="divide-y divide-gray-100 dark:divide-white/6 md:hidden">{metricOrders.map(order => <article key={order.id} className="space-y-3 px-4 py-4"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono font-bold text-primary">#{order.id.slice(0, 8)}</p><p className="truncate font-semibold">{order.shippingDetails?.name || "Guest"}</p><a className="block min-h-11 content-center text-sm text-primary" href={"tel:" + (order.shippingDetails?.phone || "")}>{order.shippingDetails?.phone || "No phone"}</a></div><div className="shrink-0 text-right"><p className="font-bold">{money(order.totalAmount)}</p><p className="text-xs">{order.paymentStatus}</p></div></div><p className="text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</p><Select aria-label={"Change status for order " + order.id.slice(0, 8)} size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-h-11 w-full">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select><div className="grid grid-cols-2 gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></article>)}</div><div className="hidden overflow-auto md:block"><table className="w-full min-w-[850px] text-left text-sm"><thead className="sticky top-0 bg-gray-50 text-[10px] uppercase text-gray-500 dark:bg-[#191923]"><tr>{["Order", "Customer", "Date", "Total", "Payment", "Status", "Actions"].map(h => <th key={h} className="px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 dark:divide-white/6">{metricOrders.map(order => <tr key={order.id}><td className="px-3 py-3 font-mono font-bold text-primary">#{order.id.slice(0, 8)}</td><td className="px-3 py-3"><b className="block">{order.shippingDetails?.name || "Guest"}</b><span className="text-xs text-gray-500">{order.shippingDetails?.phone}</span></td><td className="whitespace-nowrap px-3 py-3 text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</td><td className="px-3 py-3 font-bold">{money(order.totalAmount)}</td><td className="px-3 py-3">{order.paymentStatus}</td><td className="px-3 py-3"><Select aria-label={"Change status for order " + order.id.slice(0, 8)} size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-w-36">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select></td><td className="px-3 py-3"><div className="flex items-center gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></td></tr>)}</tbody></table></div></> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching orders</p>}
+        {activeMetric && activeCard && <div className="fixed inset-0 z-[100] flex items-end bg-black/55 sm:items-center sm:justify-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveMetric(null); }}><div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="overview-list-title" className="flex h-[96dvh] max-h-[96dvh] w-full max-w-[900px] flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-[#11111a] sm:h-[85vh] sm:max-h-[85vh] sm:rounded-2xl"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/8"><div className="min-w-0"><h4 id="overview-list-title" className="text-base font-bold text-gray-900 dark:text-white">{activeCard.label}</h4><p className="text-xs text-slate-600 dark:text-slate-400">{listRange === "all" ? "All dates" : listRange === "custom" ? `${listFrom || "Any date"} -¬â€ ${listTo || "Any date"}` : listRange === "today" ? "Today" : listRange === "yesterday" ? "Yesterday" : "Last 7 days"}</p></div><button type="button" aria-label="Close order list" onClick={() => setActiveMetric(null)} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-white dark:hover:bg-white/10"><FiX size={20} /></button><div className="flex w-full min-w-0 flex-wrap items-center gap-2"><select aria-label="List date preset" value={listRange} onChange={e=>setListRange(e.target.value)} className="min-h-11 max-w-full rounded-lg border px-3 text-sm"><option value="all">All dates</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="7days">Last 7 days</option><option value="custom">Custom From-To</option></select>{listRange === "custom" && <><input aria-label="From date" type="date" value={listFrom} onChange={e=>setListFrom(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"/><input aria-label="To date" type="date" value={listTo} onChange={e=>setListTo(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"/></>}<span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{listLoading ? "Loading..." : `${listData?.count ?? 0} ${activeMetric === "PRODUCTS" ? "products" : (activeMetric === "INCOMPLETE" || activeMetric === "TODO_INCOMPLETE") ? "checkouts" : "orders"} -¬Â¢ ${money(listData?.amount ?? 0)}`}</span></div></div><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {listLoading ? <div className="grid min-h-48 place-items-center text-sm text-gray-500">Loading orders...</div> : listError ? <div role="alert" className="grid min-h-48 place-items-center text-sm text-rose-600">{listError}</div> : (activeMetric === "INCOMPLETE" || activeMetric === "TODO_INCOMPLETE") ? listData?.checkouts?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.checkouts.map((checkout) => { const wa = bdWa(checkout.phone); return <div key={checkout.sessionId} className="grid gap-2 px-4 py-4 text-sm sm:grid-cols-4"><div><p className="font-semibold">{checkout.name || "Guest"}</p><p className="text-xs text-gray-500">{checkout.phone || checkout.email || "No contact details"}</p><div className="mt-2 flex gap-2">{checkout.phone && <a className="inline-flex min-h-11 items-center rounded-lg bg-primary px-3 text-white" href={`tel:${checkout.phone}`}>Call</a>}{wa && <a className="inline-flex min-h-11 items-center rounded-lg bg-emerald-600 px-3 text-white" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}</div></div><p className="text-gray-500">{checkout.address || "No address provided"}</p><p className="text-gray-500">{(checkout.items || []).map(item => item.name + " x " + item.qty).join(", ")}</p><p className="font-bold">{money(Number(checkout.total))}</p></div>; })}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching checkouts</p> : activeMetric === "PRODUCTS" ? listData?.products?.length ? <div className="divide-y divide-gray-100 dark:divide-white/6">{listData.products.map(product => <div key={product.id} className="flex min-h-16 items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="truncate font-semibold">{product.name}</p><p className="text-xs text-gray-500">{product.sku || "No SKU"} - {product.isActive ? "Active" : "Inactive"} - Stock {product.stock}</p></div><b className="shrink-0">{money(product.price)}</b></div>)}</div> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No products in the catalog.</p> : metricOrders.length ? <><div className="divide-y divide-gray-100 dark:divide-white/6 md:hidden">{metricOrders.map(order => <article key={order.id} className="space-y-3 px-4 py-4"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono font-bold text-primary">#{order.id.slice(0, 8)}</p><p className="truncate font-semibold">{order.shippingDetails?.name || "Guest"}</p><a className="block min-h-11 content-center text-sm text-primary" href={"tel:" + (order.shippingDetails?.phone || "")}>{order.shippingDetails?.phone || "No phone"}</a></div><div className="shrink-0 text-right"><p className="font-bold">{money(order.totalAmount)}</p><p className="text-xs">{order.paymentStatus}</p></div></div><p className="text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</p><Select aria-label={"Change status for order " + order.id.slice(0, 8)} size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-h-11 w-full">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select><div className="grid grid-cols-2 gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></article>)}</div><div className="hidden overflow-auto md:block"><table className="w-full min-w-[850px] text-left text-sm"><thead className="sticky top-0 bg-gray-50 text-[10px] uppercase text-gray-500 dark:bg-[#191923]"><tr>{["Order", "Customer", "Date", "Total", "Payment", "Status", "Actions"].map(h => <th key={h} className="px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 dark:divide-white/6">{metricOrders.map(order => <tr key={order.id}><td className="px-3 py-3 font-mono font-bold text-primary">#{order.id.slice(0, 8)}</td><td className="px-3 py-3"><b className="block">{order.shippingDetails?.name || "Guest"}</b><span className="text-xs text-gray-500">{order.shippingDetails?.phone}</span></td><td className="whitespace-nowrap px-3 py-3 text-xs text-gray-500">{new Date(order.createdAt).toLocaleString()}</td><td className="px-3 py-3 font-bold">{money(order.totalAmount)}</td><td className="px-3 py-3">{order.paymentStatus}</td><td className="px-3 py-3"><Select aria-label={"Change status for order " + order.id.slice(0, 8)} size="sm" selectedKeys={[order.status]} onChange={e => updateOrderStatus(order.id, e.target.value, order.paymentStatus)} className="min-w-36">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "DELIVERED", "CANCELLED"].map(status => <SelectItem key={status}>{STATUS_LABEL[status] || status}</SelectItem>)}</Select></td><td className="px-3 py-3"><div className="flex items-center gap-2"><Button size="sm" className="min-h-11" isDisabled={order.paymentStatus === "PAID"} onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>{order.paymentStatus === "PAID" ? "Paid" : "Mark Paid"}</Button><Button size="sm" variant="light" className="min-h-11" onPress={() => { setActiveMetric(null); onOpenOrder(order.id); }}>Open order</Button></div></td></tr>)}</tbody></table></div></> : <p className="grid min-h-48 place-items-center text-sm text-gray-500">No matching orders</p>}
         </div></div></div>}
-      <div className="order-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4"><p className="text-xs text-gray-400">Delivered COD outstanding</p><p className="mt-1 text-xl font-bold">{money(data?.codOutstanding.amount ?? 0)}</p><p className="text-[11px] text-gray-400">{data?.codOutstanding.count ?? 0} delivered unpaid orders</p></div><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4 flex items-center justify-between"><div><p className="text-xs text-gray-400">Steadfast balance</p><p className="mt-1 text-xl font-bold">{sfBalance === null ? "Ã¢â‚¬â€" : sfBalanceVisible ? money(sfBalance) : "Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢"}</p></div><div className="flex items-center gap-1"><Button size="sm" variant="flat" onPress={loadSfBalance}>Refresh</Button><Button isIconOnly size="sm" variant="light" aria-label={sfBalanceVisible ? "Hide Steadfast balance" : "Show Steadfast balance"} title={sfBalanceVisible ? "Hide balance" : "Show balance"} onPress={()=>setSfBalanceVisible((visible)=>!visible)} className="min-w-9 text-gray-600 dark:text-slate-300"><span className="flex items-center justify-center">{sfBalanceVisible ? <FiEyeOff size={16} strokeWidth={2.5} /> : <FiEye size={16} strokeWidth={2.5} />}</span></Button></div></div></div>
+      <div className="order-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4"><p className="text-xs text-gray-400">Delivered COD outstanding</p><p className="mt-1 text-xl font-bold">{money(data?.codOutstanding.amount ?? 0)}</p><p className="text-[11px] text-gray-400">{data?.codOutstanding.count ?? 0} delivered unpaid orders</p></div><div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-4 flex items-center justify-between"><div><p className="text-xs text-gray-400">Steadfast balance</p><p className="mt-1 text-xl font-bold">{sfBalance === null ? "-¬â€" : sfBalanceVisible ? money(sfBalance) : "-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢"}</p></div><div className="flex items-center gap-1"><Button size="sm" variant="flat" onPress={loadSfBalance}>Refresh</Button><Button isIconOnly size="sm" variant="light" aria-label={sfBalanceVisible ? "Hide Steadfast balance" : "Show Steadfast balance"} title={sfBalanceVisible ? "Hide balance" : "Show balance"} onPress={()=>setSfBalanceVisible((visible)=>!visible)} className="min-w-9 text-gray-600 dark:text-slate-300"><span className="flex items-center justify-center">{sfBalanceVisible ? <FiEyeOff size={16} strokeWidth={2.5} /> : <FiEye size={16} strokeWidth={2.5} />}</span></Button></div></div></div>
       <div className="order-5 grid w-full grid-cols-1 gap-4">
         <div className="w-full min-w-0 rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5"><div className="flex flex-wrap justify-between items-center gap-2 mb-4"><h3 className="font-bold text-gray-900 dark:text-white">{salesMode === "paid" ? "Paid sales trend" : "All orders (Gross)"}</h3><div className="flex flex-wrap gap-1"><Button size="sm" className="min-h-11" variant={salesMode === "paid" ? "flat" : "light"} onPress={() => setSalesMode("paid")}>Paid</Button><Button size="sm" className="min-h-11" variant={salesMode === "gross" ? "flat" : "light"} onPress={() => setSalesMode("gross")}>Gross</Button></div></div>{!daily.some((d) => d.value > 0) ? <p className="grid min-h-12 place-items-center text-center text-xs text-gray-500">{salesMode === "paid" ? "No paid sales in this range" : "No orders in this range"}</p> : <><div className="flex h-36 items-end gap-1">{daily.map((d, i) => <div key={i} title={`${d.label}: ${money(d.value)}`} className={`flex-1 rounded-t ${d.value ? "bg-primary/70 hover:bg-primary" : "bg-gray-200 dark:bg-white/10"}`} style={{ height: `${Math.max(3, d.value / maxDaily * 100)}%` }} />)}</div><div className="mt-2 flex justify-between text-[10px] text-gray-400"><span>{daily[0]?.label}</span><span>{daily.at(-1)?.label}</span></div></>}</div>
 
@@ -1286,11 +1286,11 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
           <span className="rounded bg-primary/10 px-2 py-1 text-[0.7rem] font-semibold text-primary">Category</span>
         )}
         <div className="flex items-center gap-0.5">
-          <button type="button" title="Indent (sub)" onClick={() => indent(n.id, 1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">Ã¢â€ â€™</button>
-          <button type="button" title="Outdent" onClick={() => indent(n.id, -1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">Ã¢â€ Â</button>
-          <button type="button" title="Move up" onClick={() => move(n.id, -1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">Ã¢â€ â€˜</button>
-          <button type="button" title="Move down" onClick={() => move(n.id, 1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">Ã¢â€ â€œ</button>
-          <button type="button" title="Delete" onClick={() => removeItem(n.id)} className="icon-square-btn w-7 h-7 rounded-md bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white text-xs font-bold">Ãƒâ€”</button>
+          <button type="button" title="Indent (sub)" onClick={() => indent(n.id, 1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">- â€™</button>
+          <button type="button" title="Outdent" onClick={() => indent(n.id, -1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">- Â</button>
+          <button type="button" title="Move up" onClick={() => move(n.id, -1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">- â€˜</button>
+          <button type="button" title="Move down" onClick={() => move(n.id, 1)} className="icon-square-btn w-7 h-7 rounded-md bg-gray-100 dark:bg-white/5 text-gray-500 hover:bg-primary/10 hover:text-primary text-xs font-bold">- â€œ</button>
+          <button type="button" title="Delete" onClick={() => removeItem(n.id)} className="icon-square-btn w-7 h-7 rounded-md bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white text-xs font-bold">-”</button>
         </div>
       </div>
       {n.children.length > 0 && <ul className="mt-1 space-y-1">{n.children.map((c) => renderItem(c, depth + 1))}</ul>}
@@ -1346,7 +1346,7 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
         <>
           {!hasSavedMenu && (
             <p className="text-xs text-gray-400 dark:text-slate-500">
-              Ã Â¦Â¨Ã Â§â€¹Ã Â¦Å¸: Ã Â¦â€¢Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¾Ã Â¦Å¸Ã Â¦Â¾Ã Â¦â€”Ã Â¦Â°Ã Â¦Â¿ Ã Â¦Â¬Ã Â¦Â¾ Ã Â¦Â¸Ã Â¦Â¾Ã Â¦Â¬-Ã Â¦â€¢Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¾Ã Â¦Å¸Ã Â¦Â¾Ã Â¦â€”Ã Â¦Â°Ã Â¦Â¿Ã Â¦Â¤Ã Â§â€¡ Ã Â¦â€¢Ã Â§ÂÃ Â¦Â²Ã Â¦Â¿Ã Â¦â€¢ Ã Â¦â€¢Ã Â¦Â°Ã Â¦Â²Ã Â§â€¡ Ã Â¦Â¸Ã Â§â€¡Ã Â¦Å¸Ã Â¦Â¿ Ã Â¦Â¸Ã Â¦Â¿Ã Â¦Â²Ã Â§â€¡Ã Â¦â€¢Ã Â§ÂÃ Â¦Å¸ Ã Â¦Â¹Ã Â¦Â¬Ã Â§â€¡ (Ã Â¦Å¸Ã Â¦Â¿Ã Â¦â€¢ Ã Â¦Â¨Ã Â§Å¸)Ã Â¥Â¤ Ã Â¦ÂªÃ Â¦Â°Ã Â¦Â¿Ã Â¦Â¬Ã Â¦Â°Ã Â§ÂÃ Â¦Â¤Ã Â¦Â¨ Ã Â¦Â¶Ã Â§â€¡Ã Â¦Â·Ã Â§â€¡ Save Menu-Ã Â¦Â¤Ã Â§â€¡ Ã Â¦â€¢Ã Â§ÂÃ Â¦Â²Ã Â¦Â¿Ã Â¦â€¢ Ã Â¦â€¢Ã Â¦Â°Ã Â§ÂÃ Â¦Â¨Ã Â¥Â¤
+              -Â¨-â€¹-Å¸: -â€¢-Â-Â¯-Â¾-Å¸-Â¾-â€”-Â°-Â¿ -Â¬-Â¾ -Â¸-Â¾-Â¬--â€¢-Â-Â¯-Â¾-Å¸-Â¾-â€”-Â°-Â¿-Â¤-â€¡ -â€¢-Â-Â²-Â¿-â€¢ -â€¢-Â°-Â²-â€¡ -Â¸-â€¡-Å¸-Â¿ -Â¸-Â¿-Â²-â€¡-â€¢-Â-Å¸ -Â¹-Â¬-â€¡ (-Å¸-Â¿-â€¢ -Â¨-Å¸)-Â¤ -Âª-Â°-Â¿-Â¬-Â°-Â-Â¤-Â¨ -Â¶-â€¡-Â·-â€¡ Save Menu--Â¤-â€¡ -â€¢-Â-Â²-Â¿-â€¢ -â€¢-Â°-Â-Â¨-Â¤
             </p>
           )}
           <ul className="space-y-1">{items.map((n) => renderItem(n, 0))}</ul>
@@ -1357,7 +1357,7 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
         <Button color="primary" onPress={saveMenu} isLoading={saving} className="font-bold">
           Save Menu
         </Button>
-        <span className="text-xs text-gray-400">Use Ã¢â€ â€™ to nest an item under the one above it.</span>
+        <span className="text-xs text-gray-400">Use - â€™ to nest an item under the one above it.</span>
       </div>
     </div>
   );
@@ -1706,7 +1706,7 @@ function AdminProducts({ token }: { token: string }) {
   function generateVariationsFromAttributes() {
     const validAttrs = attributes.filter((a) => a.name.trim() && a.values.some((v) => v.value.trim()));
     if (validAttrs.length < 1) {
-      toast.error("Add attributes with values first (e.g. Color Ã¢â€ â€™ Black, White)");
+      toast.error("Add attributes with values first (e.g. Color - â€™ Black, White)");
       return;
     }
     setGenerating(true);
@@ -1939,7 +1939,7 @@ function AdminProducts({ token }: { token: string }) {
       const response = await api(url, token, { method, body: JSON.stringify(body) });
       const data = await response.json();
       if (!response.ok) {
-        const detail = Array.isArray(data.details) ? ` Ã¢â‚¬â€ ${data.details.join(", ")}` : "";
+        const detail = Array.isArray(data.details) ? ` -¬â€ ${data.details.join(", ")}` : "";
         throw new Error(data.error + detail);
       }
       toast.success(saveAsDraft ? "Product saved as draft" : editingProduct ? "Product updated!" : "Product published!");
@@ -2023,7 +2023,7 @@ function AdminProducts({ token }: { token: string }) {
                   : "text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-300"
               }`}
             >
-              {t === "list" ? "Product List" : (editingProduct ? "Ã¢â€ Â Back to List" : "+ Add Product")}
+              {t === "list" ? "Product List" : (editingProduct ? "- Â Back to List" : "+ Add Product")}
             </button>
           ))}
         </div>
@@ -2050,7 +2050,7 @@ function AdminProducts({ token }: { token: string }) {
               <option value="">All categories ({products.length})</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.parentId ? `Ã¢â€ Â³ ${c.name}` : c.name} ({products.filter((p) => p.categoryId === c.id || p.categoryLinks?.some((link) => link.categoryId === c.id)).length})
+                  {c.parentId ? `- Â³ ${c.name}` : c.name} ({products.filter((p) => p.categoryId === c.id || p.categoryLinks?.some((link) => link.categoryId === c.id)).length})
                 </option>
               ))}
             </select>
@@ -2077,7 +2077,7 @@ function AdminProducts({ token }: { token: string }) {
             <div className="sticky top-0 z-20 -mx-2 rounded-xl bg-white/95 p-2 backdrop-blur dark:bg-[#11111a]/95 md:static md:bg-transparent md:p-0">
               <div className="mb-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} onClick={() => setFormStep(index + 1)} className={`min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
               <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
-              <p className="mt-1 text-right text-[10px] text-gray-500">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} Ã‚Â· data stays as you move between steps</p>
+              <p className="mt-1 text-right text-[10px] text-gray-500">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} - data stays as you move between steps</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div id="product-field-name" className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
@@ -2093,7 +2093,7 @@ function AdminProducts({ token }: { token: string }) {
                 description="Choose every category where this product should appear."
               >
                 {categoryOptions(categories).map((category) => (
-                  <SelectItem key={category.id}>{category.parentId ? `Ã¢â€ Â³  ${category.name}` : category.name}</SelectItem>
+                  <SelectItem key={category.id}>{category.parentId ? `- Â³  ${category.name}` : category.name}</SelectItem>
                 ))}
               </Select>
               {productErrors.category && <p className="text-xs text-rose-600">{productErrors.category}</p>}
@@ -2120,25 +2120,25 @@ function AdminProducts({ token }: { token: string }) {
 
             <div className={formStep === 5 ? "space-y-4" : "hidden md:block md:space-y-4"}>
       <RichTextEditor name="description" label="Short Description" placeholder="One or two crisp sentences for cards, search and quick glance..." defaultValue={(editingProduct ?? copySource)?.description ?? ""} />
-              <RichTextEditor name="longDescription" label="Long Description (Full Details)" placeholder="Extended description for the product page Ã¢â‚¬â€ materials, care, shipping, what's in the box..." defaultValue={(editingProduct ?? copySource)?.longDescription ?? ""} />
-            <div className="rounded-xl border border-gray-200 p-3 dark:border-white/10"><button type="button" onClick={() => setAdvancedOpen((open) => !open)} className="min-h-11 font-semibold">{advancedOpen ? "Ã¢Ë†â€™" : "+"} Advanced Ã‚Â· SKU, weight and SEO</button>{advancedOpen && <div className="grid gap-3 pt-2 sm:grid-cols-2"><input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="Product SKU" aria-label="Product SKU" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><input type="number" min="0" step="0.001" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="Weight (kg)" aria-label="Weight (kg)" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><Input labelPlacement="outside" label="SEO title" value={seoTitle} onValueChange={setSeoTitle}/><Textarea label="SEO description" value={seoDescription} onValueChange={setSeoDescription}/></div>}</div>
+              <RichTextEditor name="longDescription" label="Long Description (Full Details)" placeholder="Extended description for the product page -¬â€ materials, care, shipping, what's in the box..." defaultValue={(editingProduct ?? copySource)?.longDescription ?? ""} />
+            <div className="rounded-xl border border-gray-200 p-3 dark:border-white/10"><button type="button" onClick={() => setAdvancedOpen((open) => !open)} className="min-h-11 font-semibold">{advancedOpen ? "-â€™" : "+"} Advanced - SKU, weight and SEO</button>{advancedOpen && <div className="grid gap-3 pt-2 sm:grid-cols-2"><input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="Product SKU" aria-label="Product SKU" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><input type="number" min="0" step="0.001" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="Weight (kg)" aria-label="Weight (kg)" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><Input labelPlacement="outside" label="SEO title" value={seoTitle} onValueChange={setSeoTitle}/><Textarea label="SEO description" value={seoDescription} onValueChange={setSeoDescription}/></div>}</div>
             </div>
 
             <div id="product-field-images" className={formStep === 2 ? "" : "hidden md:block"}>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-gray-700 dark:text-slate-200">Product Images &amp; Gallery</span>
-                <span className="text-[10px] text-gray-400 dark:text-slate-500">Ã¢Ëœâ€¦ = Featured (shown on cards &amp; default)</span>
+                <span className="text-[10px] text-gray-400 dark:text-slate-500">-â€¦ = Featured (shown on cards &amp; default)</span>
               </div>
 
               <label className="border-2 border-dashed border-gray-200 dark:border-white/10 rounded-2xl p-6 text-center hover:border-primary/50 transition-colors cursor-pointer flex flex-col items-center gap-2">
-                <span className="text-2xl">Ã°Å¸â€“Â¼Ã¯Â¸Â</span>
+                <span className="text-2xl">-â€“Â¼-Â</span>
                 <span className="text-sm text-gray-500 dark:text-slate-400">
                   {uploading ? "Uploading..." : "Drop images here or click to upload (multiple allowed)"}
                 </span>
                 <input type="file" accept="image/*" multiple onChange={pickImages} hidden />
               </label>
               <label className="mt-2 flex min-h-11 items-center justify-center rounded-xl border px-3 text-xs font-semibold sm:hidden">Take photo<input type="file" accept="image/*" capture="environment" onChange={pickImages} className="sr-only" aria-label="Take a product photo" /></label>
-              {uploading && <div role="status" className="mt-2 text-xs text-primary">Compressing and uploadingÃ¢â‚¬Â¦ {uploadProgress}%</div>}
+              {uploading && <div role="status" className="mt-2 text-xs text-primary">Compressing and uploading-¬Â¦ {uploadProgress}%</div>}
 
               <button type="button" onClick={openMediaPicker} className="mt-3 h-10 w-full rounded-xl border border-primary/20 bg-primary/5 px-4 text-sm font-semibold text-primary transition hover:bg-primary/10 sm:w-auto">
                 {mediaPickerOpen ? "Hide image library" : "Choose from existing images"}
@@ -2238,7 +2238,7 @@ function AdminProducts({ token }: { token: string }) {
                 <input
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
-                  placeholder="Product SKU (e.g. SHIRT-01) Ã¢â‚¬â€ basis for generated variation SKUs"
+                  placeholder="Product SKU (e.g. SHIRT-01) -¬â€ basis for generated variation SKUs"
                   className={`${productType === "VARIABLE" ? "" : "hidden"} text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 h-9 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400`}
                 />
               </div>
@@ -2318,7 +2318,7 @@ function AdminProducts({ token }: { token: string }) {
                                   >
                                     <option value="">No image</option>
                                     {gallery.map((g, gi) => (
-                                      <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` Ã¢â‚¬â€ ${g.altText}` : ""}`}</option>
+                                      <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` -¬â€ ${g.altText}` : ""}`}</option>
                                     ))}
                                   </select>
                                   <button type="button" onClick={() => removeAttributeValue(aIndex, valIndex)} className="icon-square-btn w-6 h-6 rounded-md flex items-center justify-center text-gray-300 dark:text-slate-600 hover:text-rose-500" title="Remove value">
@@ -2348,7 +2348,7 @@ function AdminProducts({ token }: { token: string }) {
                     </button>
                     {variations.length > 0 && (
                       <span className="text-xs text-gray-400 dark:text-slate-500">
-                        {variations.length} variation{variations.length > 1 ? "s" : ""} Ã¢â‚¬â€ edits below are saved with the product
+                        {variations.length} variation{variations.length > 1 ? "s" : ""} -¬â€ edits below are saved with the product
                       </span>
                     )}
                   </div>
@@ -2457,10 +2457,10 @@ function AdminProducts({ token }: { token: string }) {
                                       ))}
                                   </div>
                                   <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                    <span className="text-[10px] text-gray-400 dark:text-slate-500">{v.sku || "Ã¢â‚¬â€ SKU Ã¢â‚¬â€"}</span>
-                                    <span className="text-[10px] font-semibold text-gray-600 dark:text-slate-300">Ã Â§Â³ {Number(v.price ?? 0).toLocaleString("en-BD")}</span>
+                                    <span className="text-[10px] text-gray-400 dark:text-slate-500">{v.sku || "-¬â€ SKU -¬â€"}</span>
+                                    <span className="text-[10px] font-semibold text-gray-600 dark:text-slate-300">-Â³ {Number(v.price ?? 0).toLocaleString("en-BD")}</span>
                                     {v.salePrice ? (
-                                      <span className="text-[10px] text-rose-500 line-through">Ã Â§Â³ {Number(v.salePrice).toLocaleString("en-BD")}</span>
+                                      <span className="text-[10px] text-rose-500 line-through">-Â³ {Number(v.salePrice).toLocaleString("en-BD")}</span>
                                     ) : null}
                                     <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold ${Number(v.stock) > 0 ? "bg-emerald-100/70 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-100/70 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400"}`}>
                                       {Number(v.stock) > 0 ? v.manageStock ? `${v.stock} in stock` : "Unlimited stock" : "Out of stock"}
@@ -2479,7 +2479,7 @@ function AdminProducts({ token }: { token: string }) {
                                       className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md transition-colors ${v.isDefault || defaultVariationId === v.id ? "bg-indigo-100/70 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" : "bg-gray-100 dark:bg-white/10 text-gray-400 dark:text-slate-500 hover:text-indigo-500"}`}
                                       title="Set as default (pre-selected on product page)"
                                     >
-                                      {v.isDefault || defaultVariationId === v.id ? "Ã¢Ëœâ€¦ Default" : "Ã¢Ëœâ€  Set default"}
+                                      {v.isDefault || defaultVariationId === v.id ? "-â€¦ Default" : "-â€  Set default"}
                                     </button>
                                   </div>
                                 </div>
@@ -2534,7 +2534,7 @@ function AdminProducts({ token }: { token: string }) {
                                       />
                                     </div>
                                     <div>
-                                      <label className="text-[10px] text-gray-400 dark:text-slate-500 mb-1 block">Sale price (BDT Ã¢â‚¬â€ blank = none)</label>
+                                      <label className="text-[10px] text-gray-400 dark:text-slate-500 mb-1 block">Sale price (BDT -¬â€ blank = none)</label>
                                       <input
                                         value={v.salePrice ?? ""}
                                         onChange={(e) => updateVariation(v.id, { salePrice: e.target.value ? e.target.value : null })}
@@ -2598,7 +2598,7 @@ function AdminProducts({ token }: { token: string }) {
                                       >
                                         <option value="">Product image</option>
                                         {gallery.map((g, gi) => (
-                                          <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` Ã¢â‚¬â€ ${g.altText}` : ""}`}</option>
+                                          <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` -¬â€ ${g.altText}` : ""}`}</option>
                                         ))}
                                       </select>
                                     </div>
@@ -2617,7 +2617,7 @@ function AdminProducts({ token }: { token: string }) {
                                       >
                                         <option value="">Add gallery image...</option>
                                         {gallery.map((g, gi) => (
-                                          <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` Ã¢â‚¬â€ ${g.altText}` : ""}`}</option>
+                                          <option key={gi} value={g.url}>{`Image ${gi + 1}${g.altText ? ` -¬â€ ${g.altText}` : ""}`}</option>
                                         ))}
                                       </select>
                                       {v.gallery && v.gallery.length > 0 && (
@@ -2656,14 +2656,14 @@ function AdminProducts({ token }: { token: string }) {
                   {variations.length === 0 && (
                     <p className="text-xs text-gray-400 dark:text-slate-500 border border-dashed border-gray-200 dark:border-white/10 rounded-xl p-3 text-center">
                       <FiBox size={14} className="inline mb-0.5 mr-1" />
-                      No variations yet Ã¢â‚¬â€ add attributes above and tap &quot;Generate Variations&quot;.
+                      No variations yet -¬â€ add attributes above and tap &quot;Generate Variations&quot;.
                     </p>
                   )}
                 </div>
               )}
             </div>
 
-            {formStep === 6 && <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 md:mt-4"><h3 className="font-bold">Review product</h3><p className="mt-2 text-sm"><b>{productName || "Untitled product"}</b> Ã‚Â· {categories.filter((category) => selectedCategoryIds.includes(category.id)).map((category) => category.name).join(", ") || "No category"}</p><p className="text-sm">Ã Â§Â³ {basePrice || "0"}{productType === "VARIABLE" ? ` Ã‚Â· ${variations.length} variations` : ` Ã‚Â· stock ${manageStockQty ? "tracked" : "unlimited"}`}</p><p className="text-xs text-gray-500">{gallery.length} image(s) Ã‚Â· {productType === "VARIABLE" ? "Variable" : "Simple"}</p></div>}
+            {formStep === 6 && <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 md:mt-4"><h3 className="font-bold">Review product</h3><p className="mt-2 text-sm"><b>{productName || "Untitled product"}</b> - {categories.filter((category) => selectedCategoryIds.includes(category.id)).map((category) => category.name).join(", ") || "No category"}</p><p className="text-sm">-Â³ {basePrice || "0"}{productType === "VARIABLE" ? ` - ${variations.length} variations` : ` - stock ${manageStockQty ? "tracked" : "unlimited"}`}</p><p className="text-xs text-gray-500">{gallery.length} image(s) - {productType === "VARIABLE" ? "Variable" : "Simple"}</p></div>}
             <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-gray-100 bg-white/95 py-3 backdrop-blur dark:border-white/8 dark:bg-[#11111a]/95 md:static md:bg-transparent">
               {formStep > 1 && <button type="button" onClick={() => setFormStep((step) => step - 1)} className="min-h-11 rounded-xl border px-4 text-sm">Back</button>}
               {formStep < 6 && <button type="button" onClick={() => setFormStep((step) => step === 3 && productType === "SIMPLE" ? 5 : step === 5 ? 6 : Math.min(6, step + 1))} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-white md:hidden">{formStep === 5 ? "Review" : "Continue"}</button>}
@@ -2685,7 +2685,7 @@ function AdminProducts({ token }: { token: string }) {
               <label className="text-[10px] text-gray-500">Sale price<input name="salePrice" type="number" min="0" step="0.01" defaultValue={product.salePrice ?? ""} aria-label={`${product.name} sale price`} className="mt-1 min-h-11 w-full rounded-lg border px-2 text-sm dark:border-white/10 dark:bg-white/5"/></label>
               <label className="text-[10px] text-gray-500">Stock<input name="stock" type="number" min="0" step="1" defaultValue={product.stock} aria-label={`${product.name} stock`} className="mt-1 min-h-11 w-full rounded-lg border px-2 text-sm dark:border-white/10 dark:bg-white/5"/></label>
               <label className="col-span-3 flex min-h-11 items-center gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={product.isActive} className="h-5 w-5"/>Published / active</label>
-              <button type="submit" disabled={quickSaving === product.id} className="col-span-3 min-h-11 rounded-xl bg-primary text-sm font-bold text-white disabled:opacity-60">{quickSaving === product.id ? "SavingÃ¢â‚¬Â¦" : "Save quick edit"}</button>
+              <button type="submit" disabled={quickSaving === product.id} className="col-span-3 min-h-11 rounded-xl bg-primary text-sm font-bold text-white disabled:opacity-60">{quickSaving === product.id ? "Saving-¬Â¦" : "Save quick edit"}</button>
             </form>
             <div className="mt-2 grid grid-cols-3 gap-2"><button type="button" onClick={() => startEdit(product)} className="min-h-11 rounded-lg border text-xs font-semibold">Edit</button><button type="button" onClick={() => startEdit(product, true)} className="min-h-11 rounded-lg border text-xs font-semibold">Duplicate</button><Link href={productUrl(product.slug, product.name, product.id)} target="_blank" rel="noopener noreferrer" className="grid min-h-11 place-items-center rounded-lg border text-xs font-semibold">View</Link></div>
           </article>)}
@@ -2716,7 +2716,7 @@ function AdminProducts({ token }: { token: string }) {
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs text-gray-600 dark:text-slate-400">{p.category?.name ?? "Ã¢â‚¬â€"}</td>
+                    <td className="py-3 px-4 text-xs text-gray-600 dark:text-slate-400">{p.category?.name ?? "-¬â€"}</td>
                     <td className="py-3 px-4 font-bold text-xs text-gray-900 dark:text-white">{money(p.salePrice ?? p.price)}</td>
                     <td className="py-3 px-4">
                       {p.manageStock === false ? (
@@ -2774,7 +2774,7 @@ function AdminProducts({ token }: { token: string }) {
             </table>
           </div>
         </div>}
-        {!creating && !showArchivedProducts && productsHasMore && <button type="button" disabled={productsLoadingMore} onClick={async () => { setProductsLoadingMore(true); await load(productsPage + 1, true); setProductsLoadingMore(false); }} className="min-h-11 w-full rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-700 dark:border-white/10 dark:bg-white/5 dark:text-white">{productsLoadingMore ? "LoadingÃ¢â‚¬Â¦" : "Load more products"}</button>}
+        {!creating && !showArchivedProducts && productsHasMore && <button type="button" disabled={productsLoadingMore} onClick={async () => { setProductsLoadingMore(true); await load(productsPage + 1, true); setProductsLoadingMore(false); }} className="min-h-11 w-full rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-700 dark:border-white/10 dark:bg-white/5 dark:text-white">{productsLoadingMore ? "Loading-¬Â¦" : "Load more products"}</button>}
     </div>
   );
 }
@@ -2989,7 +2989,7 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
       body: JSON.stringify({ moveToCategoryId: moveToCategoryId ?? "" }),
     });
     if (res.ok) {
-      toast.success(moveToCategoryId ? "Category deleted Ã‚Â· products moved" : "Category deleted");
+      toast.success(moveToCategoryId ? "Category deleted - products moved" : "Category deleted");
       load();
     } else {
       const data = await res.json().catch(() => ({}));
@@ -3056,11 +3056,11 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
       {creating && (
         <form onSubmit={createCategory} className="p-5 bg-gray-50 dark:bg-white/4 rounded-xl border border-gray-200 dark:border-white/8 space-y-4">
           <Input labelPlacement="outside" label="Category Name" name="name" isRequired placeholder="e.g. T-Shirts, Men's Wear, Shoes..." />
-          <Input labelPlacement="outside" label="Slug (Optional Ã¢â‚¬â€ auto-generated if empty)" name="slug" placeholder="e.g. t-shirts" />
+          <Input labelPlacement="outside" label="Slug (Optional -¬â€ auto-generated if empty)" name="slug" placeholder="e.g. t-shirts" />
           <Select label="Parent Category (Optional)" aria-label="Parent category" selectedKeys={parentId ? [parentId] : []} onChange={(e) => setParentId(e.target.value)}>
             <>
               <SelectItem key="none" textValue="none">
-                Ã¢â‚¬â€ Top-level category (no parent) Ã¢â‚¬â€
+                -¬â€ Top-level category (no parent) -¬â€
               </SelectItem>
               {(categories.filter((c) => !c.parentId) ?? []).map((c) => (
                 <SelectItem key={c.id}>{c.name}</SelectItem>
@@ -3197,7 +3197,7 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
                       <>
                         <p className="font-display font-bold text-sm text-gray-900 dark:text-white">{cat.name}</p>
                         <p className="text-xs text-gray-400 dark:text-slate-500">
-                          /{cat.slug} Ã‚Â· {subs.length} sub-categories Ã‚Â· {cat._count?.products ?? 0} products
+                          /{cat.slug} - {subs.length} sub-categories - {cat._count?.products ?? 0} products
                         </p>
                       </>
                     )}
@@ -3232,9 +3232,9 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
                   <div className="px-5 pb-4 space-y-2">
                     {subs.map((sub) => (
                       <div key={sub.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 bg-gray-50 dark:bg-white/4 rounded-xl">
-                        <span className="text-xs text-primary font-bold">Ã¢â€ Â³</span>
+                        <span className="text-xs text-primary font-bold">- Â³</span>
                         <p className="flex-1 text-sm font-medium text-gray-700 dark:text-slate-300">{sub.name}</p>
-                        <p className="text-xs text-gray-400 dark:text-slate-500">/{sub.slug} Ã‚Â· {sub._count?.products ?? 0}</p>
+                        <p className="text-xs text-gray-400 dark:text-slate-500">/{sub.slug} - {sub._count?.products ?? 0}</p>
                         <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/20">
                           <FiUpload /> Upload image
                           <input type="file" accept="image/*" className="hidden" onChange={(event) => uploadCategoryImage(sub.id, event)} disabled={uploadingId === sub.id} />
@@ -3636,7 +3636,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
   const courierStatusForOrder = (o: Order) => {
     const raw = o.shippingDetails?.sfStatus?.trim().toLowerCase();
     // Steadfast can keep a stale "unknown" after a consignment is removed; retain the store order's status.
-    if (raw === "unknown") return `Not found in Steadfast Ã‚Â· ${STATUS_LABEL[o.status] ?? o.status}`;
+    if (raw === "unknown") return `Not found in Steadfast - ${STATUS_LABEL[o.status] ?? o.status}`;
     return raw ? (sfStatusLabel[raw] ?? o.shippingDetails?.sfStatus ?? "Not synced") : "Not synced";
   };
 
@@ -3662,7 +3662,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
       if (res.ok) {
         toast.success(`Status: ${sfStatusLabel[data.delivery_status ?? ""] ?? data.delivery_status}`);
         load();
-      } else toast.error(data.error || "Sync Ã Â¦Â¬Ã Â§ÂÃ Â¦Â¯Ã Â¦Â°Ã Â§ÂÃ Â¦Â¥ Ã Â¦Â¹Ã Â¦Â¯Ã Â¦Â¼Ã Â§â€¡Ã Â¦â€ºÃ Â§â€¡");
+      } else toast.error(data.error || "Sync -Â¬-Â-Â¯-Â°-Â-Â¥ -Â¹-Â¯-Â¼-â€¡-â€º-â€¡");
     } finally {
       setSyncing(null);
     }
@@ -3692,7 +3692,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
       const res = await api("/api/admin/steadfast/balance", token);
       const data = (await res.json().catch(() => ({}))) as { error?: string; balance?: number };
       if (res.ok && typeof data.balance === "number") setSfBalance(data.balance);
-      else toast.error(data.error || "Balance load Ã Â¦Â¬Ã Â§ÂÃ Â¦Â¯Ã Â¦Â°Ã Â§ÂÃ Â¦Â¥ Ã Â¦Â¹Ã Â¦Â¯Ã Â¦Â¼Ã Â§â€¡Ã Â¦â€ºÃ Â§â€¡");
+      else toast.error(data.error || "Balance load -Â¬-Â-Â¯-Â°-Â-Â¥ -Â¹-Â¯-Â¼-â€¡-â€º-â€¡");
     } finally {
       setLoadingBal(false);
     }
@@ -3726,9 +3726,9 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
       <table><tr><td style="padding:3px 0"></td><td style="padding:3px 0"></td></tr>${row("Subtotal", money(o.subtotal ?? o.totalAmount))}${Number(o.shippingCharge) ? row("Shipping", money(o.shippingCharge ?? 0)) : ""}${row("Total", money(o.totalAmount))}</table>
       <div class="dashed"></div>
       <div style="text-align:center;font-size:11px">Address: ${sd.address ?? ""}, ${sd.district ?? ""}</div>
-      ${o.courierName ? `<div class="dashed"></div><div style="text-align:center"><b>${o.courierName}</b></div>${invoiceRef.startsWith("SF-") ? `<div class="c" style="font-size:11px;margin-top:3px">Consignment ID: <span class="big">${sfRef}</span></div>` : ""}<div class="c" style="margin-top:2px"><span style="font-size:11px">Delivery Status: </span> <span class="big">${o.shippingDetails?.sfStatus ? courierStatusForOrder(o) : "Ã¢â‚¬â€"}</span></div>` : ""}
+      ${o.courierName ? `<div class="dashed"></div><div style="text-align:center"><b>${o.courierName}</b></div>${invoiceRef.startsWith("SF-") ? `<div class="c" style="font-size:11px;margin-top:3px">Consignment ID: <span class="big">${sfRef}</span></div>` : ""}<div class="c" style="margin-top:2px"><span style="font-size:11px">Delivery Status: </span> <span class="big">${o.shippingDetails?.sfStatus ? courierStatusForOrder(o) : "-¬â€"}</span></div>` : ""}
       <div class="dashed"></div>
-      <div style="text-align:center">Ã Â¦Â§Ã Â¦Â¨Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¬Ã Â¦Â¾Ã Â¦Â¦!</div>
+      <div style="text-align:center">-Â§-Â¨-Â-Â¯-Â¬-Â¾-Â¦!</div>
     </body></html>`);
     win.document.close();
     win.focus();
@@ -3747,7 +3747,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                 view === v ? "bg-white dark:bg-[#1a1a2e] text-gray-900 dark:text-white shadow-sm" : "text-gray-400 dark:text-slate-500"
               }`}
             >
-              {v === "kanban" ? "Ã¢â€“Â¦ Kanban" : "Ã¢ËœÂ° Table"}
+              {v === "kanban" ? "-“Â¦ Kanban" : "-Â° Table"}
             </button>
           ))}
           <span className="px-3 py-1.5 text-xs font-semibold text-gray-400 dark:text-slate-500 self-center">{orders.length} orders</span>
@@ -3762,12 +3762,12 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
               <div
                 onClick={() => sfBalance === null && !loadingBal && fetchSfBalance()}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-white/4 border border-gray-100 dark:border-white/6 text-gray-600 dark:text-slate-300 cursor-pointer"
-                title="SteadFast Ã Â¦Â¬Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¾Ã Â¦Â²Ã Â§â€¡Ã Â¦Â¨Ã Â§ÂÃ Â¦Â¸ (Ã Â¦â€¢Ã Â§ÂÃ Â¦Â²Ã Â¦Â¿Ã Â¦â€¢ Ã Â¦â€¢Ã Â¦Â°Ã Â§â€¡ Ã Â¦Â²Ã Â§â€¹Ã Â¦Â¡ Ã Â¦â€¢Ã Â¦Â°Ã Â§ÂÃ Â¦Â¨)"
+                title="SteadFast -Â¬-Â-Â¯-Â¾-Â²-â€¡-Â¨-Â-Â¸ (-â€¢-Â-Â²-Â¿-â€¢ -â€¢-Â°-â€¡ -Â²-â€¹-Â¡ -â€¢-Â°-Â-Â¨)"
               >
                 <FiBox size={12} className="text-primary" />
                 <span>SF Balance</span>
                 <span className="font-mono font-bold text-gray-900 dark:text-white">
-                  {loadingBal ? <FiRefreshCw size={12} className="animate-spin" /> : sfBalance !== null ? (sfBalVisible ? money(sfBalance) : "Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢") : "Ã¢â‚¬â€"}
+                  {loadingBal ? <FiRefreshCw size={12} className="animate-spin" /> : sfBalance !== null ? (sfBalVisible ? money(sfBalance) : "-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢-¬Â¢") : "-¬â€"}
                 </span>
                 <Button
                   isIconOnly
@@ -3813,8 +3813,8 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
         {isAdmin && <Button size="sm" color="danger" className="min-h-11" onPress={() => deleteOrders(selectedOrderIds)}><FiTrash2 size={12} /> Archive</Button>}
         <Button size="sm" variant="light" className="min-h-11" onPress={() => setSelectedOrderIds([])}>Clear</Button>
       </div>}
-      {canViewIncompleteCheckouts && <div ref={incompleteCheckoutsRef} id="incomplete-checkouts" tabIndex={-1} className="scroll-mt-4 rounded-2xl border border-gray-100 bg-white overflow-hidden dark:border-white/6 dark:bg-white/4"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Incomplete Checkouts</h3><p className="text-xs text-gray-400">{abandonedCount} unfinished checkout sessions</p></div>{abandoned.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Last activity","Customer","Contact","Items","Cart total"].map(h=><th key={h} className="text-left p-3 text-xs text-gray-400">{h}</th>)}</tr></thead><tbody>{abandoned.slice(0,20).map(c=><tr key={c.sessionId} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs">{new Date(c.updatedAt).toLocaleString()}</td><td className="p-3 text-xs">{c.name || "Guest"}</td><td className="p-3 text-xs">{c.phone || c.email || "Ã¢â‚¬â€"}</td><td className="p-3 text-xs">{(c.items || []).map(i=>`${i.name} Ãƒâ€” ${i.qty}`).join(", ")}</td><td className="p-3 text-xs font-bold">{money(c.total)}</td></tr>)}</tbody></table></div>:<p className="p-4 text-xs text-gray-400">No incomplete checkout sessions recorded. A session appears after a shopper enters checkout details.</p>}</div>}
-      {isAdmin && archivedOrders.length > 0 && <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 overflow-hidden"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Archived orders</h3><p className="text-xs text-gray-400">Soft deleted and retained in the database Ã‚Â· restore to return to active orders</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{archivedOrders.map(o=><tr key={o.id} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs font-bold text-primary">#{o.id.slice(0,8)}</td><td className="p-3 text-xs">{STATUS_LABEL[o.status] ?? o.status}</td><td className="p-3 text-xs">{o.paymentStatus}</td><td className="p-3 text-xs">{money(o.totalAmount)}</td><td className="p-3 text-xs">{new Date(o.deletedAt).toLocaleString()}</td><td className="p-3 text-right"><Button size="sm" variant="flat" onPress={()=>restoreOrder(o.id)}>Restore</Button></td></tr>)}</tbody></table></div></div>}
+      {canViewIncompleteCheckouts && <div ref={incompleteCheckoutsRef} id="incomplete-checkouts" tabIndex={-1} className="scroll-mt-4 rounded-2xl border border-gray-100 bg-white overflow-hidden dark:border-white/6 dark:bg-white/4"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Incomplete Checkouts</h3><p className="text-xs text-gray-400">{abandonedCount} unfinished checkout sessions</p></div>{abandoned.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Last activity","Customer","Contact","Items","Cart total"].map(h=><th key={h} className="text-left p-3 text-xs text-gray-400">{h}</th>)}</tr></thead><tbody>{abandoned.slice(0,20).map(c=><tr key={c.sessionId} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs">{new Date(c.updatedAt).toLocaleString()}</td><td className="p-3 text-xs">{c.name || "Guest"}</td><td className="p-3 text-xs">{c.phone || c.email || "-¬â€"}</td><td className="p-3 text-xs">{(c.items || []).map(i=>`${i.name} -” ${i.qty}`).join(", ")}</td><td className="p-3 text-xs font-bold">{money(c.total)}</td></tr>)}</tbody></table></div>:<p className="p-4 text-xs text-gray-400">No incomplete checkout sessions recorded. A session appears after a shopper enters checkout details.</p>}</div>}
+      {isAdmin && archivedOrders.length > 0 && <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 overflow-hidden"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Archived orders</h3><p className="text-xs text-gray-400">Soft deleted and retained in the database - restore to return to active orders</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{archivedOrders.map(o=><tr key={o.id} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs font-bold text-primary">#{o.id.slice(0,8)}</td><td className="p-3 text-xs">{STATUS_LABEL[o.status] ?? o.status}</td><td className="p-3 text-xs">{o.paymentStatus}</td><td className="p-3 text-xs">{money(o.totalAmount)}</td><td className="p-3 text-xs">{new Date(o.deletedAt).toLocaleString()}</td><td className="p-3 text-right"><Button size="sm" variant="flat" onPress={()=>restoreOrder(o.id)}>Restore</Button></td></tr>)}</tbody></table></div></div>}
 
       <button
         type="button"
@@ -3823,7 +3823,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
       >
         <span className="flex-1 text-left">Dashboard info & courier parcels</span>
         <span>{showInfo ? "Hide" : "Show"}</span>
-        <span className={`transition-transform ${showInfo ? "" : "rotate-180"}`}>Ã¢â€“Â¾</span>
+        <span className={`transition-transform ${showInfo ? "" : "rotate-180"}`}>-“Â¾</span>
       </button>
       {showInfo && (
         <>
@@ -3864,7 +3864,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-gray-900 dark:text-white text-sm">Courier Parcels</h3>
                 <p className="text-xs text-gray-400 dark:text-slate-500 truncate">
-                  {allParcels.length} parcels sent Ã‚Â· {money(courierTotalAmount)} total value
+                  {allParcels.length} parcels sent - {money(courierTotalAmount)} total value
                 </p>
               </div>
             </div>
@@ -3929,7 +3929,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                           <tr key={o.id}>
                             <td className="py-2.5 px-4 text-xs text-primary font-bold whitespace-nowrap">#{o.id.slice(0, 8)}</td>
                             <td className="py-2.5 px-4 text-xs text-gray-700 dark:text-slate-300">{o.shippingDetails?.name ?? "Guest"}</td>
-                            <td className="py-2.5 px-4 text-xs text-gray-500">{o.courierTrackingId || "Ã¢â‚¬â€"}</td>
+                            <td className="py-2.5 px-4 text-xs text-gray-500">{o.courierTrackingId || "-¬â€"}</td>
                             <td className="py-2.5 px-4 text-xs text-gray-500">
                               {o.courierName?.toLowerCase() === "steadfast" ? (
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${sfStatusStyle[o.shippingDetails?.sfStatus ?? ""] ?? "bg-gray-100 dark:bg-white/8 text-gray-500"}`}>
@@ -3939,7 +3939,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                                   </button>
                                 </span>
                               ) : (
-                                <span className="text-xs text-gray-400">Ã¢â‚¬â€</span>
+                                <span className="text-xs text-gray-400">-¬â€</span>
                               )}
                             </td>
                             <td className="py-2.5 px-4 font-bold text-xs text-gray-800 dark:text-slate-200">{money(o.totalAmount)}</td>
@@ -4166,7 +4166,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                 {!orders.length && (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-sm text-gray-400 dark:text-slate-500">
-                      {ordersLoading ? "Loading ordersÃ¢â‚¬Â¦" : "No orders match these filters."}
+                      {ordersLoading ? "Loading orders-¬Â¦" : "No orders match these filters."}
                     </td>
                   </tr>
                 )}
@@ -4207,7 +4207,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                 </span>
                 {detail.courierName && (
                   <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-500">
-                    {detail.courierName}{detail.courierTrackingId ? ` Ã‚Â· ${detail.courierTrackingId}` : ""}
+                    {detail.courierName}{detail.courierTrackingId ? ` - ${detail.courierTrackingId}` : ""}
                   </span>
                 )}
               </div>
@@ -4215,19 +4215,19 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
               {(() => {
                 const source = detail.shippingDetails?._source;
                 const optionalRows = [["Referrer", source?.referrer], ["Landing page", source?.landingPage], ["Click ID", source?.clickIdType && source.clickIdValue ? `${source.clickIdType}: ${source.clickIdValue}` : undefined]] as const;
-                return <div className="rounded-xl border border-gray-100 p-4 dark:border-white/6"><p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Order Source</p><div className="space-y-2 text-xs"><p className="flex justify-between gap-3"><span>Source</span><span className="font-semibold">{source?.source ?? "Direct"}{displayOrderSourceMedium(source, Boolean(config.featureFlags.treatFacebookTrafficAsPaid)) === "Paid" && <span className="ml-2 rounded bg-violet-600 px-1.5 py-0.5 text-[9px] text-white">Ad</span>}</span></p><p className="flex justify-between gap-3"><span>Medium</span><span>{displayOrderSourceMedium(source, Boolean(config.featureFlags.treatFacebookTrafficAsPaid))}</span></p>{([["Campaign", source?.campaign], ["Campaign ID", source?.campaignId], ["Ad set", source?.adSet], ["Ad", source?.ad], ["Placement", source?.placement]] as const).map(([label, value]) => <p key={label} className="flex justify-between gap-3"><span>{label}</span><span className="max-w-[65%] break-all text-right">{value || "Ã¢â‚¬â€œ"}</span></p>)}{optionalRows.filter(([, value]) => value).map(([label, value]) => <p key={label} className="flex justify-between gap-3"><span>{label}</span><span className="max-w-[65%] break-all text-right">{value}</span></p>)}</div></div>;
+                return <div className="rounded-xl border border-gray-100 p-4 dark:border-white/6"><p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Order Source</p><div className="space-y-2 text-xs"><p className="flex justify-between gap-3"><span>Source</span><span className="font-semibold">{source?.source ?? "Direct"}{displayOrderSourceMedium(source, Boolean(config.featureFlags.treatFacebookTrafficAsPaid)) === "Paid" && <span className="ml-2 rounded bg-violet-600 px-1.5 py-0.5 text-[9px] text-white">Ad</span>}</span></p><p className="flex justify-between gap-3"><span>Medium</span><span>{displayOrderSourceMedium(source, Boolean(config.featureFlags.treatFacebookTrafficAsPaid))}</span></p>{([["Campaign", source?.campaign], ["Campaign ID", source?.campaignId], ["Ad set", source?.adSet], ["Ad", source?.ad], ["Placement", source?.placement]] as const).map(([label, value]) => <p key={label} className="flex justify-between gap-3"><span>{label}</span><span className="max-w-[65%] break-all text-right">{value || "-¬â€œ"}</span></p>)}{optionalRows.filter(([, value]) => value).map(([label, value]) => <p key={label} className="flex justify-between gap-3"><span>{label}</span><span className="max-w-[65%] break-all text-right">{value}</span></p>)}</div></div>;
               })()}
 
               <div className="rounded-xl border border-gray-100 dark:border-white/6 p-4">
                 <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 dark:text-slate-500 mb-3">Customer Details</p>
                 <div className="grid grid-cols-1 gap-2 text-xs">
                   <p className="flex items-center gap-2 text-gray-800 dark:text-slate-200 font-semibold"><FiUser className="text-primary" /> {detail.shippingDetails?.name ?? "Guest"}</p>
-                  <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiPhone className="text-primary" /> {detail.shippingDetails?.phone ?? "Ã¢â‚¬â€"}</p>
-                  <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiMail className="text-primary" /> {detail.shippingDetails?.email || "Ã¢â‚¬â€"}</p>
+                  <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiPhone className="text-primary" /> {detail.shippingDetails?.phone ?? "-¬â€"}</p>
+                  <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiMail className="text-primary" /> {detail.shippingDetails?.email || "-¬â€"}</p>
                   <p className="flex items-start gap-2 text-gray-700 dark:text-slate-300">
                     <FiTruck className="text-primary mt-0.5 shrink-0" />
                     <span>
-                      {[detail.shippingDetails?.address, detail.shippingDetails?.district, detail.shippingDetails?.division].filter(Boolean).join(", ") || "Ã¢â‚¬â€"}
+                      {[detail.shippingDetails?.address, detail.shippingDetails?.district, detail.shippingDetails?.division].filter(Boolean).join(", ") || "-¬â€"}
                     </span>
                   </p>
                 </div>
@@ -4239,7 +4239,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                   {(detail.orderItems ?? []).map((item, i) => (
                     <div key={i} className="flex items-center justify-between gap-3 text-xs">
                       <span className="text-gray-800 dark:text-slate-200">
-                        {item.name} <span className="text-gray-400">Ãƒâ€” {item.qty}</span>
+                        {item.name} <span className="text-gray-400">-” {item.qty}</span>
                         {item.sku && <span className="ml-2 font-mono text-[10px] text-gray-400">{item.sku}</span>}
                       </span>
                       <strong className="whitespace-nowrap text-gray-900 dark:text-white">{money(Number(item.price) * Number(item.qty))}</strong>
@@ -4251,7 +4251,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                   {Number(detail.discountAmount) > 0 && (
                     <div className="flex justify-between text-emerald"><span>Discount{detail.coupon ? ` (${detail.coupon.code})` : ""}</span><strong>- {money(detail.discountAmount ?? 0)}</strong></div>
                   )}
-                  <div className="flex justify-between text-gray-500 dark:text-slate-400"><span>Shipping{detail.shippingDetails?.shippingOptionName ? ` Ã‚Â· ${detail.shippingDetails.shippingOptionName}` : ""}</span><strong className="text-gray-800 dark:text-slate-200">{money(detail.shippingCharge ?? 0)}</strong></div>
+                  <div className="flex justify-between text-gray-500 dark:text-slate-400"><span>Shipping{detail.shippingDetails?.shippingOptionName ? ` - ${detail.shippingDetails.shippingOptionName}` : ""}</span><strong className="text-gray-800 dark:text-slate-200">{money(detail.shippingCharge ?? 0)}</strong></div>
                   <div className="flex justify-between pt-2 border-t border-gray-100 dark:border-white/6 font-bold text-sm text-gray-900 dark:text-white">
                     <span>Total</span><span>{money(detail.totalAmount)}</span>
                   </div>
@@ -4290,7 +4290,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
               </div>
               <div className="rounded-xl border border-gray-100 p-4 dark:border-white/6">
                 <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Status history</p>
-                {historyLoading ? <p className="text-xs text-gray-500">Loading historyÃ¢â‚¬Â¦</p> : <ol className="space-y-2">{statusHistory.map((entry) => <li key={entry.id} className="flex flex-wrap justify-between gap-2 text-xs"><span>{entry.fromStatus ? `${STATUS_LABEL[entry.fromStatus] ?? entry.fromStatus} Ã¢â€ â€™ ` : "Created as "}{STATUS_LABEL[entry.toStatus] ?? entry.toStatus} Ã‚Â· {entry.paymentStatus}{entry.legacy ? " (history tracking started from current status)" : ""}</span><time className="text-gray-400">{new Date(entry.createdAt).toLocaleString()}</time></li>)}</ol>}
+                {historyLoading ? <p className="text-xs text-gray-500">Loading history-¬Â¦</p> : <ol className="space-y-2">{statusHistory.map((entry) => <li key={entry.id} className="flex flex-wrap justify-between gap-2 text-xs"><span>{entry.fromStatus ? `${STATUS_LABEL[entry.fromStatus] ?? entry.fromStatus} - â€™ ` : "Created as "}{STATUS_LABEL[entry.toStatus] ?? entry.toStatus} - {entry.paymentStatus}{entry.legacy ? " (history tracking started from current status)" : ""}</span><time className="text-gray-400">{new Date(entry.createdAt).toLocaleString()}</time></li>)}</ol>}
               </div>
             </div>
           </div>
@@ -4405,7 +4405,7 @@ function AdminCoupons({ token }: { token: string }) {
             <div>
               <strong className="font-mono font-bold text-sm text-gray-900 dark:text-white">{c.code}</strong>
               <div className="text-xs text-gray-400 dark:text-slate-500">
-                {c.type === "PERCENTAGE" ? `${c.value}% OFF` : `Ã Â§Â³ ${c.value} OFF`} Ã‚Â· Used: {c.usedCount} times
+                {c.type === "PERCENTAGE" ? `${c.value}% OFF` : `-Â³ ${c.value} OFF`} - Used: {c.usedCount} times
               </div>
             </div>
             <button
@@ -4474,7 +4474,7 @@ function AdminReviews({ token }: { token: string }) {
             {r.comment && <p className="mt-2 text-sm text-gray-600 dark:text-slate-400">&quot;{r.comment}&quot;</p>}
             <div className="flex items-center gap-2 mt-3">
               <Button size="sm" color={r.isApproved ? "success" : "default"} variant={r.isApproved ? "solid" : "flat"} onPress={() => toggleApprove(r.id, r.isApproved)}>
-                {r.isApproved ? "Approved Ã¢Å“â€œ" : "Pending Moderation"}
+                {r.isApproved ? "Approved -â€œ" : "Pending Moderation"}
               </Button>
               <Button size="sm" color="danger" variant="flat" onPress={() => deleteReview(r.id)}>
                 Delete
@@ -4483,7 +4483,7 @@ function AdminReviews({ token }: { token: string }) {
           </div>
         )}
       />
-      {reviewsHasMore && <button type="button" disabled={reviewsLoadingMore} onClick={async () => { setReviewsLoadingMore(true); await load(reviewPage + 1, true); setReviewsLoadingMore(false); }} className="min-h-11 w-full rounded-xl border text-sm font-semibold">{reviewsLoadingMore ? "LoadingÃ¢â‚¬Â¦" : "Load more reviews"}</button>}
+      {reviewsHasMore && <button type="button" disabled={reviewsLoadingMore} onClick={async () => { setReviewsLoadingMore(true); await load(reviewPage + 1, true); setReviewsLoadingMore(false); }} className="min-h-11 w-full rounded-xl border text-sm font-semibold">{reviewsLoadingMore ? "Loading-¬Â¦" : "Load more reviews"}</button>}
     </Card>
   );
 }
@@ -4566,7 +4566,7 @@ function AdminStaff({ token }: { token: string }) {
               </div>
               <div>
                 <strong className="text-sm text-gray-900 dark:text-white">{s.name}</strong>
-                <div className="text-xs text-gray-400 dark:text-slate-500">{s.email} Ã‚Â· {s.staffType}</div>
+                <div className="text-xs text-gray-400 dark:text-slate-500">{s.email} - {s.staffType}</div>
               </div>
             </div>
             <button
@@ -4597,8 +4597,8 @@ function ActivityLogPage({ token }: { token: string }) {
   return <section className="space-y-4 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4 sm:p-6"><div><h2 className="text-lg font-bold">Activity Log</h2><p className="text-xs text-gray-500">Admin-only, read-only history of changes and exports.</p></div>
     <DatePresetButtons value={datePreset} onChange={applyDatePreset} />
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-4"><select aria-label="Filter by user" value={user} onChange={(e) => { setUser(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"><option value="">All users</option>{actors.map((a) => <option key={a.actorId} value={a.actorId}>{a.actorName} ({a.actorEmail})</option>)}</select><select aria-label="Filter by activity type" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"><option value="">All activity</option>{["CREATE", "UPDATE", "STATUS_CHANGE", "MARK_PAID", "UNDO", "SOFT_DELETE", "RESTORE", "DELETE", "UPDATE_SETTINGS", "EXPORT"].map((v) => <option key={v}>{v}</option>)}</select><input aria-label="Activity from date" type="date" value={from} onChange={(e) => { setDatePreset("custom"); setFrom(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"/><input aria-label="Activity to date" type="date" value={to} onChange={(e) => { setDatePreset("custom"); setTo(e.target.value); setPage(1); }} className="min-h-11 rounded-lg border px-3 text-sm dark:bg-[#11111a]"/></div>
-    {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : !items.length ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No activity for these filters.</p> : <div className="space-y-2">{items.map((entry) => <article key={entry.id} className="rounded-xl border border-gray-100 p-3 dark:border-white/8"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-sm font-semibold">{entry.action} Ã‚Â· {entry.entityType}{entry.entityId ? ` #${entry.entityId.slice(0, 10)}` : ""}</p><time className="text-xs text-gray-500">{new Date(entry.createdAt).toLocaleString()}</time></div><p className="mt-1 text-xs text-gray-500">{entry.actorName} ({entry.actorEmail})</p><details className="mt-2 text-xs"><summary className="cursor-pointer">Before / after values</summary><div className="grid gap-2 pt-2 sm:grid-cols-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 dark:bg-black/20">Before: {entry.before === undefined ? "Ã¢â‚¬â€" : JSON.stringify(entry.before, null, 2)}</pre><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 dark:bg-black/20">After: {entry.after === undefined ? "Ã¢â‚¬â€" : JSON.stringify(entry.after, null, 2)}</pre></div></details></article>)}</div>}
-    <div className="flex items-center justify-between"><span className="text-xs text-gray-500">{total} records Ã‚Â· Page {page}</span><div className="flex gap-2"><Button size="sm" variant="bordered" isDisabled={page <= 1} onPress={() => setPage((v) => Math.max(1, v - 1))}>Previous</Button><Button size="sm" variant="bordered" isDisabled={page * 50 >= total} onPress={() => setPage((v) => v + 1)}>Next</Button></div></div>
+    {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : !items.length ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No activity for these filters.</p> : <div className="space-y-2">{items.map((entry) => <article key={entry.id} className="rounded-xl border border-gray-100 p-3 dark:border-white/8"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-sm font-semibold">{entry.action} - {entry.entityType}{entry.entityId ? ` #${entry.entityId.slice(0, 10)}` : ""}</p><time className="text-xs text-gray-500">{new Date(entry.createdAt).toLocaleString()}</time></div><p className="mt-1 text-xs text-gray-500">{entry.actorName} ({entry.actorEmail})</p><details className="mt-2 text-xs"><summary className="cursor-pointer">Before / after values</summary><div className="grid gap-2 pt-2 sm:grid-cols-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 dark:bg-black/20">Before: {entry.before === undefined ? "-¬â€" : JSON.stringify(entry.before, null, 2)}</pre><pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 dark:bg-black/20">After: {entry.after === undefined ? "-¬â€" : JSON.stringify(entry.after, null, 2)}</pre></div></details></article>)}</div>}
+    <div className="flex items-center justify-between"><span className="text-xs text-gray-500">{total} records - Page {page}</span><div className="flex gap-2"><Button size="sm" variant="bordered" isDisabled={page <= 1} onPress={() => setPage((v) => Math.max(1, v - 1))}>Previous</Button><Button size="sm" variant="bordered" isDisabled={page * 50 >= total} onPress={() => setPage((v) => v + 1)}>Next</Button></div></div>
   </section>;
 }
 
@@ -4705,7 +4705,7 @@ function PushNotificationSetup() {
     finally { setBusy(false); }
   }
   return <div className="flex flex-wrap items-center gap-2">
-    {state === "unconfigured" ? <span className="text-xs text-amber-600">Push setup needed Ã‚Â· configure VAPID keys</span> : state === "unsupported" ? <span className="text-xs text-slate-500">Push unsupported in this browser</span> : <Button size="sm" variant={state === "enabled" ? "flat" : "bordered"} isLoading={busy} onPress={togglePush} startContent={<FiBell size={14} />}>{state === "enabled" ? "Turn notifications off" : "Enable notifications"}</Button>}
+    {state === "unconfigured" ? <span className="text-xs text-amber-600">Push setup needed - configure VAPID keys</span> : state === "unsupported" ? <span className="text-xs text-slate-500">Push unsupported in this browser</span> : <Button size="sm" variant={state === "enabled" ? "flat" : "bordered"} isLoading={busy} onPress={togglePush} startContent={<FiBell size={14} />}>{state === "enabled" ? "Turn notifications off" : "Enable notifications"}</Button>}
     {state === "enabled" && <Button size="sm" variant="flat" className="min-h-11" isLoading={busy} onPress={testNotification}>Test notification</Button>}
     <label className="flex min-h-11 items-center gap-1.5 text-xs text-gray-500" title="Choose a sound when this admin dashboard is open">Sound<select aria-label="Order alert sound" value={sound} onChange={(e) => { const value = e.target.value as "off" | "beep" | "chime"; setSound(value); localStorage.setItem("store-order-sound", value); }} className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs dark:bg-[#151522]"><option value="off">Off</option><option value="beep">Beep</option><option value="chime">Chime</option></select></label>
   </div>;
@@ -5251,7 +5251,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
 
         {homepageCategories.mode === "automatic" && (
           <details className="homepage-settings-details border-b border-gray-100 p-5 dark:border-white/10 sm:px-6">
-            <summary><span>Automatic defaults</span><span className="homepage-settings-summary-value">{homepageCategories.defaultProductLimit === null ? "All products" : `${homepageCategories.defaultProductLimit} products`} Ã‚Â· {homepageCategories.defaultDisplayStyle} Ã‚Â· {homepageCategories.defaultOrder === "alphabetical" ? "A-Z" : "Newest first"}</span></summary>
+            <summary><span>Automatic defaults</span><span className="homepage-settings-summary-value">{homepageCategories.defaultProductLimit === null ? "All products" : `${homepageCategories.defaultProductLimit} products`} - {homepageCategories.defaultDisplayStyle} - {homepageCategories.defaultOrder === "alphabetical" ? "A-Z" : "Newest first"}</span></summary>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <Input labelPlacement="outside" type="number" min={1} max={50} label="Default products per category" value={String(homepageCategories.defaultProductLimit ?? 8)} isDisabled={homepageCategories.defaultProductLimit === null} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultProductLimit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })); setHomepageCategoriesDirty(true); }} />
@@ -5261,12 +5261,12 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               <SelectItem key="grid">Grid</SelectItem><SelectItem key="slider">Slider</SelectItem><SelectItem key="loop">Loop auto-sliding carousel</SelectItem>
             </Select>
             <Select label="Default category order" selectedKeys={[homepageCategories.defaultOrder]} onSelectionChange={(keys) => { const value = Array.from(keys as Set<string>)[0]; if (value === "alphabetical" || value === "newest") { setHomepageCategories((current) => ({ ...current, defaultOrder: value })); setHomepageCategoriesDirty(true); } }}>
-              <SelectItem key="alphabetical">Name (AÃ¢â‚¬â€œZ)</SelectItem><SelectItem key="newest">Newest categories first</SelectItem>
+              <SelectItem key="alphabetical">Name (A-¬â€œZ)</SelectItem><SelectItem key="newest">Newest categories first</SelectItem>
             </Select>
           </div>
           {homepageCategories.defaultDisplayStyle !== "grid" && <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
             <Input labelPlacement="outside" type="number" min={1} max={60} label="Auto-slide seconds" value={String(homepageCategories.defaultSeconds)} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultSeconds: Math.max(1, Math.min(60, Math.floor(Number(value) || 3))) })); setHomepageCategoriesDirty(true); }} />
-            {(["mobile", "tablet", "desktop"] as const).map((device) => <Input labelPlacement="outside" key={device} type="number" min={1} max={12} label={`Per view Ã¢â‚¬â€ ${device}`} value={String(homepageCategories.defaultPerView[device])} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultPerView: { ...current.defaultPerView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })); setHomepageCategoriesDirty(true); }} />)}
+            {(["mobile", "tablet", "desktop"] as const).map((device) => <Input labelPlacement="outside" key={device} type="number" min={1} max={12} label={`Per view -¬â€ ${device}`} value={String(homepageCategories.defaultPerView[device])} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultPerView: { ...current.defaultPerView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })); setHomepageCategoriesDirty(true); }} />)}
             <div className="flex flex-wrap items-center gap-4 sm:col-span-4">
               {homepageCategories.defaultDisplayStyle === "slider" && <Switch isSelected={homepageCategories.defaultAuto} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultAuto: value })); setHomepageCategoriesDirty(true); }} color="primary">Auto-slide</Switch>}
               {homepageCategories.defaultDisplayStyle === "slider" && <Switch isSelected={homepageCategories.defaultLoop} onValueChange={(value) => { setHomepageCategories((current) => ({ ...current, defaultLoop: value })); setHomepageCategoriesDirty(true); }} color="primary">Loop</Switch>}
@@ -5303,10 +5303,10 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                 return (
                   <div key={category.id} draggable={homepageCategories.mode === "manual"} onDragStart={() => setDraggedCategoryId(category.id)} onDragOver={(event) => { if (homepageCategories.mode === "manual") event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (draggedCategoryId) reorderHomepageCategory(draggedCategoryId, category.id); setDraggedCategoryId(null); }} onDragEnd={() => setDraggedCategoryId(null)} className={`rounded-xl border p-3 transition sm:p-4 ${visible ? "border-gray-200 dark:border-white/10" : "border-dashed border-gray-200 opacity-70 dark:border-white/10"} ${draggedCategoryId === category.id ? "opacity-40" : ""}`}>
                     <div className="flex flex-wrap items-center gap-3">
-                      {homepageCategories.mode === "manual" && <span aria-hidden="true" className="hidden cursor-grab text-gray-400 sm:inline">Ã¢Â Â¿</span>}
+                      {homepageCategories.mode === "manual" && <span aria-hidden="true" className="hidden cursor-grab text-gray-400 sm:inline">-Â¿</span>}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">{category.name}</p>
-                        <p className="text-xs text-gray-500 dark:text-slate-400">{category._count?.products ?? 0} active products{homepageCategories.mode === "automatic" && (category._count?.products ?? 0) === 0 ? " Ã‚Â· hidden until products are added" : ""}</p>
+                        <p className="text-xs text-gray-500 dark:text-slate-400">{category._count?.products ?? 0} active products{homepageCategories.mode === "automatic" && (category._count?.products ?? 0) === 0 ? " - hidden until products are added" : ""}</p>
                       </div>
                       <Switch size="sm" isSelected={visible} onValueChange={(checked) => updateHomepageCategory(category.id, { visible: checked })} color="primary">Show</Switch>
                       {homepageCategories.mode === "manual" && <div className="flex gap-1"><button type="button" aria-label={`Move ${category.name} up`} disabled={index === 0} onClick={() => moveHomepageCategory(category.id, -1)} className="grid h-8 w-8 place-items-center rounded-lg border text-gray-600 disabled:opacity-30 dark:border-white/10 dark:text-slate-300"><FiArrowUp /></button><button type="button" aria-label={`Move ${category.name} down`} disabled={index === orderedHomepageCategories.length - 1} onClick={() => moveHomepageCategory(category.id, 1)} className="grid h-8 w-8 place-items-center rounded-lg border text-gray-600 disabled:opacity-30 dark:border-white/10 dark:text-slate-300"><FiArrowDown /></button></div>}
@@ -5326,7 +5326,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                       </Select>
                       {style !== "grid" && <>
                         <Input labelPlacement="outside" type="number" min={1} max={60} label="Auto-slide seconds" value={String(seconds)} onValueChange={(value) => updateHomepageCategory(category.id, { seconds: Math.max(1, Math.min(60, Math.floor(Number(value) || 3))) })} />
-                        {(["mobile", "tablet", "desktop"] as const).map((device) => <Input labelPlacement="outside" key={device} type="number" min={1} max={12} label={`Per view Ã¢â‚¬â€ ${device}`} value={String(perView[device])} onValueChange={(value) => updateHomepageCategory(category.id, { perView: { ...perView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })} />)}
+                        {(["mobile", "tablet", "desktop"] as const).map((device) => <Input labelPlacement="outside" key={device} type="number" min={1} max={12} label={`Per view -¬â€ ${device}`} value={String(perView[device])} onValueChange={(value) => updateHomepageCategory(category.id, { perView: { ...perView, [device]: Math.max(1, Math.min(12, Math.floor(Number(value) || 1))) } })} />)}
                         <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
                           {style === "slider" && <Switch size="sm" isSelected={auto} onValueChange={(value) => updateHomepageCategory(category.id, { auto: value })} color="primary">Auto-slide</Switch>}
                           {style === "slider" && <Switch size="sm" isSelected={loop} onValueChange={(value) => updateHomepageCategory(category.id, { loop: value })} color="primary">Loop</Switch>}
@@ -5341,15 +5341,15 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               })}
             </div>
           )}
-          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">Preview: {homepageCategories.mode === "automatic" ? "active categories with products" : "shown categories in the order above"} Ã‚Â· {homepageCategories.defaultProductLimit === null ? "all products" : `up to ${homepageCategories.defaultProductLimit} products by default`} Ã‚Â· {homepageCategories.defaultDisplayStyle}</p>
+          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">Preview: {homepageCategories.mode === "automatic" ? "active categories with products" : "shown categories in the order above"} - {homepageCategories.defaultProductLimit === null ? "all products" : `up to ${homepageCategories.defaultProductLimit} products by default`} - {homepageCategories.defaultDisplayStyle}</p>
           {homepageCategoriesDirty && <div className="mt-4 flex justify-end"><button type="button" onClick={saveHomepageCategories} disabled={saving} className="h-10 rounded-xl bg-primary px-5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-dark disabled:opacity-60">{saving ? "Saving..." : "Save changes"}</button></div>}
         </div>
         <details className="border-t border-gray-100 dark:border-white/10">
           <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-gray-800 dark:text-slate-200">Popular products section</summary>
           <div className="space-y-4 px-5 pb-5 sm:px-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input labelPlacement="outside" label="Eyebrow" placeholder="Ã Â¦â€°Ã Â¦ÂªÃ Â¦Â°Ã Â§â€¡ Ã Â¦â€ºÃ Â§â€¹Ã Â¦Å¸ Ã Â¦Å¸Ã Â§â€¡Ã Â¦â€¢Ã Â§ÂÃ Â¦Â¸Ã Â¦Å¸" value={popularProducts.eyebrow ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, eyebrow: value })); setPopularProductsDirty(true); }} />
-              <Input labelPlacement="outside" label="Heading" placeholder="Ã Â¦ÂªÃ Â¦ÂªÃ Â§ÂÃ Â¦Â²Ã Â¦Â¾Ã Â¦Â° Ã Â¦ÂªÃ Â§ÂÃ Â¦Â°Ã Â§â€¹Ã Â¦Â¡Ã Â¦Â¾Ã Â¦â€¢Ã Â§ÂÃ Â¦Å¸ Ã Â¦Â¸Ã Â§â€¡Ã Â¦â€¢Ã Â¦Â¶Ã Â¦Â¨ Ã Â¦Â¶Ã Â¦Â¿Ã Â¦Â°Ã Â§â€¹Ã Â¦Â¨Ã Â¦Â¾Ã Â¦Â®" value={popularProducts.title ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, title: value })); setPopularProductsDirty(true); }} />
+              <Input labelPlacement="outside" label="Eyebrow" placeholder="-â€°-Âª-Â°-â€¡ -â€º-â€¹-Å¸ -Å¸-â€¡-â€¢-Â-Â¸-Å¸" value={popularProducts.eyebrow ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, eyebrow: value })); setPopularProductsDirty(true); }} />
+              <Input labelPlacement="outside" label="Heading" placeholder="-Âª-Âª-Â-Â²-Â¾-Â° -Âª-Â-Â°-â€¹-Â¡-Â¾-â€¢-Â-Å¸ -Â¸-â€¡-â€¢-Â¶-Â¨ -Â¶-Â¿-Â°-â€¹-Â¨-Â¾-Â®" value={popularProducts.title ?? ""} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, title: value })); setPopularProductsDirty(true); }} />
               <Input labelPlacement="outside" type="number" label="Products to show" min={1} max={50} value={String(popularProducts.limit ?? 8)} onValueChange={(value) => { setPopularProducts((current) => ({ ...current, limit: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) })); setPopularProductsDirty(true); }} />
               <Select label="Display style" selectedKeys={[popularProducts.mode ?? "slider"]} onSelectionChange={(keys) => { const mode = Array.from(keys as Set<string>)[0]; if (mode === "slider" || mode === "grid") { setPopularProducts((current) => ({ ...current, mode })); setPopularProductsDirty(true); } }}>
                 <SelectItem key="slider">Slider</SelectItem><SelectItem key="grid">Grid</SelectItem>
@@ -5395,8 +5395,8 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             }}
             className="sm:col-span-3"
           >
-            <SelectItem key="automatic">Automatic Ã¢â‚¬â€ include all categories and new ones</SelectItem>
-            <SelectItem key="manual">Manual Ã¢â‚¬â€ choose which categories to show</SelectItem>
+            <SelectItem key="automatic">Automatic -¬â€ include all categories and new ones</SelectItem>
+            <SelectItem key="manual">Manual -¬â€ choose which categories to show</SelectItem>
           </Select>
           {(catShow.selectionMode ?? (catShow.categoryIds ? "manual" : "automatic")) === "manual" && <Select
             label="Choose categories and sub-categories"
@@ -5414,7 +5414,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             {cats.map((category) => (
               <SelectItem key={category.id} textValue={category.name}>
                 <span className="flex w-full items-center justify-between gap-3">
-                  <span className="truncate">{category.parentId ? `Ã¢â€ Â³ ${category.name} (sub-category)` : category.name}</span>
+                  <span className="truncate">{category.parentId ? `- Â³ ${category.name} (sub-category)` : category.name}</span>
                   <span className="shrink-0 text-xs text-gray-500">{category._count?.products ?? 0} products</span>
                 </span>
               </SelectItem>
@@ -5429,9 +5429,9 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             selectedKeys={[catShow.mode ?? "grid"]}
             onSelectionChange={(keys) => { setCatShow((s) => ({ ...s, mode: (Array.from(keys as Set<string>)[0] as CategoryDisplay["mode"]) ?? "grid" })); setCatShowDirty(true); }}
           >
-            <SelectItem key="grid">Grid Ã¢â‚¬â€ static cards</SelectItem>
-            <SelectItem key="carousel">Carousel Ã¢â‚¬â€ swipeable</SelectItem>
-            <SelectItem key="loop">Loop Ã¢â‚¬â€ auto-sliding carousel</SelectItem>
+            <SelectItem key="grid">Grid -¬â€ static cards</SelectItem>
+            <SelectItem key="carousel">Carousel -¬â€ swipeable</SelectItem>
+            <SelectItem key="loop">Loop -¬â€ auto-sliding carousel</SelectItem>
           </Select>
           {(catShow.mode === "carousel" || catShow.mode === "loop") && (
             <Input labelPlacement="outside"
@@ -5448,7 +5448,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input labelPlacement="outside"
               type="number"
-              label="Per view Ã¢â‚¬â€ mobile"
+              label="Per view -¬â€ mobile"
               min={1}
               max={4}
               value={String(catShow.perView?.mobile ?? 2)}
@@ -5456,7 +5456,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             />
             <Input labelPlacement="outside"
               type="number"
-              label="Per view Ã¢â‚¬â€ tablet"
+              label="Per view -¬â€ tablet"
               min={1}
               max={5}
               value={String(catShow.perView?.tablet ?? 4)}
@@ -5464,7 +5464,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             />
             <Input labelPlacement="outside"
               type="number"
-              label="Per view Ã¢â‚¬â€ desktop"
+              label="Per view -¬â€ desktop"
               min={1}
               max={6}
               value={String(catShow.perView?.desktop ?? 6)}
@@ -5557,11 +5557,11 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input labelPlacement="outside" label="Badge" placeholder="Ã Â¦â€ºÃ Â§â€¹Ã Â¦Å¸ Ã Â¦Â¬Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¾Ã Â¦Å“ Ã Â¦Å¸Ã Â§â€¡Ã Â¦â€¢Ã Â§ÂÃ Â¦Â¸Ã Â¦Å¸" value={p.badge ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, badge: v } : b))); setPromosDirty(true); }} />
-              <Input labelPlacement="outside" label="Accent (highlighted text)" placeholder="Ã Â¦Â¹Ã Â¦Â¾Ã Â¦â€¡Ã Â¦Â²Ã Â¦Â¾Ã Â¦â€¡Ã Â¦Å¸ Ã Â¦â€¢Ã Â¦Â°Ã Â¦Â¾ Ã Â¦â€¦Ã Â¦â€šÃ Â¦Â¶" value={p.accent ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, accent: v } : b))); setPromosDirty(true); }} />
-              <Input labelPlacement="outside" label="Title" placeholder="Ã Â¦ÂªÃ Â§ÂÃ Â¦Â°Ã Â¦Â§Ã Â¦Â¾Ã Â¦Â¨ Ã Â¦Â¶Ã Â¦Â¿Ã Â¦Â°Ã Â§â€¹Ã Â¦Â¨Ã Â¦Â¾Ã Â¦Â®" value={p.title ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
-              <Input labelPlacement="outside" label="Subtitle" placeholder="Ã Â¦â€ºÃ Â§â€¹Ã Â¦Å¸ Ã Â¦Â¬Ã Â¦Â¿Ã Â¦Â¬Ã Â¦Â°Ã Â¦Â£ Ã Â¦Â²Ã Â¦Â¿Ã Â¦â€“Ã Â§ÂÃ Â¦Â¨" value={p.subtitle ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
-              <Input labelPlacement="outside" label="Button label" placeholder="Ã Â¦Â¬Ã Â¦Â¾Ã Â¦Å¸Ã Â¦Â¨Ã Â§â€¡Ã Â¦Â° Ã Â¦Â²Ã Â§â€¡Ã Â¦â€“Ã Â¦Â¾" value={p.buttonLabel ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLabel: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Badge" placeholder="-â€º-â€¹-Å¸ -Â¬-Â-Â¯-Â¾-Å“ -Å¸-â€¡-â€¢-Â-Â¸-Å¸" value={p.badge ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, badge: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Accent (highlighted text)" placeholder="-Â¹-Â¾-â€¡-Â²-Â¾-â€¡-Å¸ -â€¢-Â°-Â¾ -â€¦-â€š-Â¶" value={p.accent ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, accent: v } : b))); setPromosDirty(true); }} />
+              <Input labelPlacement="outside" label="Title" placeholder="-Âª-Â-Â°-Â§-Â¾-Â¨ -Â¶-Â¿-Â°-â€¹-Â¨-Â¾-Â®" value={p.title ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
+              <Input labelPlacement="outside" label="Subtitle" placeholder="-â€º-â€¹-Å¸ -Â¬-Â¿-Â¬-Â°-Â£ -Â²-Â¿-â€“-Â-Â¨" value={p.subtitle ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
+              <Input labelPlacement="outside" label="Button label" placeholder="-Â¬-Â¾-Å¸-Â¨-â€¡-Â° -Â²-â€¡-â€“-Â¾" value={p.buttonLabel ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLabel: v } : b))); setPromosDirty(true); }} />
               <Input labelPlacement="outside" label="Button link" placeholder="#shop" value={p.buttonLink ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, buttonLink: v } : b))); setPromosDirty(true); }} />
               <Input labelPlacement="outside" label="Image URL" placeholder="https://..." value={p.image ?? ""} onValueChange={(v) => { setPromos((prev) => prev.map((b, bi) => (bi === i ? { ...b, image: v } : b))); setPromosDirty(true); }} className="sm:col-span-2" />
               {p.image && (
@@ -5620,8 +5620,8 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
                 <SelectItem key="headset">Headset</SelectItem>
                 <SelectItem key="chat">Chat</SelectItem>
               </Select>
-              <Input labelPlacement="outside" label="Title" placeholder="Ã Â¦Â¶Ã Â¦Â¿Ã Â¦Â°Ã Â§â€¹Ã Â¦Â¨Ã Â¦Â¾Ã Â¦Â®" value={t.title ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setTrustDirty(true); }} />
-              <Input labelPlacement="outside" label="Subtitle" placeholder="Ã Â¦â€ºÃ Â§â€¹Ã Â¦Å¸ Ã Â¦Â¬Ã Â¦Â¿Ã Â¦Â¬Ã Â¦Â°Ã Â¦Â£" value={t.subtitle ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setTrustDirty(true); }} />
+              <Input labelPlacement="outside" label="Title" placeholder="-Â¶-Â¿-Â°-â€¹-Â¨-Â¾-Â®" value={t.title ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, title: v } : b))); setTrustDirty(true); }} />
+              <Input labelPlacement="outside" label="Subtitle" placeholder="-â€º-â€¹-Å¸ -Â¬-Â¿-Â¬-Â°-Â£" value={t.subtitle ?? ""} onValueChange={(v) => { setTrust((prev) => prev.map((b, bi) => (bi === i ? { ...b, subtitle: v } : b))); setTrustDirty(true); }} />
             </div>
           </div>
         ))}
@@ -5720,9 +5720,9 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <Input labelPlacement="outside" label="Name" placeholder="Tasnim Mahbub" value={item.name ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, name: v } : x)) })); setTestimonialsDirty(true); }} />
               <Input labelPlacement="outside" label="Initials" placeholder="TM" value={item.init ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, init: v } : x)) })); setTestimonialsDirty(true); }} />
-              <Input labelPlacement="outside" label="Role" placeholder="Verified Buyer Ã¢â‚¬Â¢ Dhaka" value={item.role ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, role: v } : x)) })); setTestimonialsDirty(true); }} />
+              <Input labelPlacement="outside" label="Role" placeholder="Verified Buyer -¬Â¢ Dhaka" value={item.role ?? ""} onValueChange={(v) => { setTestimonials((t) => ({ ...t, items: (t.items ?? []).map((x, xi) => (xi === i ? { ...x, role: v } : x)) })); setTestimonialsDirty(true); }} />
               <div className="min-w-0">
-                <label className="text-xs font-semibold text-gray-500 dark:text-slate-400 block mb-1.5">Rating (1Ã¢â‚¬â€œ5)</label>
+                <label className="text-xs font-semibold text-gray-500 dark:text-slate-400 block mb-1.5">Rating (1-¬â€œ5)</label>
                 <input
                   type="number"
                   min={1}
@@ -5780,7 +5780,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
           <Input labelPlacement="outside" label="Brand name" placeholder={config.storeName} value={footer.brand ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, brand: v })); setFooterDirty(true); }} description="Leave empty to use the store name." />
           <Input labelPlacement="outside" label="Logo image URL" placeholder="https://.../logo.png" value={footer.logo ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, logo: v })); setFooterDirty(true); }} description="Leave empty to use the store logo." />
         </div>
-        <Input labelPlacement="outside" label="Slogan" placeholder="Ã Â¦â€ Ã Â¦ÂªÃ Â¦Â¨Ã Â¦Â¾Ã Â¦Â° Ã Â¦Â¸Ã Â§ÂÃ Â¦Å¸Ã Â§â€¹Ã Â¦Â°Ã Â§â€¡Ã Â¦Â° Ã Â¦Â¸Ã Â§ÂÃ Â¦Â²Ã Â§â€¹Ã Â¦â€”Ã Â¦Â¾Ã Â¦Â¨ Ã Â¦Â²Ã Â¦Â¿Ã Â¦â€“Ã Â§ÂÃ Â¦Â¨" value={footer.slogan ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, slogan: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Slogan" placeholder="-â€ -Âª-Â¨-Â¾-Â° -Â¸-Â-Å¸-â€¹-Â°-â€¡-Â° -Â¸-Â-Â²-â€¹-â€”-Â¾-Â¨ -Â²-Â¿-â€“-Â-Â¨" value={footer.slogan ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, slogan: v })); setFooterDirty(true); }} />
 
         {/* Social */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Social links</p>
@@ -5802,12 +5802,12 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
         {footer.showCategories !== false && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input labelPlacement="outside" label="Category heading" placeholder="Ã Â¦â€¢Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¾Ã Â¦Å¸Ã Â¦Â¾Ã Â¦â€”Ã Â¦Â°Ã Â¦Â¿" value={footer.categoryTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryTitle: v })); setFooterDirty(true); }} />
+              <Input labelPlacement="outside" label="Category heading" placeholder="-â€¢-Â-Â¯-Â¾-Å¸-Â¾-â€”-Â°-Â¿" value={footer.categoryTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryTitle: v })); setFooterDirty(true); }} />
               <Input labelPlacement="outside" type="number" label="Max categories" min={1} max={20} value={String(footer.categoryLimit ?? 6)} onValueChange={(v) => { setFooter((f) => ({ ...f, categoryLimit: Number(v) || 6 })); setFooterDirty(true); }} description="Used when no manual categories are set below (auto from store)." />
             </div>
             {(footer.categories ?? []).map((c, i) => (
               <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3">
-                <Input labelPlacement="outside" label="Category label" placeholder="Ã Â¦â€¢Ã Â§ÂÃ Â¦Â¯Ã Â¦Â¾Ã Â¦Å¸Ã Â¦Â¾Ã Â¦â€”Ã Â¦Â°Ã Â¦Â¿ Ã Â¦Â¨Ã Â¦Â¾Ã Â¦Â®" value={c.label ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, label: v } : x)) })); setFooterDirty(true); }} />
+                <Input labelPlacement="outside" label="Category label" placeholder="-â€¢-Â-Â¯-Â¾-Å¸-Â¾-â€”-Â°-Â¿ -Â¨-Â¾-Â®" value={c.label ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, label: v } : x)) })); setFooterDirty(true); }} />
                 <Input labelPlacement="outside" label="URL" placeholder="/categories/slug" value={c.url ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).map((x, xi) => (xi === i ? { ...x, url: v } : x)) })); setFooterDirty(true); }} />
                 <div className="flex items-end pb-1">
                   <button type="button" onClick={() => { setFooter((f) => ({ ...f, categories: (f.categories ?? []).filter((_, bi) => bi !== i) })); setFooterDirty(true); }} className="text-xs text-red-500 font-semibold hover:underline">
@@ -5821,23 +5821,23 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
               onClick={() => { setFooter((f) => ({ ...f, categories: [...(f.categories ?? []), { label: "", url: "" }] })); setFooterDirty(true); }}
               className="inline-flex items-center gap-2 px-4 h-9 text-sm font-semibold text-primary border border-primary/30 rounded-xl hover:bg-primary/5 transition"
             >
-              <FiPlus /> Add Category (optional Ã¢â‚¬â€ auto-detected when empty)
+              <FiPlus /> Add Category (optional -¬â€ auto-detected when empty)
             </button>
           </>
         )}
 
         {/* Contact */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Contact</p>
-        <Input labelPlacement="outside" label="Contact heading" placeholder="Ã Â¦Â¯Ã Â§â€¹Ã Â¦â€”Ã Â¦Â¾Ã Â¦Â¯Ã Â§â€¹Ã Â¦â€”" value={footer.contactTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contactTitle: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Contact heading" placeholder="-Â¯-â€¹-â€”-Â¾-Â¯-â€¹-â€”" value={footer.contactTitle ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contactTitle: v })); setFooterDirty(true); }} />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Input labelPlacement="outside" label="Address" placeholder="Ã Â¦Â Ã Â¦Â¿Ã Â¦â€¢Ã Â¦Â¾Ã Â¦Â¨Ã Â¦Â¾ Ã Â¦Â²Ã Â¦Â¿Ã Â¦â€“Ã Â§ÂÃ Â¦Â¨" value={footer.contact?.address ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), address: v } })); setFooterDirty(true); }} />
+          <Input labelPlacement="outside" label="Address" placeholder="-Â -Â¿-â€¢-Â¾-Â¨-Â¾ -Â²-Â¿-â€“-Â-Â¨" value={footer.contact?.address ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), address: v } })); setFooterDirty(true); }} />
           <Input labelPlacement="outside" label="Phone" placeholder="+880 1XXX-XXXXXX" value={footer.contact?.phone ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), phone: v } })); setFooterDirty(true); }} />
           <Input labelPlacement="outside" label="Email" placeholder="info@example.com" value={footer.contact?.email ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, contact: { ...(f.contact ?? {}), email: v } })); setFooterDirty(true); }} />
         </div>
 
         {/* Bottom */}
         <p className="text-xs font-bold uppercase tracking-wide text-gray-400 pt-1">Bottom bar</p>
-        <Input labelPlacement="outside" label="Copyright text" placeholder="Ã‚Â© 2026 EPIC Store. All rights reserved." value={footer.copyright ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, copyright: v })); setFooterDirty(true); }} />
+        <Input labelPlacement="outside" label="Copyright text" placeholder="- 2026 EPIC Store. All rights reserved." value={footer.copyright ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, copyright: v })); setFooterDirty(true); }} />
         <Input labelPlacement="outside" label="Design credit" placeholder="Designed by Epic Optimize" value={footer.credit ?? ""} onValueChange={(v) => { setFooter((f) => ({ ...f, credit: v })); setFooterDirty(true); }} />
         {(footer.links ?? []).map((l, i) => (
           <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3">
@@ -5877,7 +5877,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
       <div hidden>
       {sections.length === 0 && (
         <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-8 text-center text-sm text-gray-400">
-          No custom sections yet. Click &quot;Add Section&quot; Ã¢â‚¬â€ otherwise the storefront shows one carousel per category.
+          No custom sections yet. Click &quot;Add Section&quot; -¬â€ otherwise the storefront shows one carousel per category.
         </div>
       )}
 
@@ -5913,7 +5913,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
             <Select
               label="Categories (one or more)"
               placeholder="Search and select categories..."
-              description="Pick one category to show only those products Ã¢â‚¬â€ or pick several to combine them in this section."
+              description="Pick one category to show only those products -¬â€ or pick several to combine them in this section."
               selectionMode="multiple"
               selectedKeys={s.categoryIds}
               onSelectionChange={(keys) => update(s.id, { categoryIds: Array.from(keys as Set<string>) })}
@@ -6058,7 +6058,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
   const [announceText, setAnnounceText] = useState(current.announceText ?? "");
   const [pillEnabled, setPillEnabled] = useState(current.trendingPill?.enabled !== false);
   const [pillTop, setPillTop] = useState(current.trendingPill?.topText ?? "Trending Item");
-  const [pillBottom, setPillBottom] = useState(current.trendingPill?.bottomText ?? "Rated 4.9 Ã¢Ëœâ€¦ by customers");
+  const [pillBottom, setPillBottom] = useState(current.trendingPill?.bottomText ?? "Rated 4.9 -â€¦ by customers");
   const [announceBadge, setAnnounceBadge] = useState(current.announceBadge ?? "Festive Drop 2026");
   const [announceLinkLabel, setAnnounceLinkLabel] = useState(current.announceLinkLabel ?? "Explore Drops");
   const [announceLink, setAnnounceLink] = useState(current.announceLink ?? "#categories");
@@ -6238,7 +6238,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           </div>
           <Switch isSelected={enabled} onValueChange={setEnabled} color="primary" />
         </div>
-        <Input labelPlacement="outside" label="Top announcement text" placeholder="e.g. Ã Â¦Â¨Ã Â¦Â¤Ã Â§ÂÃ Â¦Â¨ Ã Â¦â€¢Ã Â¦Â¾Ã Â¦Â²Ã Â§â€¡Ã Â¦â€¢Ã Â¦Â¶Ã Â¦Â¨ Ã Â¦Â²Ã Â¦Â¾Ã Â¦â€¡Ã Â¦Â­" value={announceText} onValueChange={setAnnounceText} description="The message shown above the header." />
+        <Input labelPlacement="outside" label="Top announcement text" placeholder="e.g. -Â¨-Â¤-Â-Â¨ -â€¢-Â¾-Â²-â€¡-â€¢-Â¶-Â¨ -Â²-Â¾-â€¡-Â­" value={announceText} onValueChange={setAnnounceText} description="The message shown above the header." />
         {announceText && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
             <Input labelPlacement="outside" label="Badge pill text" placeholder="Festive Drop 2026" value={announceBadge} onValueChange={setAnnounceBadge} />
@@ -6268,7 +6268,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           {pillEnabled && (
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input labelPlacement="outside" label="Top line" placeholder="e.g. Trending Item" value={pillTop} onValueChange={setPillTop} />
-              <Input labelPlacement="outside" label="Bottom line" placeholder="e.g. Rated 4.9 Ã¢Ëœâ€¦ by customers" value={pillBottom} onValueChange={setPillBottom} />
+              <Input labelPlacement="outside" label="Bottom line" placeholder="e.g. Rated 4.9 -â€¦ by customers" value={pillBottom} onValueChange={setPillBottom} />
             </div>
           )}
         </div>
@@ -6325,7 +6325,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input labelPlacement="outside" label="Badge" placeholder="e.g. Ã Â¦Â¨Ã Â¦Â¤Ã Â§ÂÃ Â¦Â¨ Ã Â¦â€¢Ã Â¦Â¾Ã Â¦Â²Ã Â§â€¡Ã Â¦â€¢Ã Â¦Â¶Ã Â¦Â¨" value={slide.badge} onValueChange={(v) => updateSlide(slide.id, { badge: v })} />
+            <Input labelPlacement="outside" label="Badge" placeholder="e.g. -Â¨-Â¤-Â-Â¨ -â€¢-Â¾-Â²-â€¡-â€¢-Â¶-Â¨" value={slide.badge} onValueChange={(v) => updateSlide(slide.id, { badge: v })} />
             <Input labelPlacement="outside" label="Title (first line)" placeholder="Objects for" value={slide.title} onValueChange={(v) => updateSlide(slide.id, { title: v })} />
             <Input labelPlacement="outside" className="sm:col-span-2" label="Title (accent line)" placeholder="a softer daily life." value={slide.accent} onValueChange={(v) => updateSlide(slide.id, { accent: v })} />
             <Textarea className="sm:col-span-2" label="Subtitle" minRows={2} placeholder="Thoughtfully curated premium pieces..." value={slide.subtitle} onValueChange={(v) => updateSlide(slide.id, { subtitle: v })} />
@@ -6519,7 +6519,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         <div className="space-y-3 mb-5">
           {shippingOptions.map((option, index) => <div key={option.id} className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto] gap-3 items-end">
             <Input labelPlacement="outside" label="Option name shown at checkout" placeholder="Inside Dhaka" value={option.name} onValueChange={(name) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, name } : item))} />
-            <Input labelPlacement="outside" type="number" min={0} label="Charge (Ã Â§Â³)" value={option.charge} onValueChange={(charge) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, charge } : item))} />
+            <Input labelPlacement="outside" type="number" min={0} label="Charge (-Â³)" value={option.charge} onValueChange={(charge) => setShippingOptions((prev) => prev.map((item, i) => i === index ? { ...item, charge } : item))} />
             <button type="button" onClick={() => setShippingOptions((prev) => prev.filter((_, i) => i !== index))} className="h-10 px-3 text-sm font-semibold text-danger hover:bg-danger/5 rounded-xl">Remove</button>
           </div>)}
           <button type="button" onClick={() => setShippingOptions((prev) => [...prev, { id: `shipping-${Date.now()}`, name: "", charge: "" }])} className="inline-flex items-center gap-1.5 px-4 h-9 text-sm font-semibold text-primary border border-primary/30 rounded-xl hover:bg-primary/5 transition">+ Add Shipping Option</button>
@@ -6585,8 +6585,8 @@ function FailedEmails({ token }: { token: string }) {
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-gray-800 dark:text-slate-200 truncate">{row.subject}</p>
                 <p className="text-xs text-gray-400 truncate">
-                  {row.to} Ã‚Â· {new Date(row.createdAt).toLocaleString()}
-                  {row.error ? ` Ã‚Â· ${row.error}` : ""}
+                  {row.to} - {new Date(row.createdAt).toLocaleString()}
+                  {row.error ? ` - ${row.error}` : ""}
                 </p>
               </div>
               <div className="flex shrink-0 gap-2">
@@ -6681,14 +6681,14 @@ function MediaLibrary({ token }: { token: string }) {
   return <section className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-5">
       <div><h2 className="font-display text-xl font-bold text-gray-900 dark:text-white">Media Library</h2><p className="mt-1 text-sm text-gray-500 dark:text-slate-400">{selectedId ? "Image details" : `${items.length} images`}</p></div>
-      <div className="flex items-center gap-2">{selectedId && <button type="button" onClick={() => setSelectedId(null)} className="h-10 rounded-xl border border-gray-200 px-3 text-sm font-semibold dark:border-white/10">Ã¢â€ Â All images</button>}<label className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-white sm:px-4 ${uploading ? "pointer-events-none opacity-60" : ""}`}><FiUpload />{uploading ? "Uploading..." : "Upload"}<input type="file" accept="image/*" multiple className="hidden" onChange={upload} disabled={uploading} /></label></div>
+      <div className="flex items-center gap-2">{selectedId && <button type="button" onClick={() => setSelectedId(null)} className="h-10 rounded-xl border border-gray-200 px-3 text-sm font-semibold dark:border-white/10">- Â All images</button>}<label className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-white sm:px-4 ${uploading ? "pointer-events-none opacity-60" : ""}`}><FiUpload />{uploading ? "Uploading..." : "Upload"}<input type="file" accept="image/*" multiple className="hidden" onChange={upload} disabled={uploading} /></label></div>
     </div>
     {loading ? <p className="p-8 text-center text-sm text-gray-500">Loading media...</p> : !items.length ? <div className="rounded-2xl border border-dashed border-gray-300 p-12 text-center text-sm text-gray-500 dark:border-white/10">No images yet. Upload an image here or add one while editing a product.</div> :
       <div className={selectedId ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6"}>{items.filter((item) => !selectedId || item.id === selectedId).map((item) => <article key={item.id} onClick={() => !selectedId && setSelectedId(item.id)} onKeyDown={(event) => { if (!selectedId && (event.key === "Enter" || event.key === " ")) setSelectedId(item.id); }} role="button" tabIndex={0} className={`overflow-hidden border border-gray-100 bg-white dark:border-white/6 dark:bg-white/4 ${selectedId ? "rounded-2xl" : "aspect-square cursor-pointer rounded-xl p-1.5 transition hover:border-primary hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary sm:rounded-2xl sm:p-2"}`}>
         <div className={selectedId ? "grid min-w-0 grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]" : "h-full w-full"}>
           <div className={`flex items-center justify-center bg-gray-50 dark:bg-black/20 ${selectedId ? "min-h-56 p-4 sm:min-h-80" : "h-full w-full rounded-lg p-1"}`}><img src={item.url} alt={selectedId ? item.altText || item.filename : ""} loading="lazy" className={selectedId ? "max-h-[55vh] max-w-full rounded-lg object-contain" : "h-full w-full rounded-lg object-contain"} /></div>
           <div className={`${selectedId ? "space-y-3 p-4 sm:p-6" : "hidden"}`}>
-            <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-gray-800 dark:text-slate-100" title={item.filename}>{item.filename}</p><p className="text-xs text-gray-400">{(item.size / 1024).toFixed(1)} KB Ã‚Â· {new Date(item.modifiedAt).toLocaleDateString()}</p></div><button type="button" onClick={() => remove(item)} disabled={busy === item.id} aria-label="Delete image" className="rounded-lg p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-50"><FiTrash2 /></button></div>
+            <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-sm font-bold text-gray-800 dark:text-slate-100" title={item.filename}>{item.filename}</p><p className="text-xs text-gray-400">{(item.size / 1024).toFixed(1)} KB - {new Date(item.modifiedAt).toLocaleDateString()}</p></div><button type="button" onClick={() => remove(item)} disabled={busy === item.id} aria-label="Delete image" className="rounded-lg p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-50"><FiTrash2 /></button></div>
             <div className="flex gap-2"><input readOnly value={item.url} className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-2 text-xs text-gray-600 dark:border-white/10 dark:bg-black/20 dark:text-slate-300" /><button type="button" onClick={() => copy(item.url)} title="Copy image URL" className="rounded-lg border border-gray-200 px-3 text-primary hover:bg-primary/5 dark:border-white/10"><FiCopy /></button></div>
             <Input labelPlacement="outside" size="sm" label="Title" value={item.title ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, title: value } : entry))} />
             <Input labelPlacement="outside" size="sm" label="Alt text" value={item.altText ?? ""} onValueChange={(value) => setItems((all) => all.map((entry) => entry.id === item.id ? { ...entry, altText: value } : entry))} />
@@ -6697,7 +6697,7 @@ function MediaLibrary({ token }: { token: string }) {
           </div>
         </div>
       </article>)}</div>}
-    {mediaHasMore && <button type="button" disabled={mediaLoadingMore} onClick={async () => { setMediaLoadingMore(true); try { await refresh(mediaPage + 1, true); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not load media"); } finally { setMediaLoadingMore(false); } }} className="min-h-11 w-full rounded-xl border text-sm font-semibold">{mediaLoadingMore ? "LoadingÃ¢â‚¬Â¦" : "Load more media"}</button>}
+    {mediaHasMore && <button type="button" disabled={mediaLoadingMore} onClick={async () => { setMediaLoadingMore(true); try { await refresh(mediaPage + 1, true); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not load media"); } finally { setMediaLoadingMore(false); } }} className="min-h-11 w-full rounded-xl border text-sm font-semibold">{mediaLoadingMore ? "Loading-¬Â¦" : "Load more media"}</button>}
   </section>;
 }
 
@@ -6735,7 +6735,7 @@ function StorageSettings({ save, saving, configured, storage }: {
       <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-3">Image Storage</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">
-          Configure public folder paths or Object Storage for product images. {configured && <span className="text-emerald font-bold">Active Ã¢Å“â€œ</span>}
+          Configure public folder paths or Object Storage for product images. {configured && <span className="text-emerald font-bold">Active -â€œ</span>}
         </p>
 
         <div className="flex items-center justify-between py-3 border-b border-gray-100 dark:border-white/6 mb-5">
