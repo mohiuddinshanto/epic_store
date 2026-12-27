@@ -108,7 +108,9 @@ export type Product = {
 
 export function ProductView({ slug, initialProduct, contactOptions }: { slug: string; initialProduct?: Product | null; contactOptions?: { callEnabled?: boolean; whatsappEnabled?: boolean; phone?: string; whatsapp?: string; template?: string } }) {
   const [product, setProduct] = useState<Product | null>(initialProduct ?? null);
-  const [activeImg, setActiveImg] = useState<string>("");
+  const [activeImg, setActiveImg] = useState<string>(
+    () => initialProduct?.imagesDetails?.find((i) => i.isFeatured)?.url ?? initialProduct?.images?.[0] ?? "",
+  );
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [selectedVariation, setSelectedVariation] = useState<Variation | null>(null);
