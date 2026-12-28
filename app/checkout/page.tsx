@@ -64,7 +64,7 @@ const PAYMENT_HINTS: Record<string, string> = {
   SSLCommerz: "কার্ড / মোবাইল ব্যাংকিং",
 };
 
-type CheckoutField = { enabled: boolean; required: boolean; label: string; placeholder: string };
+type CheckoutField = { enabled: boolean; required: boolean; label: string; placeholder: string; width?: "half" | "full" };
 type CheckoutForm = Record<string, CheckoutField>;
 
 type ShippingConfig = {
@@ -77,12 +77,12 @@ type ShippingConfig = {
 const FALLBACK_SHIPPING = 80;
 
 const DEFAULT_CHECKOUT_FORM: CheckoutForm = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "আপনার নাম লিখুন" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01XXXXXXXXX" },
-  email: { enabled: true, required: false, label: "Email address (optional)", placeholder: "you@example.com" },
-  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B" },
-  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka" },
-  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka" },
+  name: { enabled: true, required: true, label: "Full name", placeholder: "আপনার নাম লিখুন", width: "half" },
+  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01XXXXXXXXX", width: "half" },
+  email: { enabled: true, required: false, label: "Email address (optional)", placeholder: "you@example.com", width: "half" },
+  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B", width: "full" },
+  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka", width: "half" },
+  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka", width: "half" },
 };
 
 const FIELD_META: Record<string, { icon?: ReactNode; full?: boolean }> = {
@@ -439,7 +439,7 @@ export default function CheckoutPage() {
                 .map(([key, field]) => (
                   <Input
                     key={key}
-                    className={FIELD_META[key]?.full ? "full" : undefined}
+                    className={(field.width ? field.width === "full" : FIELD_META[key]?.full) ? "full" : undefined}
                     {...(key === "email" ? { type: "email" } : {})}
                     name={key}
                     label={field.label}
@@ -451,6 +451,89 @@ export default function CheckoutPage() {
                   />
                 ))}
             </div>
+
+            {attributeAtCheckout && cart.some((item) => {
+              const product = productOptions[productIdOf(item)];
+              return product?.productType === "VARIABLE" && product.attributes?.length && product.variations?.length;
+            }) && (
+              <div>
+                <label style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, marginBottom: "10px" }}>পণ্যের অপশন সিলেক্ট করুন</label>
+                <div style={{ display: "grid", gap: "14px" }}>
+                  {cart.map((item, idx) => (
+                    <div key={`option-${item.id}-${item.variationId ?? ""}-${idx}`}>
+                      {(() => {
+                        const product = productOptions[productIdOf(item)];
+                        if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
+                        return <p style={{ margin: "0 0 2px", fontSize: "0.85rem", fontWeight: 700, color: "#111827" }}>{product.name}</p>;
+                      })()}
+                    {(() => {
+                      const product = productOptions[productIdOf(item)];
+                      if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
+                      const current = product.variations.find((variation) => variation.id === item.variationId);
+                      return (
+                        <div style={{ display: "grid", gap: "8px", margin: "8px 0 4px" }}>
+                          {product.attributes.map((attribute) => {
+                            const selectedValue = current?.attributes.find((link) => link.attributeId === attribute.id)?.valueId ?? "";
+                            return (
+                              <label key={attribute.id} style={{ display: "grid", gap: "4px" }}>
+                                <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#374151" }}>
+                                  {attribute.name} সিলেক্ট করুন{!selectedValue && <span style={{ color: "#e11d48" }}> *</span>}
+                                </span>
+                                <span style={{ position: "relative", display: "block" }}>
+                                  <select
+                                    aria-label={`${item.name} — ${attribute.name}`}
+                                    value={selectedValue}
+                                    onChange={(event) => chooseVariation(item, attribute.id, event.target.value)}
+                                    style={{
+                                      width: "100%",
+                                      appearance: "none",
+                                      padding: "10px 36px 10px 12px",
+                                      borderRadius: "12px",
+                                      border: selectedValue ? "1.5px solid #a78bfa" : "1.5px solid #fda4af",
+                                      background: selectedValue ? "#f5f3ff" : "#fff1f2",
+                                      fontSize: "0.88rem",
+                                      fontWeight: 600,
+                                      color: "#111827",
+                                      cursor: "pointer",
+                                      outline: "none",
+                                    }}
+                                  >
+                                    <option value="" disabled>{attribute.name} বেছে নিন</option>
+                                    {attribute.values.map((value) => {
+                                      const inStock = product.variations!.some(
+                                        (variation) =>
+                                          variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id) &&
+                                          (variation.manageStock === false || variation.stock > 0),
+                                      );
+                                      const variationForValue = product.variations!.find((variation) =>
+                                        variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id),
+                                      );
+                                      const valuePrice = variationForValue
+                                        ? Number(variationForValue.salePrice && variationForValue.salePrice < variationForValue.price ? variationForValue.salePrice : variationForValue.price)
+                                        : null;
+                                      return (
+                                        <option key={value.id} value={value.id} disabled={!inStock}>
+                                          {value.value}{valuePrice !== null ? ` — ${money(valuePrice)}` : ""}{inStock ? "" : " (স্টক নেই)"}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                  <FiChevronDown
+                                    aria-hidden
+                                    style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "#7c3aed" }}
+                                  />
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {shippingOptions.length > 0 && (
               <div>
@@ -579,69 +662,6 @@ export default function CheckoutPage() {
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <strong style={{ display: "block" }}>{item.name}</strong>
-                    {attributeAtCheckout && (() => {
-                      const product = productOptions[productIdOf(item)];
-                      if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
-                      const current = product.variations.find((variation) => variation.id === item.variationId);
-                      return (
-                        <div style={{ display: "grid", gap: "8px", margin: "8px 0 4px" }}>
-                          {product.attributes.map((attribute) => {
-                            const selectedValue = current?.attributes.find((link) => link.attributeId === attribute.id)?.valueId ?? "";
-                            return (
-                              <label key={attribute.id} style={{ display: "grid", gap: "4px" }}>
-                                <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#374151" }}>
-                                  {attribute.name} সিলেক্ট করুন{!selectedValue && <span style={{ color: "#e11d48" }}> *</span>}
-                                </span>
-                                <span style={{ position: "relative", display: "block" }}>
-                                  <select
-                                    aria-label={`${item.name} — ${attribute.name}`}
-                                    value={selectedValue}
-                                    onChange={(event) => chooseVariation(item, attribute.id, event.target.value)}
-                                    style={{
-                                      width: "100%",
-                                      appearance: "none",
-                                      padding: "10px 36px 10px 12px",
-                                      borderRadius: "12px",
-                                      border: selectedValue ? "1.5px solid #a78bfa" : "1.5px solid #fda4af",
-                                      background: selectedValue ? "#f5f3ff" : "#fff1f2",
-                                      fontSize: "0.88rem",
-                                      fontWeight: 600,
-                                      color: "#111827",
-                                      cursor: "pointer",
-                                      outline: "none",
-                                    }}
-                                  >
-                                    <option value="" disabled>{attribute.name} বেছে নিন</option>
-                                    {attribute.values.map((value) => {
-                                      const inStock = product.variations!.some(
-                                        (variation) =>
-                                          variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id) &&
-                                          (variation.manageStock === false || variation.stock > 0),
-                                      );
-                                      const variationForValue = product.variations!.find((variation) =>
-                                        variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id),
-                                      );
-                                      const valuePrice = variationForValue
-                                        ? Number(variationForValue.salePrice && variationForValue.salePrice < variationForValue.price ? variationForValue.salePrice : variationForValue.price)
-                                        : null;
-                                      return (
-                                        <option key={value.id} value={value.id} disabled={!inStock}>
-                                          {value.value}{valuePrice !== null ? ` — ${money(valuePrice)}` : ""}{inStock ? "" : " (স্টক নেই)"}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
-                                  <FiChevronDown
-                                    aria-hidden
-                                    style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "#7c3aed" }}
-                                  />
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
                     <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Qty: {item.qty} <button type="button" aria-label="কমান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button> <button type="button" aria-label="বাড়ান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button> <button type="button" onClick={() => { const next = cart.filter((i) => i !== item); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>মুছুন</button></span>
                   </div>
                   <span style={{ fontWeight: 700 }}>{money(item.price * item.qty)}</span>

@@ -190,12 +190,12 @@ const onboardingSchema = z.object({
 const defaultFeatureFlags = { reviews: true, wishlist: true, coupons: true, cod: true, addToCart: true, checkoutEmail: false, bottomNav: true, treatFacebookTrafficAsPaid: false, attributeSelection: "card" as "card" | "checkout" };
 
 const defaultCheckoutForm = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678" },
-  email: { enabled: false, required: false, label: "Email address (optional)", placeholder: "you@example.com" },
-  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B" },
-  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka" },
-  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka" },
+  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed", width: "half" as "half" | "full" },
+  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678", width: "half" as "half" | "full" },
+  email: { enabled: false, required: false, label: "Email address (optional)", placeholder: "you@example.com", width: "half" as "half" | "full" },
+  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B", width: "full" as "half" | "full" },
+  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka", width: "half" as "half" | "full" },
+  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka", width: "half" as "half" | "full" },
 };
 const gatewayBase = {
   enabled: z.boolean(),
@@ -2807,12 +2807,12 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
       themeSettings: z.unknown().optional(),
       featureFlags: z.object({ reviews: z.boolean().optional(), wishlist: z.boolean().optional(), coupons: z.boolean().optional(), cod: z.boolean().optional(), addToCart: z.boolean().optional(), checkoutEmail: z.boolean().optional(), bottomNav: z.boolean().optional(), productCallButton: z.boolean().optional(), productWhatsappButton: z.boolean().optional(), treatFacebookTrafficAsPaid: z.boolean().optional(), attributeSelection: z.enum(["card", "checkout"]).optional() }).optional(),
       checkoutForm: z.object({
-        name: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
-        phone: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
-        email: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
-        address: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
-        district: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
-        division: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
+        name: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional(), width: z.enum(["half", "full"]).optional() }).optional(),
+        phone: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional(), width: z.enum(["half", "full"]).optional() }).optional(),
+        email: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional(), width: z.enum(["half", "full"]).optional() }).optional(),
+        address: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional(), width: z.enum(["half", "full"]).optional() }).optional(),
+        district: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional(), width: z.enum(["half", "full"]).optional() }).optional(),
+        division: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional(), width: z.enum(["half", "full"]).optional() }).optional(),
       }).optional(),
       shippingConfig: z
         .object({

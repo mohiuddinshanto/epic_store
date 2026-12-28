@@ -105,7 +105,7 @@ type Config = {
     sslcommerz?: { enabled: boolean; mode?: string; callbackUrl?: string; sandbox?: boolean; storeId?: string; storePassword?: string };
   };
   emailConfig?: { host: string; port: number; user: string; pass: string; fromEmail: string };
-  checkoutForm?: Record<string, { enabled?: boolean; required?: boolean; label?: string; placeholder?: string }> | null;
+  checkoutForm?: Record<string, { enabled?: boolean; required?: boolean; label?: string; placeholder?: string; width?: "half" | "full" }> | null;
   shippingConfig?: {
     options?: { id?: string; name?: string; charge?: number }[];
   };
@@ -4788,7 +4788,7 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Store Features</h3>
         <div className="mb-5 rounded-2xl border border-gray-100 dark:border-white/6 p-4">
           <p className="text-sm font-medium text-gray-800 dark:text-slate-200">Attribute / variation selection</p>
-          <p className="mt-0.5 text-xs text-gray-400 dark:text-slate-500">Choose where customers pick product options such as size. Product card: options show on the card and product page, as now. Checkout dropdown: options stay hidden before checkout and customers pick them from a dropdown in the order summary.</p>
+          <p className="mt-0.5 text-xs text-gray-400 dark:text-slate-500">Choose where customers pick product options such as size. Product card: options show on the card and product page, as now. Checkout dropdown: options stay hidden before checkout and customers pick them from a dropdown on the checkout form, after their name, number and address.</p>
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {([
               { value: "card", label: "Product card", hint: "Size/options on card & product page" },
@@ -4797,9 +4797,10 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
               const active = (flags.attributeSelection ?? "card") === option.value;
               return (
                 <button key={option.value} type="button" onClick={() => save({ featureFlags: { ...flags, attributeSelection: option.value } })}
+                  style={{ display: "block", width: "100%", height: "auto", minHeight: "64px", whiteSpace: "normal", lineHeight: 1.35 }}
                   className={`rounded-xl border px-4 py-3 text-left transition ${active ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 ring-1 ring-violet-500" : "border-gray-200 dark:border-white/10 hover:border-violet-300"}`}>
-                  <span className="flex items-center justify-between text-sm font-semibold text-gray-800 dark:text-slate-100">{option.label}{active && <span className="text-violet-600">✓</span>}</span>
-                  <span className="mt-0.5 block text-xs text-gray-400 dark:text-slate-500">{option.hint}</span>
+                  <span className="flex items-center justify-between gap-2 text-sm font-semibold text-gray-800 dark:text-slate-100">{option.label}{active && <span className="text-violet-600">✓</span>}</span>
+                  <span className="mt-1 block text-xs font-normal text-gray-400 dark:text-slate-500">{option.hint}</span>
                 </button>
               );
             })}
@@ -6792,14 +6793,14 @@ function StorageSettings({ save, saving, configured, storage }: {
 }
 
 /* ==================== CHECKOUT FORM ==================== */
-type CheckoutFieldEditor = { enabled: boolean; required: boolean; label: string; placeholder: string };
+type CheckoutFieldEditor = { enabled: boolean; required: boolean; label: string; placeholder: string; width: "half" | "full" };
 const DEFAULT_CHECKOUT_FORM: Record<string, CheckoutFieldEditor> = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678" },
-  email: { enabled: false, required: false, label: "Email address (optional)", placeholder: "you@example.com" },
-  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B" },
-  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka" },
-  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka" },
+  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed", width: "half" },
+  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678", width: "half" },
+  email: { enabled: false, required: false, label: "Email address (optional)", placeholder: "you@example.com", width: "half" },
+  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B", width: "full" },
+  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka", width: "half" },
+  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka", width: "half" },
 };
 const CHECKOUT_KEYS = ["name", "phone", "email", "address", "district", "division"];
 const CHECKOUT_HINTS: Record<string, string> = {
@@ -6810,7 +6811,7 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
   const [fields, setFields] = useState<Record<string, CheckoutFieldEditor>>(() => {
     const saved = config.checkoutForm ?? {};
     return Object.fromEntries(
-      CHECKOUT_KEYS.map((key) => [key, { ...DEFAULT_CHECKOUT_FORM[key], ...(saved[key] ?? {}) }]),
+      CHECKOUT_KEYS.map((key) => [key, { ...DEFAULT_CHECKOUT_FORM[key], ...(saved[key] ?? {}), width: saved[key]?.width ?? DEFAULT_CHECKOUT_FORM[key].width }]),
     );
   });
   const setField = (key: string, patch: Partial<CheckoutFieldEditor>) => setFields((f) => ({ ...f, [key]: { ...f[key], ...patch } }));
@@ -6821,7 +6822,7 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
       checkoutForm: Object.fromEntries(
         CHECKOUT_KEYS.map((key) => [
           key,
-          { enabled: fields[key].enabled, required: fields[key].required, label: fields[key].label, placeholder: fields[key].placeholder },
+          { enabled: fields[key].enabled, required: fields[key].required, label: fields[key].label, placeholder: fields[key].placeholder, width: fields[key].width },
         ]),
       ),
     });
@@ -6832,7 +6833,7 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
       <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-3">Checkout Form Fields</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">
-          Turn fields on/off, set which are required, and change the label &amp; placeholder. Disabled fields are hidden on checkout.
+          Turn fields on/off, set which are required, change the label &amp; placeholder, and choose the width of each field — Half puts two fields on one line (like name + mobile), Full stretches it across the whole line. Disabled fields are hidden on checkout.
         </p>
 
         {CHECKOUT_KEYS.map((key) => (
@@ -6844,7 +6845,19 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
                 </p>
                 {CHECKOUT_HINTS[key] && <p className="text-xs text-gray-400 dark:text-slate-500 mt-1">{CHECKOUT_HINTS[key]}</p>}
               </div>
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
+                  Width
+                  <span className="flex overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
+                    {(["half", "full"] as const).map((w) => (
+                      <button key={w} type="button" onClick={() => setField(key, { width: w })}
+                        style={{ height: "auto", whiteSpace: "nowrap", lineHeight: 1.2 }}
+                        className={`px-2.5 py-1 text-xs font-semibold transition ${fields[key].width === w ? "bg-violet-600 text-white" : "bg-white text-gray-500 hover:bg-violet-50 dark:bg-transparent dark:text-slate-400"}`}>
+                        {w === "half" ? "Half ½" : "Full 1/1"}
+                      </button>
+                    ))}
+                  </span>
+                </span>
                 <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
                   Required
                   <Switch size="sm" isSelected={fields[key].required} onValueChange={(v) => setField(key, { required: v })} color="primary" />
