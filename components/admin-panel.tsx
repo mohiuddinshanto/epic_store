@@ -98,7 +98,7 @@ type HomepageCategoriesSettings = {
 type Config = {
   storeName: string;
   themeSettings?: { primaryColor?: string; secondaryColor?: string; font?: string };
-  featureFlags: { cod: boolean; reviews: boolean; wishlist: boolean; coupons: boolean; addToCart: boolean; checkoutEmail: boolean; bottomNav: boolean; productCallButton?: boolean; productWhatsappButton?: boolean; treatFacebookTrafficAsPaid?: boolean };
+  featureFlags: { cod: boolean; reviews: boolean; wishlist: boolean; coupons: boolean; addToCart: boolean; checkoutEmail: boolean; bottomNav: boolean; productCallButton?: boolean; productWhatsappButton?: boolean; treatFacebookTrafficAsPaid?: boolean; attributeSelection?: "card" | "checkout" };
   paymentConfig?: {
     bkash?: { enabled: boolean; mode?: string; callbackUrl?: string; appKey?: string; appSecret?: string; username?: string; password?: string };
     nagad?: { enabled: boolean; mode?: string; callbackUrl?: string; merchantId?: string; merchantNumber?: string; privateKey?: string };
@@ -4786,6 +4786,25 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
     <div className="space-y-6 max-w-3xl">
       <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Store Features</h3>
+        <div className="mb-5 rounded-2xl border border-gray-100 dark:border-white/6 p-4">
+          <p className="text-sm font-medium text-gray-800 dark:text-slate-200">Attribute / variation selection</p>
+          <p className="mt-0.5 text-xs text-gray-400 dark:text-slate-500">Choose where customers pick product options such as size. Product card: options show on the card and product page, as now. Checkout dropdown: options stay hidden before checkout and customers pick them from a dropdown in the order summary.</p>
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {([
+              { value: "card", label: "Product card", hint: "Size/options on card & product page" },
+              { value: "checkout", label: "Checkout dropdown", hint: "Hidden before checkout, dropdown at checkout" },
+            ] as const).map((option) => {
+              const active = (flags.attributeSelection ?? "card") === option.value;
+              return (
+                <button key={option.value} type="button" onClick={() => save({ featureFlags: { ...flags, attributeSelection: option.value } })}
+                  className={`rounded-xl border px-4 py-3 text-left transition ${active ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 ring-1 ring-violet-500" : "border-gray-200 dark:border-white/10 hover:border-violet-300"}`}>
+                  <span className="flex items-center justify-between text-sm font-semibold text-gray-800 dark:text-slate-100">{option.label}{active && <span className="text-violet-600">✓</span>}</span>
+                  <span className="mt-0.5 block text-xs text-gray-400 dark:text-slate-500">{option.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="space-y-1">
           <ToggleRow label="Cash on Delivery (COD)" description="Let customers pay cash when their order arrives." selected={flags.cod} onChange={(cod) => save({ featureFlags: { ...flags, cod } })} />
           <ToggleRow label="Product Reviews" description="Allow customers to submit product reviews and ratings." selected={flags.reviews} onChange={(reviews) => save({ featureFlags: { ...flags, reviews } })} />

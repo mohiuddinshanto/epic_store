@@ -371,6 +371,7 @@ export function Storefront({
   );
   const [logoUrl, setLogoUrl] = useState<string | null>(initialStatus?.config?.logoUrl ?? null);
   const [allowAddToCart, setAllowAddToCart] = useState(initialStatus?.config?.featureFlags?.addToCart !== false);
+  const [attributeAtCheckout, setAttributeAtCheckout] = useState(initialStatus?.config?.featureFlags?.attributeSelection === "checkout");
   const [bottomNav, setBottomNav] = useState(initialStatus?.config?.featureFlags?.bottomNav !== false);
   const [ready, setReady] = useState(Boolean(initialProducts && initialCategories && initialStatus));
   const hasInitial = Boolean(initialProducts && initialCategories && initialStatus);
@@ -397,6 +398,7 @@ export function Storefront({
           if (typeof status?.config?.storeName === "string" && status.config.storeName.trim()) setStoreName(status.config.storeName.trim());
           if (status?.config?.logoUrl) setLogoUrl(status.config.logoUrl);
           setAllowAddToCart(status?.config?.featureFlags?.addToCart !== false);
+          setAttributeAtCheckout(status?.config?.featureFlags?.attributeSelection === "checkout");
           setBottomNav(status?.config?.featureFlags?.bottomNav !== false);
         })
         .catch(() => {})
@@ -539,7 +541,7 @@ export function Storefront({
   const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
   const totalCount = cart.reduce((s, i) => s + i.qty, 0);
   function add(p: Product, variation?: Variation) {
-    if (p.productType === "VARIABLE" && !variation) {
+    if (p.productType === "VARIABLE" && !variation && !attributeAtCheckout) {
       window.location.href = productUrl(p.slug, p.name, p.id);
       return;
     }
@@ -574,7 +576,7 @@ export function Storefront({
   }
 
   function buyNow(p: Product, variation?: Variation) {
-    if (p.productType === "VARIABLE" && !variation) {
+    if (p.productType === "VARIABLE" && !variation && !attributeAtCheckout) {
       window.location.href = productUrl(p.slug, p.name, p.id);
       return;
     }
@@ -821,6 +823,7 @@ export function Storefront({
           heroSlides={hero.slides}
           heroSeconds={hero.seconds}
           allowAddToCart={allowAddToCart}
+          attributeAtCheckout={attributeAtCheckout}
           whatsapp={chatConfig?.whatsapp?.enabled && chatConfig.whatsapp.number ? `https://wa.me/${waNumber(chatConfig.whatsapp.number)}` : null}
           add={add}
           buyNow={buyNow}

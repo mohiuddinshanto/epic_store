@@ -96,6 +96,7 @@ const money = (v: number | string) => "৳ " + Number(v).toLocaleString("en-BD")
 function ShopProductCard({
   p,
   allowAddToCart,
+  attributeAtCheckout,
   add,
   buyNow,
   whatsapp,
@@ -105,6 +106,7 @@ function ShopProductCard({
 }: {
   p: Product;
   allowAddToCart: boolean;
+  attributeAtCheckout?: boolean;
   add: (p: Product, variation?: Variation) => void;
   buyNow: (p: Product, variation?: Variation) => void;
   whatsapp: string | null;
@@ -123,7 +125,7 @@ function ShopProductCard({
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
 
   const sizeAttr = (p.attributes ?? []).find((a) => /size|সাইজ/i.test(a.name));
-  const sizes = sizeAttr?.values.map((v) => v.value) ?? [];
+  const sizes = attributeAtCheckout ? [] : sizeAttr?.values.map((v) => v.value) ?? [];
 
   const selectedVariation =
     isVariable && selectedSize
@@ -501,6 +503,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
 
   // Extra config
   const [allowAddToCart, setAllowAddToCart] = useState(initialStatus?.config?.featureFlags?.addToCart !== false);
+  const [attributeAtCheckout, setAttributeAtCheckout] = useState(initialStatus?.config?.featureFlags?.attributeSelection === "checkout");
   const [chatConfig, setChatConfig] = useState<{ whatsapp?: { enabled?: boolean; number?: string } } | null>(initialStatus?.config?.chatConfig ?? null);
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [activeLayout, setActiveLayout] = useState<"classic" | "catalog">(() => {
@@ -545,6 +548,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
         }
 
         setAllowAddToCart(status?.config?.featureFlags?.addToCart !== false);
+        setAttributeAtCheckout(status?.config?.featureFlags?.attributeSelection === "checkout");
         setChatConfig(status?.config?.chatConfig ?? null);
         if (status?.config?.homePageConfig?.layout) {
           setActiveLayout(status.config.homePageConfig.layout);
@@ -1337,6 +1341,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
                         key={p.id}
                         p={p}
                         allowAddToCart={allowAddToCart}
+                        attributeAtCheckout={attributeAtCheckout}
                         add={addToCart}
                         buyNow={buyNowAction}
                         whatsapp={whatsapp}
@@ -1360,6 +1365,7 @@ export function ShopView({ initialLayout = "classic", initialProducts, initialCa
                         key={p.id}
                         p={p}
                         allowAddToCart={allowAddToCart}
+                        attributeAtCheckout={attributeAtCheckout}
                         add={addToCart}
                         buyNow={buyNowAction}
                         whatsapp={whatsapp}

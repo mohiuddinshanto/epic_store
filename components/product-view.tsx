@@ -10,6 +10,7 @@ import { ProductDetailSkeleton } from "./skeletons";
 import { RichContent } from "./rich-text";
 import { RelatedProducts } from "./related-products";
 import { waNumber } from "../lib/wa";
+import { getStoreStatus } from "../lib/store-status";
 import { emitMeta } from "../lib/meta-events";
 import { metaProductContent } from "../lib/meta-content";
 import {
@@ -118,6 +119,13 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   const [comment, setComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
+  const [attributeAtCheckout, setAttributeAtCheckout] = useState(false);
+
+  useEffect(() => {
+    getStoreStatus()
+      .then((status) => setAttributeAtCheckout(status?.config?.featureFlags?.attributeSelection === "checkout"))
+      .catch(() => {});
+  }, []);
   const lastViewContentKey = useRef<string | null>(null);
 
   const initialRef = useRef(initialProduct);
@@ -176,6 +184,8 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
   }, [slug]);
 
   const isVariable = product?.productType === "VARIABLE" && Array.isArray(product?.variations) && (product?.variations?.length ?? 0) > 0;
+  // Checkout-dropdown mode: options stay hidden here and are picked at checkout.
+  const pickHere = isVariable && !attributeAtCheckout;
   const activeVariations = isVariable ? (product?.variations ?? []).filter((v) => v.status !== "disabled") : [];
   const viewContentVariation = activeVariations.find((variation) => variation.id === selectedVariation?.id)
     ?? activeVariations.find((variation) => variation.id === product?.defaultVariationId)
@@ -237,20 +247,20 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
     );
   }
 
-  const finalPrice = isVariable && selectedVariation
+  const finalPrice = pickHere && selectedVariation
     ? Number(selectedVariation.salePrice && Number(selectedVariation.salePrice) < Number(selectedVariation.price) ? selectedVariation.salePrice : selectedVariation.price)
     : Number(product.salePrice && Number(product.salePrice) < Number(product.price) ? product.salePrice : product.price);
-  const hasSale = isVariable && selectedVariation ? Boolean(selectedVariation.salePrice && Number(selectedVariation.salePrice) < Number(selectedVariation.price)) : Boolean(product.salePrice && Number(product.salePrice) < Number(product.price));
+  const hasSale = pickHere && selectedVariation ? Boolean(selectedVariation.salePrice && Number(selectedVariation.salePrice) < Number(selectedVariation.price)) : Boolean(product.salePrice && Number(product.salePrice) < Number(product.price));
   const callNumber = (contactOptions?.phone ?? "").replace(/[^\d+]/g, "");
   const whatsappNumber = waNumber(contactOptions?.whatsapp ?? "");
   const whatsappMessage = (contactOptions?.template || "Hello, I want to order {product}.")
     .replaceAll("{product}", product.name)
     .replaceAll("{price}", `৳ ${finalPrice.toLocaleString("en-BD")}`)
     .replaceAll("{quantity}", String(qty))
-    .replaceAll("{variation}", selectedVariation?.name ?? "");
+    .replaceAll("{variation}", pickHere ? selectedVariation?.name ?? "" : "");
 
   const variationInStock =
-    isVariable && selectedVariation
+    pickHere && selectedVariation
       ? selectedVariation.manageStock === false || Number(selectedVariation.stock) > 0
       : product.manageStock === false || product.stock > 0;
   const showVariationStock = activeVariations.some((variation) => variation.manageStock !== false);
@@ -293,13 +303,13 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
 
   function addToCart(redirect = false) {
     if (!product) return;
-    if (isVariable && !selectedVariation) {
+    if (pickHere && !selectedVariation) {
       toast.error("Please select all options first");
       return;
     }
-    const key = isVariable && selectedVariation ? `${product.id}:${selectedVariation.id}` : product.id;
+    const key = pickHere && selectedVariation ? `${product.id}:${selectedVariation.id}` : product.id;
     const old = JSON.parse(localStorage.getItem("epic-cart") ?? "[]") as CartItem[];
-    const existing = old.find((i) => (isVariable ? `${i.id}:${i.variationId}` : i.id) === key);
+    const existing = old.find((i) => (pickHere ? `${i.id}:${i.variationId}` : i.id) === key);
 
     const updated = existing
       ? old.map((i) => (i === existing ? { ...i, qty: i.qty + qty } : i))
@@ -307,10 +317,10 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
           ...old,
           {
             id: product.id,
-            variationId: isVariable && selectedVariation ? selectedVariation.id : undefined,
-            sku: isVariable && selectedVariation ? selectedVariation.sku ?? product.sku ?? undefined : product.sku ?? undefined,
+            variationId: pickHere && selectedVariation ? selectedVariation.id : undefined,
+            sku: pickHere && selectedVariation ? selectedVariation.sku ?? product.sku ?? undefined : product.sku ?? undefined,
             slug: product.slug,
-            name: isVariable && selectedVariation ? `${product.name} — ${selectedVariation.name}` : product.name,
+            name: pickHere && selectedVariation ? `${product.name} — ${selectedVariation.name}` : product.name,
             images: displayImages.length ? displayImages : product.images,
             price: finalPrice,
             categoryId: product.categoryId,
@@ -321,7 +331,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
 
     localStorage.setItem("epic-cart", JSON.stringify(updated));
     dispatchCartUpdated();
-    if (!redirect) emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, sku: selectedVariation?.sku ?? product.sku, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
+    if (!redirect) emitMeta("AddToCart", { ...metaProductContent([{ id: product.id, sku: pickHere ? selectedVariation?.sku ?? product.sku : product.sku, quantity: qty, price: finalPrice }]), value: finalPrice * qty, currency: "BDT" });
 
     if (redirect) {
       window.location.href = "/checkout";
@@ -453,11 +463,11 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
           <h1>{product.name}</h1>
 
           <div className="price-tag">
-            {hasSale && <del>৳ {(isVariable ? Number(selectedVariation?.price ?? product.price) : Number(product.price)).toLocaleString("en-BD")}</del>}
+            {hasSale && <del>৳ {(pickHere ? Number(selectedVariation?.price ?? product.price) : Number(product.price)).toLocaleString("en-BD")}</del>}
             <span>৳ {finalPrice.toLocaleString("en-BD")}</span>
           </div>
 
-          {isVariable ? (
+          {pickHere ? (
             selectedVariation ? (
               selectedVariation.manageStock !== false ? variationInStock ? (
                 <div className="stock-badge"><span className="dot" /> In Stock ({selectedVariation.stock} items available)</div>
@@ -473,9 +483,9 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
             <div className="stock-badge" style={{ color: "#ef4444", background: "#fef2f2" }}><span className="dot" style={{ background: "#ef4444" }} /> Out of stock</div>
           ) : null}
 
-          <RichContent className="description" value={selectedVariation?.description || product.description} />
+          <RichContent className="description" value={(pickHere ? selectedVariation?.description : null) || product.description} />
 
-          {isVariable && product.attributes && product.attributes.length > 0 && (
+          {pickHere && product.attributes && product.attributes.length > 0 && (
             <div style={{ marginTop: "18px", display: "flex", flexDirection: "column", gap: "14px" }}>
               {product.attributes.map((attr) => (
                 <div key={attr.id}>
@@ -557,7 +567,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
               color="primary"
               size="lg"
               className="flex-1 font-bold shadow-lg"
-              isDisabled={isVariable ? !selectedVariation || !variationInStock : product.manageStock && !product.stock}
+              isDisabled={pickHere ? !selectedVariation || !variationInStock : Boolean(product.manageStock && !product.stock)}
               onPress={() => addToCart(true)}
             >
               এখনই কিনুন
@@ -566,7 +576,7 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
               variant="flat"
               size="lg"
               className="flex-1 font-bold"
-              isDisabled={isVariable ? !selectedVariation || !variationInStock : product.manageStock && !product.stock}
+              isDisabled={pickHere ? !selectedVariation || !variationInStock : Boolean(product.manageStock && !product.stock)}
               onPress={() => addToCart(false)}
             >
               <FiShoppingBag /> ব্যাগে রাখুন

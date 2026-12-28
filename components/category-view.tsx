@@ -47,9 +47,9 @@ type CartItem = { id: string; slug: string; name: string; images: string[]; pric
 const money = (v: number | string) => "৳ " + Number(v).toLocaleString("en-BD");
 
 function CatalogCard({
-  p, allowAddToCart, add, buyNow, whatsapp,
+  p, allowAddToCart, attributeAtCheckout, add, buyNow, whatsapp,
 }: {
-  p: Product; allowAddToCart: boolean;
+  p: Product; allowAddToCart: boolean; attributeAtCheckout?: boolean;
   add: (p: Product, variation?: Variation) => void;
   buyNow: (p: Product, variation?: Variation) => void;
   whatsapp: string | null;
@@ -62,7 +62,7 @@ function CatalogCard({
   const isVariable = p.productType === "VARIABLE" && (p.variations?.length ?? 0) > 0;
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const sizeAttr = (p.attributes ?? []).find((a) => /size|সাইজ/i.test(a.name));
-  const sizes = sizeAttr?.values.map((v) => v.value) ?? [];
+  const sizes = attributeAtCheckout ? [] : sizeAttr?.values.map((v) => v.value) ?? [];
   const selectedVariation = isVariable && selectedSize
     ? (p.variations ?? []).find((v) => v.attributes.some((va) => /size|সাইজ/i.test(sizeAttr?.name ?? "") && va.value.value === selectedSize))
     : null;
@@ -203,6 +203,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
   );
   const [loading, setLoading] = useState(!initialProducts);
   const [allowAddToCart, setAllowAddToCart] = useState(initialStatus?.config?.featureFlags?.addToCart !== false);
+  const [attributeAtCheckout, setAttributeAtCheckout] = useState(initialStatus?.config?.featureFlags?.attributeSelection === "checkout");
   const [layout, setLayout] = useState<"classic" | "catalog">(initialStatus?.config?.homePageConfig?.layout ?? "classic");
   const [chatConfig, setChatConfig] = useState<{ whatsapp?: { enabled?: boolean; number?: string } } | null>(initialStatus?.config?.chatConfig ?? null);
   const [wishlist, setWishlist] = useState<string[]>([]);
@@ -223,6 +224,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
       const match = cats.find((c: { slug: string }) => c.slug === slug);
       if (match) setCategoryName(match.name);
       setAllowAddToCart(status?.config?.featureFlags?.addToCart !== false);
+      setAttributeAtCheckout(status?.config?.featureFlags?.attributeSelection === "checkout");
       setLayout(status?.config?.homePageConfig?.layout ?? "classic");
       setChatConfig(status?.config?.chatConfig ?? null);
       setLoading(false);
@@ -260,7 +262,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
   }
 
   function handleClassicAdd(p: Product) {
-    if (p.productType === "VARIABLE") { window.location.href = productUrl(p.slug, p.name, p.id); return; }
+    if (p.productType === "VARIABLE" && !attributeAtCheckout) { window.location.href = productUrl(p.slug, p.name, p.id); return; }
     addToCart(p);
   }
 
@@ -332,7 +334,7 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
           <div className={layout === "catalog" ? "grid grid-cols-2 gap-2.5 min-[480px]:gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 max-w-7xl mx-auto" : "product-grid"}>
             {layout === "catalog"
               ? products.map((p) => (
-                  <CatalogCard key={p.id} p={p} allowAddToCart={allowAddToCart} add={addToCart} buyNow={buyNowAction} whatsapp={whatsapp} />
+                  <CatalogCard key={p.id} p={p} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} add={addToCart} buyNow={buyNowAction} whatsapp={whatsapp} />
                 ))
               : products.map((p) => (
                   <ClassicCard key={p.id} p={p} allowAddToCart={allowAddToCart} onAdd={() => handleClassicAdd(p)} buyNow={() => { handleClassicAdd(p); window.location.href = "/checkout"; }} wishlisted={wishlist.includes(p.id)} onWishlist={handleWishlistToggle} />

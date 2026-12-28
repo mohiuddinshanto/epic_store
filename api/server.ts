@@ -187,7 +187,7 @@ const onboardingSchema = z.object({
   }),
 });
 
-const defaultFeatureFlags = { reviews: true, wishlist: true, coupons: true, cod: true, addToCart: true, checkoutEmail: false, bottomNav: true, treatFacebookTrafficAsPaid: false };
+const defaultFeatureFlags = { reviews: true, wishlist: true, coupons: true, cod: true, addToCart: true, checkoutEmail: false, bottomNav: true, treatFacebookTrafficAsPaid: false, attributeSelection: "card" as "card" | "checkout" };
 
 const defaultCheckoutForm = {
   name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed" },
@@ -427,7 +427,7 @@ app.get("/api/store/checkout-options", async (_req, res) => {
     );
     const emailEnabled = Boolean((form as Record<string, { enabled?: boolean }>).email?.enabled);
     const shippingConfig = (config?.shippingConfig ?? null) as ShippingConfig | null;
-    return { methods, codEnabled: flags.cod, requiresEmail: flags.checkoutEmail === true || emailEnabled, form, shippingConfig };
+    return { methods, codEnabled: flags.cod, requiresEmail: flags.checkoutEmail === true || emailEnabled, form, shippingConfig, attributeSelection: flags.attributeSelection === "checkout" ? "checkout" : "card" };
   });
   applyPublicCache(res);
   res.json(payload);
@@ -2805,7 +2805,7 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
       storeName: z.string().min(2).max(100).optional(),
       logoUrl: z.string().url().optional(),
       themeSettings: z.unknown().optional(),
-      featureFlags: z.object({ reviews: z.boolean().optional(), wishlist: z.boolean().optional(), coupons: z.boolean().optional(), cod: z.boolean().optional(), addToCart: z.boolean().optional(), checkoutEmail: z.boolean().optional(), bottomNav: z.boolean().optional(), productCallButton: z.boolean().optional(), productWhatsappButton: z.boolean().optional(), treatFacebookTrafficAsPaid: z.boolean().optional() }).optional(),
+      featureFlags: z.object({ reviews: z.boolean().optional(), wishlist: z.boolean().optional(), coupons: z.boolean().optional(), cod: z.boolean().optional(), addToCart: z.boolean().optional(), checkoutEmail: z.boolean().optional(), bottomNav: z.boolean().optional(), productCallButton: z.boolean().optional(), productWhatsappButton: z.boolean().optional(), treatFacebookTrafficAsPaid: z.boolean().optional(), attributeSelection: z.enum(["card", "checkout"]).optional() }).optional(),
       checkoutForm: z.object({
         name: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),
         phone: z.object({ enabled: z.boolean().optional(), required: z.boolean().optional(), label: z.string().max(80).optional(), placeholder: z.string().max(120).optional() }).optional(),

@@ -11,7 +11,9 @@ import { dispatchCartUpdated } from "../../lib/cart-events";
 import { readOrderSourceCapture } from "../../api/order-source";
 import {
   FiArrowLeft,
+  FiCheck,
   FiCheckCircle,
+  FiChevronDown,
   FiCreditCard,
   FiLock,
   FiMail,
@@ -37,6 +39,30 @@ type CartItem = {
 };
 
 type Method = { id: string; label: string };
+
+type ProductOption = {
+  id: string;
+  name: string;
+  productType?: string;
+  attributes?: { id: string; name: string; values: { id: string; value: string }[] }[];
+  variations?: {
+    id: string;
+    name: string;
+    sku?: string | null;
+    price: number;
+    salePrice?: number | null;
+    stock: number;
+    manageStock?: boolean;
+    attributes: { attributeId: string; valueId: string; value: { value: string } }[];
+  }[];
+};
+
+const PAYMENT_HINTS: Record<string, string> = {
+  COD: "পণ্য হাতে পেয়ে টাকা পরিশোধ করুন",
+  bKash: "বিকাশ মোবাইল ব্যাংকিং",
+  Nagad: "নগদ মোবাইল ব্যাংকিং",
+  SSLCommerz: "কার্ড / মোবাইল ব্যাংকিং",
+};
 
 type CheckoutField = { enabled: boolean; required: boolean; label: string; placeholder: string };
 type CheckoutForm = Record<string, CheckoutField>;
@@ -102,6 +128,9 @@ export default function CheckoutPage() {
   const [districtValue, setDistrictValue] = useState("");
   const [divisionValue, setDivisionValue] = useState("");
   const [checkoutSessionId, setCheckoutSessionId] = useState("");
+  const [attributeSelection, setAttributeSelection] = useState<"card" | "checkout">("card");
+  const [productOptions, setProductOptions] = useState<Record<string, ProductOption>>({});
+  const optionsFetchedFor = useRef("");
   const abandonTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const checkoutEventSent = useRef(false);
 
@@ -148,6 +177,7 @@ export default function CheckoutPage() {
           ]),
         );
         if (Object.keys(mergedForm).length) setForm(mergedForm);
+        setAttributeSelection(data.attributeSelection === "checkout" ? "checkout" : "card");
         const nextShippingConfig = data.shippingConfig ?? null;
         setShippingConfig(nextShippingConfig);
         const nextOptions = nextShippingConfig?.options ?? [];
@@ -159,6 +189,79 @@ export default function CheckoutPage() {
       })
       .finally(() => setOptionsLoading(false));
   }, []);
+
+  const productIdOf = (item: CartItem) => item.id.split("__")[0];
+  const attributeAtCheckout = attributeSelection === "checkout";
+
+  useEffect(() => {
+    if (!attributeAtCheckout || !cart.length) return;
+    const ids = [...new Set(cart.map(productIdOf))].sort().join(",");
+    if (optionsFetchedFor.current === ids) return;
+    optionsFetchedFor.current = ids;
+    fetch(apiUrl + "/api/products")
+      .then((response) => response.json())
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        const map: Record<string, ProductOption> = {};
+        for (const product of list as ProductOption[]) map[product.id] = product;
+        setProductOptions(map);
+      })
+      .catch(() => { optionsFetchedFor.current = ""; });
+  }, [attributeAtCheckout, cart]);
+
+  const needsOptionChoice = (item: CartItem) => {
+    if (!attributeAtCheckout) return false;
+    const product = productOptions[productIdOf(item)];
+    if (!product) return Object.keys(productOptions).length === 0;
+    if (product.productType !== "VARIABLE" || !(product.variations?.length)) return false;
+    return !product.variations.some((variation) => variation.id === item.variationId);
+  };
+
+  function chooseVariation(item: CartItem, attributeId: string, valueId: string) {
+    const product = productOptions[productIdOf(item)];
+    if (!product?.variations?.length) return;
+    const current = product.variations.find((variation) => variation.id === item.variationId);
+    const wanted: Record<string, string> = {};
+    for (const link of current?.attributes ?? []) wanted[link.attributeId] = link.valueId;
+    wanted[attributeId] = valueId;
+    const match = product.variations.find((variation) =>
+      variation.attributes.every((link) => !wanted[link.attributeId] || wanted[link.attributeId] === link.valueId),
+    );
+    if (!match) {
+      toast.error("এই অপশনটি পাওয়া যাচ্ছে না, অন্য একটি সিলেক্ট করুন");
+      return;
+    }
+    if (match.manageStock !== false && match.stock <= 0) {
+      toast.error("এই অপশনটি স্টকে নেই");
+      return;
+    }
+    const price = Number(match.salePrice && match.salePrice < match.price ? match.salePrice : match.price);
+    const nextId = `${product.id}__${match.id}`;
+    const updatedItem: CartItem = {
+      ...item,
+      id: nextId,
+      name: `${product.name} (${match.name})`,
+      price,
+      variationId: match.id,
+      sku: match.sku ?? item.sku,
+    };
+    let merged = false;
+    const next = cart.flatMap((entry) => {
+      if (entry === item) return [updatedItem];
+      if (entry.id === nextId && !merged) {
+        merged = true;
+        return [];
+      }
+      return [entry];
+    }).map((entry) => (merged && entry === updatedItem
+      ? { ...entry, qty: entry.qty + (cart.find((c) => c.id === nextId && c !== item)?.qty ?? 0) }
+      : entry));
+    setCart(next);
+    localStorage.setItem("epic-cart", JSON.stringify(next));
+    dispatchCartUpdated();
+    setDiscountAmount(0);
+    setCouponId(null);
+  }
 
   function recordCheckout(event: React.ChangeEvent<HTMLFormElement>) {
     if (!checkoutSessionId || !cart.length) return;
@@ -200,6 +303,10 @@ export default function CheckoutPage() {
     event.preventDefault();
     if (!cart.length) {
       toast.error("Your bag is empty");
+      return;
+    }
+    if (cart.some(needsOptionChoice)) {
+      toast.error("অর্ডারের আগে প্রতিটি পণ্যের অপশন (সাইজ/কালার) সিলেক্ট করুন");
       return;
     }
     const enabledFields = Object.entries(form).filter(([, field]) => field.enabled);
@@ -364,17 +471,76 @@ export default function CheckoutPage() {
               <label style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, marginBottom: "10px" }}>
                 Select Payment Method
               </label>
-              <div className="payment-methods-grid">
-                {methods.map((method) => (
-                  <div
-                    key={method.id}
-                    className={`payment-card ${selectedMethod === method.id ? "selected" : ""}`}
-                    onClick={() => setSelectedMethod(method.id)}
-                  >
-                    <FiCreditCard />
-                    <span>{method.label}</span>
-                  </div>
-                ))}
+              <div style={{ display: "grid", gap: "10px" }} role="radiogroup" aria-label="Payment method">
+                {methods.map((method) => {
+                  const active = selectedMethod === method.id;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setSelectedMethod(method.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "14px",
+                        width: "100%",
+                        textAlign: "left",
+                        padding: "14px 16px",
+                        borderRadius: "16px",
+                        border: active ? "2px solid #7c3aed" : "1px solid #e5e7eb",
+                        background: active
+                          ? "linear-gradient(135deg, #f5f3ff 0%, #eef2ff 55%, #ecfdf5 100%)"
+                          : "#ffffff",
+                        boxShadow: active ? "0 10px 24px rgba(124, 58, 237, 0.14)" : "0 1px 2px rgba(15, 23, 42, 0.04)",
+                        cursor: "pointer",
+                        transition: "all .18s ease",
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "grid",
+                          placeItems: "center",
+                          width: "44px",
+                          height: "44px",
+                          flexShrink: 0,
+                          borderRadius: "13px",
+                          color: "#ffffff",
+                          background: active
+                            ? "linear-gradient(135deg, #7c3aed, #4f46e5)"
+                            : "linear-gradient(135deg, #9ca3af, #6b7280)",
+                          boxShadow: active ? "0 8px 16px rgba(124, 58, 237, 0.35)" : "none",
+                          transition: "all .18s ease",
+                        }}
+                      >
+                        <FiCreditCard size={20} />
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontWeight: 700, fontSize: "0.95rem", color: "#111827" }}>{method.label}</span>
+                        <span style={{ display: "block", marginTop: "2px", fontSize: "0.8rem", color: "#6b7280" }}>
+                          {PAYMENT_HINTS[method.id] ?? "নিরাপদ পেমেন্ট"}
+                        </span>
+                      </span>
+                      <span
+                        style={{
+                          display: "grid",
+                          placeItems: "center",
+                          width: "24px",
+                          height: "24px",
+                          flexShrink: 0,
+                          borderRadius: "999px",
+                          border: active ? "2px solid #7c3aed" : "2px solid #d1d5db",
+                          background: active ? "#7c3aed" : "transparent",
+                          color: "#ffffff",
+                          transition: "all .18s ease",
+                        }}
+                      >
+                        {active && <FiCheck size={14} strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               {!methods.length && <p className="mt-3 text-sm text-rose-600">No payment methods are currently available. Please contact the store.</p>}
             </div>
@@ -411,8 +577,71 @@ export default function CheckoutPage() {
                     fontSize: "0.92rem",
                   }}
                 >
-                  <div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <strong style={{ display: "block" }}>{item.name}</strong>
+                    {attributeAtCheckout && (() => {
+                      const product = productOptions[productIdOf(item)];
+                      if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
+                      const current = product.variations.find((variation) => variation.id === item.variationId);
+                      return (
+                        <div style={{ display: "grid", gap: "8px", margin: "8px 0 4px" }}>
+                          {product.attributes.map((attribute) => {
+                            const selectedValue = current?.attributes.find((link) => link.attributeId === attribute.id)?.valueId ?? "";
+                            return (
+                              <label key={attribute.id} style={{ display: "grid", gap: "4px" }}>
+                                <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#374151" }}>
+                                  {attribute.name} সিলেক্ট করুন{!selectedValue && <span style={{ color: "#e11d48" }}> *</span>}
+                                </span>
+                                <span style={{ position: "relative", display: "block" }}>
+                                  <select
+                                    aria-label={`${item.name} — ${attribute.name}`}
+                                    value={selectedValue}
+                                    onChange={(event) => chooseVariation(item, attribute.id, event.target.value)}
+                                    style={{
+                                      width: "100%",
+                                      appearance: "none",
+                                      padding: "10px 36px 10px 12px",
+                                      borderRadius: "12px",
+                                      border: selectedValue ? "1.5px solid #a78bfa" : "1.5px solid #fda4af",
+                                      background: selectedValue ? "#f5f3ff" : "#fff1f2",
+                                      fontSize: "0.88rem",
+                                      fontWeight: 600,
+                                      color: "#111827",
+                                      cursor: "pointer",
+                                      outline: "none",
+                                    }}
+                                  >
+                                    <option value="" disabled>{attribute.name} বেছে নিন</option>
+                                    {attribute.values.map((value) => {
+                                      const inStock = product.variations!.some(
+                                        (variation) =>
+                                          variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id) &&
+                                          (variation.manageStock === false || variation.stock > 0),
+                                      );
+                                      const variationForValue = product.variations!.find((variation) =>
+                                        variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id),
+                                      );
+                                      const valuePrice = variationForValue
+                                        ? Number(variationForValue.salePrice && variationForValue.salePrice < variationForValue.price ? variationForValue.salePrice : variationForValue.price)
+                                        : null;
+                                      return (
+                                        <option key={value.id} value={value.id} disabled={!inStock}>
+                                          {value.value}{valuePrice !== null ? ` — ${money(valuePrice)}` : ""}{inStock ? "" : " (স্টক নেই)"}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                  <FiChevronDown
+                                    aria-hidden
+                                    style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "#7c3aed" }}
+                                  />
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                     <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Qty: {item.qty} <button type="button" aria-label="কমান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button> <button type="button" aria-label="বাড়ান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button> <button type="button" onClick={() => { const next = cart.filter((i) => i !== item); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>মুছুন</button></span>
                   </div>
                   <span style={{ fontWeight: 700 }}>{money(item.price * item.qty)}</span>

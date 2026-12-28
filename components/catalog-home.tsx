@@ -86,6 +86,7 @@ const CTA = ({ label, href, primary }: { label: string; href?: string; primary?:
 export function CatalogCard({
   p,
   allowAddToCart,
+  attributeAtCheckout,
   add,
   buyNow,
   whatsapp,
@@ -93,6 +94,7 @@ export function CatalogCard({
 }: {
   p: Product;
   allowAddToCart: boolean;
+  attributeAtCheckout?: boolean;
   add: (p: Product, variation?: Variation) => void;
   buyNow: (p: Product, variation?: Variation) => void;
   whatsapp: string | null;
@@ -107,7 +109,7 @@ export function CatalogCard({
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
 
   const sizeAttr = (p.attributes ?? []).find((a) => /size|সাইজ/i.test(a.name));
-  const sizes = sizeAttr?.values.map((v) => v.value) ?? [];
+  const sizes = attributeAtCheckout ? [] : sizeAttr?.values.map((v) => v.value) ?? [];
 
   const selectedVariation = isVariable && selectedSize
     ? (p.variations ?? []).find((v) =>
@@ -345,6 +347,7 @@ export function CatalogHome({
   heroSlides,
   heroSeconds,
   allowAddToCart,
+  attributeAtCheckout,
   whatsapp,
   add,
   buyNow,
@@ -361,6 +364,7 @@ export function CatalogHome({
   heroSlides: HeroSlide[];
   heroSeconds?: number;
   allowAddToCart: boolean;
+  attributeAtCheckout?: boolean;
   whatsapp: string | null;
   add: (p: Product, variation?: Variation) => void;
   buyNow: (p: Product, variation?: Variation) => void;
@@ -697,13 +701,13 @@ export function CatalogHome({
         {popularProducts?.mode === "grid" ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {filteredProducts.slice(0, popularProducts.limit ?? 8).map((p) => (
-              <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} whatsapp={whatsapp} fill />
+              <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} whatsapp={whatsapp} fill />
             ))}
           </div>
         ) : (
           <CarouselSlider
             items={filteredProducts.slice(0, popularProducts?.limit ?? 8).map((p) => (
-              <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} whatsapp={whatsapp} fill />
+              <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} whatsapp={whatsapp} fill />
             ))}
             seconds={5}
             auto={popularProducts?.auto !== false}
@@ -735,19 +739,19 @@ export function CatalogHome({
           </div>
           {c.mode === "grid" ? (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} whatsapp={whatsapp} fill />)}
+              {c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} whatsapp={whatsapp} fill />)}
             </div>
           ) : c.mode === "responsive" ? (
             <>
-              <div className="grid grid-cols-2 gap-3 md:hidden">{c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} whatsapp={whatsapp} fill />)}</div>
+              <div className="grid grid-cols-2 gap-3 md:hidden">{c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} whatsapp={whatsapp} fill />)}</div>
               <div className="hidden md:block"><CarouselSlider
-                items={c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} whatsapp={whatsapp} fill />)}
+                items={c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} whatsapp={whatsapp} fill />)}
                 seconds={c.seconds ?? 4} auto={c.auto ?? true} loop={c.loop ?? true} perView={c.perView ?? { mobile: 1.5, tablet: 2.5, desktop: 3 }} pagination={c.pagination ?? true} spaceBetween={12} ariaLabel={`${c.displayName} collection`}
               /></div>
             </>
           ) : (
             <CarouselSlider
-              items={c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} whatsapp={whatsapp} fill />)}
+              items={c.items.map((p) => <CatalogCard key={p.id} p={p} add={add} buyNow={buyNow} allowAddToCart={allowAddToCart} attributeAtCheckout={attributeAtCheckout} whatsapp={whatsapp} fill />)}
               seconds={c.seconds ?? 4}
               auto={c.mode === "infinite" ? true : c.auto ?? true}
               loop={c.mode === "infinite" ? true : c.loop ?? true}
