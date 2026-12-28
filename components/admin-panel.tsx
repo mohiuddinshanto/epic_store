@@ -6795,12 +6795,12 @@ function StorageSettings({ save, saving, configured, storage }: {
 /* ==================== CHECKOUT FORM ==================== */
 type CheckoutFieldEditor = { enabled: boolean; required: boolean; label: string; placeholder: string; width: "half" | "full" };
 const DEFAULT_CHECKOUT_FORM: Record<string, CheckoutFieldEditor> = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed", width: "half" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678", width: "half" },
-  email: { enabled: false, required: false, label: "Email address (optional)", placeholder: "you@example.com", width: "half" },
-  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B", width: "full" },
-  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka", width: "half" },
-  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka", width: "half" },
+  name: { enabled: true, required: true, label: "নাম", placeholder: "আপনার নাম লিখুন", width: "full" },
+  phone: { enabled: true, required: true, label: "মোবাইল নাম্বার দিন", placeholder: "মোবাইল নাম্বার দিন", width: "full" },
+  email: { enabled: false, required: false, label: "ইমেইল (ঐচ্ছিক)", placeholder: "you@example.com", width: "full" },
+  address: { enabled: true, required: true, label: "সম্পূর্ণ ঠিকানা", placeholder: "সম্পূর্ণ ঠিকানা", width: "full" },
+  district: { enabled: true, required: true, label: "জেলা", placeholder: "জেলার নাম", width: "full" },
+  division: { enabled: true, required: true, label: "বিভাগ", placeholder: "বিভাগের নাম", width: "full" },
 };
 const CHECKOUT_KEYS = ["name", "phone", "email", "address", "district", "division"];
 const CHECKOUT_HINTS: Record<string, string> = {

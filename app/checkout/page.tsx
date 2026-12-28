@@ -77,12 +77,12 @@ type ShippingConfig = {
 const FALLBACK_SHIPPING = 80;
 
 const DEFAULT_CHECKOUT_FORM: CheckoutForm = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "আপনার নাম লিখুন", width: "half" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01XXXXXXXXX", width: "half" },
-  email: { enabled: true, required: false, label: "Email address (optional)", placeholder: "you@example.com", width: "half" },
-  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B", width: "full" },
-  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka", width: "half" },
-  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka", width: "half" },
+  name: { enabled: true, required: true, label: "নাম", placeholder: "আপনার নাম লিখুন", width: "full" },
+  phone: { enabled: true, required: true, label: "মোবাইল নাম্বার দিন", placeholder: "মোবাইল নাম্বার দিন", width: "full" },
+  email: { enabled: true, required: false, label: "ইমেইল (ঐচ্ছিক)", placeholder: "you@example.com", width: "full" },
+  address: { enabled: true, required: true, label: "সম্পূর্ণ ঠিকানা", placeholder: "সম্পূর্ণ ঠিকানা", width: "full" },
+  district: { enabled: true, required: true, label: "জেলা", placeholder: "জেলার নাম", width: "full" },
+  division: { enabled: true, required: true, label: "বিভাগ", placeholder: "বিভাগের নাম", width: "full" },
 };
 
 const FIELD_META: Record<string, { icon?: ReactNode; full?: boolean }> = {
@@ -93,6 +93,11 @@ const FIELD_META: Record<string, { icon?: ReactNode; full?: boolean }> = {
   district: {},
   division: {},
 };
+
+const FIELD_ORDER = ["name", "address", "phone", "email", "district", "division"];
+
+const attributeLabel = (name: string) =>
+  /size|সাইজ/i.test(name) ? "সাইজ" : /colou?r|কালার|রঙ/i.test(name) ? "কালার" : name;
 
 const money = (value: number) => "৳ " + value.toLocaleString("en-BD");
 
@@ -409,6 +414,33 @@ export default function CheckoutPage() {
     }
   }
 
+  const orderedFields = Object.entries(form)
+    .filter(([, field]) => field.enabled)
+    .sort(([a], [b]) => FIELD_ORDER.indexOf(a) - FIELD_ORDER.indexOf(b));
+  const nameFields = orderedFields.filter(([key]) => key === "name");
+  const restFields = orderedFields.filter(([key]) => key !== "name");
+  const renderField = ([key, field]: [string, CheckoutField]) => (
+    <Input
+      key={key}
+      className={(field.width ? field.width === "full" : FIELD_META[key]?.full) ? "full" : undefined}
+      {...(key === "email" ? { type: "email" } : {})}
+      name={key}
+      label={field.label}
+      labelPlacement="outside"
+      placeholder={field.placeholder}
+      isRequired={Boolean(field.required)}
+      variant="bordered"
+      radius="lg"
+      classNames={{
+        label: "text-sm font-semibold text-gray-800 pb-1",
+        inputWrapper: "bg-white border-gray-300 shadow-none h-12 data-[hover=true]:border-gray-400 group-data-[focus=true]:border-violet-500",
+        input: "text-[15px]",
+      }}
+      {...(key === "district" ? { value: districtValue, onValueChange: setDistrictValue } : {})}
+      {...(key === "division" ? { value: divisionValue, onValueChange: setDivisionValue } : {})}
+    />
+  );
+
   return (
     <main className="checkout-page">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -426,45 +458,27 @@ export default function CheckoutPage() {
       <div className="checkout-grid">
         {/* Left Column: Shipping & Payment Form */}
         <div className="checkout-card">
-          <span className="eyebrow">
-            <FiLock /> SECURE CHECKOUT
-          </span>
-          <h2>Shipping & Payment Details</h2>
+          <h2>Billing Details</h2>
 
-          <form onSubmit={submit} onChange={recordCheckout} style={{ display: "grid", gap: "24px" }}>
-            <p className="text-xs text-gray-500" role="note">If you leave checkout before placing your order, the contact details and cart you entered may be kept for up to 30 days so the store can follow up. This checkout record is removed automatically after 30 days.</p>
-            <div className="form-grid">
-              {Object.entries(form)
-                .filter(([, field]) => field.enabled)
-                .map(([key, field]) => (
-                  <Input
-                    key={key}
-                    className={(field.width ? field.width === "full" : FIELD_META[key]?.full) ? "full" : undefined}
-                    {...(key === "email" ? { type: "email" } : {})}
-                    name={key}
-                    label={field.label}
-                    placeholder={field.placeholder}
-                    isRequired={Boolean(field.required)}
-                    startContent={FIELD_META[key]?.icon}
-                    {...(key === "district" ? { value: districtValue, onValueChange: setDistrictValue } : {})}
-                    {...(key === "division" ? { value: divisionValue, onValueChange: setDivisionValue } : {})}
-                  />
-                ))}
-            </div>
+          <form onSubmit={submit} onChange={recordCheckout} style={{ display: "grid", gap: "20px" }}>
+            {nameFields.length > 0 && <div className="form-grid">{nameFields.map(renderField)}</div>}
 
             {attributeAtCheckout && cart.some((item) => {
               const product = productOptions[productIdOf(item)];
               return product?.productType === "VARIABLE" && product.attributes?.length && product.variations?.length;
             }) && (
               <div>
-                <label style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, marginBottom: "10px" }}>পণ্যের অপশন সিলেক্ট করুন</label>
                 <div style={{ display: "grid", gap: "14px" }}>
                   {cart.map((item, idx) => (
                     <div key={`option-${item.id}-${item.variationId ?? ""}-${idx}`}>
                       {(() => {
                         const product = productOptions[productIdOf(item)];
                         if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
-                        return <p style={{ margin: "0 0 2px", fontSize: "0.85rem", fontWeight: 700, color: "#111827" }}>{product.name}</p>;
+                        const variableCount = cart.filter((entry) => {
+                          const entryProduct = productOptions[productIdOf(entry)];
+                          return entryProduct?.productType === "VARIABLE" && entryProduct.attributes?.length && entryProduct.variations?.length;
+                        }).length;
+                        return variableCount > 1 ? <p style={{ margin: "0 0 2px", fontSize: "0.82rem", fontWeight: 600, color: "#6b7280" }}>{product.name}</p> : null;
                       })()}
                     {(() => {
                       const product = productOptions[productIdOf(item)];
@@ -475,9 +489,9 @@ export default function CheckoutPage() {
                           {product.attributes.map((attribute) => {
                             const selectedValue = current?.attributes.find((link) => link.attributeId === attribute.id)?.valueId ?? "";
                             return (
-                              <label key={attribute.id} style={{ display: "grid", gap: "4px" }}>
-                                <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#374151" }}>
-                                  {attribute.name} সিলেক্ট করুন{!selectedValue && <span style={{ color: "#e11d48" }}> *</span>}
+                              <label key={attribute.id} style={{ display: "grid", gap: "6px" }}>
+                                <span style={{ fontSize: "0.875rem", fontWeight: 600, color: "#1f2937" }}>
+                                  {attributeLabel(attribute.name)} সিলেক্ট করুন <span style={{ color: "#dc2626" }}>*</span>
                                 </span>
                                 <span style={{ position: "relative", display: "block" }}>
                                   <select
@@ -486,19 +500,19 @@ export default function CheckoutPage() {
                                     onChange={(event) => chooseVariation(item, attribute.id, event.target.value)}
                                     style={{
                                       width: "100%",
+                                      height: "48px",
                                       appearance: "none",
-                                      padding: "10px 36px 10px 12px",
-                                      borderRadius: "12px",
-                                      border: selectedValue ? "1.5px solid #a78bfa" : "1.5px solid #fda4af",
-                                      background: selectedValue ? "#f5f3ff" : "#fff1f2",
-                                      fontSize: "0.88rem",
-                                      fontWeight: 600,
-                                      color: "#111827",
+                                      padding: "0 36px 0 14px",
+                                      borderRadius: "10px",
+                                      border: selectedValue ? "1px solid #d1d5db" : "1px solid #dc2626",
+                                      background: "#ffffff",
+                                      fontSize: "0.95rem",
+                                      color: selectedValue ? "#111827" : "#6b7280",
                                       cursor: "pointer",
                                       outline: "none",
                                     }}
                                   >
-                                    <option value="" disabled>{attribute.name} বেছে নিন</option>
+                                    <option value="" disabled>একটি {attributeLabel(attribute.name)} বাছাই করুন</option>
                                     {attribute.values.map((value) => {
                                       const inStock = product.variations!.some(
                                         (variation) =>
@@ -534,6 +548,8 @@ export default function CheckoutPage() {
                 </div>
               </div>
             )}
+
+            {restFields.length > 0 && <div className="form-grid">{restFields.map(renderField)}</div>}
 
             {shippingOptions.length > 0 && (
               <div>
@@ -639,44 +655,80 @@ export default function CheckoutPage() {
             >
               অর্ডার করুন — {money(totalAmount)}
             </Button>
+            <p className="text-xs text-gray-400" role="note" style={{ margin: 0, textAlign: "center" }}>
+              <FiLock style={{ display: "inline", verticalAlign: "-2px" }} /> অর্ডার সম্পন্ন না করলে আপনার দেওয়া তথ্য সর্বোচ্চ ৩০ দিন রাখা হতে পারে, এরপর স্বয়ংক্রিয়ভাবে মুছে যাবে।
+            </p>
           </form>
         </div>
 
         {/* Right Column: Order Summary Sidebar */}
         <aside className="order-summary">
-          <h2>অর্ডার সারসংক্ষেপ</h2>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "6px" }}>
+            <h2>অর্ডার সারসংক্ষেপ</h2>
+            {cart.length > 0 && (
+              <span style={{ flexShrink: 0, padding: "4px 10px", borderRadius: "999px", background: "#f5f3ff", color: "#6d28d9", fontSize: "0.75rem", fontWeight: 700 }}>
+                {cart.reduce((sum, item) => sum + item.qty, 0)}টি পণ্য
+              </span>
+            )}
+          </div>
 
           {cart.length === 0 ? (
-            <p style={{ color: "var(--muted)" }}>Your bag is empty.</p>
+            <p style={{ color: "var(--muted)", margin: "14px 0 4px" }}>আপনার ব্যাগ খালি।</p>
           ) : (
-            <div style={{ display: "grid", gap: "14px", marginBottom: "20px" }}>
+            <div>
               {cart.map((item, idx) => (
                 <div
                   key={`${item.id}-${item.variationId ?? ""}-${idx}`}
                   style={{
                     display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "0.92rem",
+                    gap: "12px",
+                    alignItems: "flex-start",
+                    padding: "14px 0",
+                    borderBottom: "1px solid #f1f0ea",
                   }}
                 >
+                  {item.images?.[0] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.images[0]}
+                      alt=""
+                      style={{ width: "58px", height: "58px", flexShrink: 0, borderRadius: "12px", objectFit: "cover", border: "1px solid #ece9e0", background: "#faf9f5" }}
+                    />
+                  ) : (
+                    <span style={{ display: "grid", placeItems: "center", width: "58px", height: "58px", flexShrink: 0, borderRadius: "12px", border: "1px solid #ece9e0", background: "#faf9f5", color: "#9ca3af" }}>
+                      <FiTag size={20} />
+                    </span>
+                  )}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong style={{ display: "block" }}>{item.name}</strong>
-                    <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Qty: {item.qty} <button type="button" aria-label="কমান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button> <button type="button" aria-label="বাড়ান" onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button> <button type="button" onClick={() => { const next = cart.filter((i) => i !== item); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>মুছুন</button></span>
+                    <strong style={{ display: "block", fontSize: "0.92rem", fontWeight: 650, lineHeight: 1.4, color: "#111827" }}>{item.name}</strong>
+                    {item.qty > 1 && (
+                      <span style={{ display: "block", marginTop: "2px", fontSize: "0.78rem", color: "#9ca3af" }}>{money(item.price)} × {item.qty}</span>
+                    )}
+                    <span style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "8px" }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", border: "1px solid #e5e0d3", borderRadius: "999px", overflow: "hidden", background: "#fffdf8" }}>
+                        <button type="button" aria-label="কমান" style={{ width: "30px", height: "30px", border: 0, background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#374151" }} onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button>
+                        <span style={{ minWidth: "24px", textAlign: "center", fontSize: "0.88rem", fontWeight: 700 }}>{item.qty}</span>
+                        <button type="button" aria-label="বাড়ান" style={{ width: "30px", height: "30px", border: 0, background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#374151" }} onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button>
+                      </span>
+                      <button type="button" style={{ border: 0, background: "transparent", padding: 0, fontSize: "0.8rem", fontWeight: 600, color: "#e11d48", cursor: "pointer" }} onClick={() => { const next = cart.filter((i) => i !== item); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>মুছুন</button>
+                    </span>
                   </div>
-                  <span style={{ fontWeight: 700 }}>{money(item.price * item.qty)}</span>
+                  <span style={{ flexShrink: 0, fontWeight: 800, fontSize: "0.95rem", color: "#111827" }}>{money(item.price * item.qty)}</span>
                 </div>
               ))}
             </div>
           )}
 
           {/* Coupon Code Field */}
-          <div style={{ display: "flex", gap: "8px", marginBottom: "20px" }}>
+          <div style={{ display: "flex", gap: "8px", margin: "18px 0 4px" }}>
             <Input
               placeholder="Promo / Coupon code"
               value={couponCode}
               onChange={(e) => setCouponCode(e.target.value)}
-              startContent={<FiTag />}
+              startContent={<FiTag className="text-gray-400" />}
+              variant="bordered"
+              radius="lg"
+              classNames={{ inputWrapper: "bg-white border-gray-300 shadow-none h-11" }}
             />
             <Button
               variant="flat"
@@ -684,49 +736,54 @@ export default function CheckoutPage() {
               isLoading={validatingCoupon}
               onPress={applyCoupon}
               isDisabled={!couponCode.trim()}
+              radius="lg"
+              className="h-11 font-semibold"
             >
               Apply
             </Button>
           </div>
 
-          <div className="summary-row">
-            <span>Subtotal</span>
-            <strong>{money(subtotal)}</strong>
-          </div>
-
-          {discountAmount > 0 && (
-            <div className="summary-row" style={{ color: "#059669" }}>
-              <span>Discount</span>
-              <strong>- {money(discountAmount)}</strong>
+          <div style={{ marginTop: "16px", padding: "14px 16px", borderRadius: "16px", background: "#faf9f5", border: "1px solid #f0ece1" }}>
+            <div className="summary-row">
+              <span>সাবটোটাল</span>
+              <strong style={{ color: "#111827" }}>{money(subtotal)}</strong>
             </div>
-          )}
 
-          <div className="summary-row">
-            <span>{shippingOptions.length ? (shippingOptions.find((option, index) => String(option.id ?? index) === selectedShipping)?.name ?? "Shipping") : "Nationwide Delivery"}</span>
-            <strong>{money(shipping)}</strong>
-          </div>
+            {discountAmount > 0 && (
+              <div className="summary-row" style={{ color: "#059669" }}>
+                <span>ডিসকাউন্ট</span>
+                <strong>- {money(discountAmount)}</strong>
+              </div>
+            )}
 
-          <div className="summary-row total">
-            <span>Total Amount</span>
-            <strong style={{ color: "var(--primary)" }}>{money(totalAmount)}</strong>
+            <div className="summary-row">
+              <span>{shippingOptions.length ? (shippingOptions.find((option, index) => String(option.id ?? index) === selectedShipping)?.name ?? "ডেলিভারি চার্জ") : "সারাদেশে ডেলিভারি"}</span>
+              <strong style={{ color: "#111827" }}>{money(shipping)}</strong>
+            </div>
+
+            <div className="summary-row total">
+              <span>সর্বমোট</span>
+              <strong style={{ color: "#065f46", fontSize: "1.3rem" }}>{money(totalAmount)}</strong>
+            </div>
           </div>
 
           <div
             style={{
-              marginTop: "24px",
-              padding: "14px",
-              background: "#ffffff",
-              borderRadius: "12px",
-              border: "1px solid var(--border)",
+              marginTop: "16px",
+              padding: "13px 14px",
+              background: "#ecfdf5",
+              borderRadius: "14px",
+              border: "1px solid #d1fae5",
               display: "flex",
               alignItems: "center",
               gap: "10px",
-              fontSize: "0.8rem",
-              color: "var(--muted)",
+              fontSize: "0.82rem",
+              lineHeight: 1.45,
+              color: "#065f46",
             }}
           >
-            <FiShield style={{ color: "#059669", fontSize: "1.3rem" }} />
-            <span>Encrypted checkout. Your personal data is protected.</span>
+            <FiShield style={{ flexShrink: 0, fontSize: "1.25rem" }} />
+            <span>ক্যাশ অন ডেলিভারি — পণ্য হাতে পেয়ে টাকা পরিশোধ করুন। আপনার তথ্য সুরক্ষিত।</span>
           </div>
         </aside>
       </div>

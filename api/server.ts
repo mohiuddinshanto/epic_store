@@ -190,12 +190,12 @@ const onboardingSchema = z.object({
 const defaultFeatureFlags = { reviews: true, wishlist: true, coupons: true, cod: true, addToCart: true, checkoutEmail: false, bottomNav: true, treatFacebookTrafficAsPaid: false, attributeSelection: "card" as "card" | "checkout" };
 
 const defaultCheckoutForm = {
-  name: { enabled: true, required: true, label: "Full name", placeholder: "Rahim Ahmed", width: "half" as "half" | "full" },
-  phone: { enabled: true, required: true, label: "Mobile number", placeholder: "01712345678", width: "half" as "half" | "full" },
-  email: { enabled: false, required: false, label: "Email address (optional)", placeholder: "you@example.com", width: "half" as "half" | "full" },
-  address: { enabled: true, required: true, label: "Delivery address", placeholder: "House 12, Road 5, Block B", width: "full" as "half" | "full" },
-  district: { enabled: true, required: true, label: "District", placeholder: "Dhaka", width: "half" as "half" | "full" },
-  division: { enabled: true, required: true, label: "Division", placeholder: "Dhaka", width: "half" as "half" | "full" },
+  name: { enabled: true, required: true, label: "নাম", placeholder: "আপনার নাম লিখুন", width: "full" as "half" | "full" },
+  phone: { enabled: true, required: true, label: "মোবাইল নাম্বার দিন", placeholder: "মোবাইল নাম্বার দিন", width: "full" as "half" | "full" },
+  email: { enabled: false, required: false, label: "ইমেইল (ঐচ্ছিক)", placeholder: "you@example.com", width: "full" as "half" | "full" },
+  address: { enabled: true, required: true, label: "সম্পূর্ণ ঠিকানা", placeholder: "সম্পূর্ণ ঠিকানা", width: "full" as "half" | "full" },
+  district: { enabled: true, required: true, label: "জেলা", placeholder: "জেলার নাম", width: "full" as "half" | "full" },
+  division: { enabled: true, required: true, label: "বিভাগ", placeholder: "বিভাগের নাম", width: "full" as "half" | "full" },
 };
 const gatewayBase = {
   enabled: z.boolean(),
