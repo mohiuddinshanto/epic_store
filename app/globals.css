@@ -2819,3 +2819,28 @@ button[color="danger"]:not(:is([data-slot] *)):hover,
 .dark [data-admin-panel] :where(button):not([class*="dark:text-"]):not([class*="bg-primary"]):not([class*="bg-rose"]):not([class*="bg-emerald"]):not([class*="text-white"]):not([class*="text-rose"]):not([class*="text-primary"]):not([class*="text-emerald"]):not([class*="text-amber"]) {
   color: inherit;
 }
+
+/* Mobile checkout fit: no sideways scroll, no iOS input zoom */
+@media (max-width: 700px) {
+  html, body { overflow-x: clip; }
+  .checkout-page { width: 100%; max-width: 100%; padding: 18px 14px 110px; box-sizing: border-box; }
+  .checkout-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 18px; }
+  .checkout-card { padding: 20px 16px; border-radius: 16px; min-width: 0; }
+  .checkout-card h2 { font-size: 1.3rem; margin-bottom: 16px; }
+  .checkout-page .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .checkout-page .payment-methods-grid { grid-template-columns: minmax(0, 1fr); }
+  .checkout-page input, .checkout-page select, .checkout-page textarea { font-size: 16px; max-width: 100%; box-sizing: border-box; }
+  .checkout-page img { max-width: 100%; }
+}
+
+/* Small phones (Android + iPhone): compact header so nothing is cut off */
+@media (max-width: 480px) {
+  .store-global-header-main { padding: 0 10px; gap: 6px; }
+  .store-global-brand-name { max-width: 92px; font-size: 0.92rem; }
+  .store-global-actions { gap: 5px; }
+  .store-global-icon { width: 34px; height: 34px; }
+  .store-global-cart { height: 34px; padding: 0 6px 0 9px; gap: 5px; }
+  .store-global-cart-label { display: none; }
+  .checkout-page { padding: 16px 12px 110px; }
+  .checkout-card { padding: 18px 14px; }
+}
