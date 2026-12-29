@@ -556,7 +556,8 @@ export default function CheckoutPage() {
 
   return (
     <main className="checkout-page">
-      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+        <h1 style={{ margin: 0, fontSize: "1.55rem", fontWeight: 800, letterSpacing: "-0.01em", color: "#111827" }}>চেকাউট</h1>
         <Link href="/" className="back-link" style={{ margin: 0 }}>
           <FiArrowLeft /> Return to Store
         </Link>

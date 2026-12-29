@@ -309,8 +309,11 @@ export function CategoryView({ slug, initialProducts, initialCategories, initial
           <FiArrowLeft /> সব কালেকশন
         </Link>
         <span className="text-xs tracking-widest text-slate-400">
-          হোম <span className="mx-1 text-slate-300">/</span> শপ <span className="mx-1 text-slate-300">/</span>{" "}
-          <span className="text-primary">{categoryName}</span>
+          <Link href="/" className="transition-colors hover:text-primary">হোম</Link>{" "}
+          <span className="mx-1 text-slate-300">/</span>{" "}
+          <Link href="/shop" className="transition-colors hover:text-primary">শপ</Link>{" "}
+          <span className="mx-1 text-slate-300">/</span>{" "}
+          <span className="text-primary" aria-current="page">{categoryName}</span>
         </span>
       </nav>
 
