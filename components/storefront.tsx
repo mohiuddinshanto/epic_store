@@ -17,6 +17,7 @@ import { CatalogHome, type HomepageCategoriesSettings } from "./catalog-home";
 import { StoreFooter } from "./store-footer";
 import { HomeSkeleton } from "./skeletons";
 import { ProductImage } from "./product-image";
+import { ThemeToggleButton } from "./store-theme";
 import {
   FiArrowRight,
   FiChevronDown,
@@ -744,6 +745,8 @@ export function Storefront({
             />
             <button type="submit" className="search-submit" aria-label="Search products"><FiSearch /></button>
           </form>
+
+          <ThemeToggleButton className="icon-btn" />
 
           <Link href="/account" prefetch className="icon-btn" aria-label="Account">
             <FiUser />

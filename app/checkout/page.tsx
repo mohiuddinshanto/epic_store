@@ -96,6 +96,22 @@ const FIELD_META: Record<string, { icon?: ReactNode; full?: boolean }> = {
 
 const FIELD_ORDER = ["name", "address", "phone", "email", "district", "division"];
 
+const BANGLA_FIELD_LABELS: Record<string, string> = {
+  "Full name": "নাম",
+  "Delivery address": "সম্পূর্ণ ঠিকানা",
+  "Mobile number": "মোবাইল নাম্বার দিন",
+  "Phone": "মোবাইল নাম্বার দিন",
+  "Email": "ইমেইল (ঐচ্ছিক)",
+  "District": "জেলা",
+  "Division": "বিভাগ",
+};
+
+const BANGLA_FIELD_PLACEHOLDERS: Record<string, string> = {
+  "Rahim Ahmed": "আপনার নাম লিখুন",
+  "House 12, Road 5, Block B": "সম্পূর্ণ ঠিকানা",
+  "01712345678": "মোবাইল নাম্বার দিন",
+};
+
 const attributeLabel = (name: string) =>
   /size|সাইজ/i.test(name) ? "সাইজ" : /colou?r|কালার|রঙ/i.test(name) ? "কালার" : name;
 
@@ -242,10 +258,14 @@ export default function CheckoutPage() {
     }
     const price = Number(match.salePrice && match.salePrice < match.price ? match.salePrice : match.price);
     const nextId = `${product.id}__${match.id}`;
+    const chosenValues = match.attributes
+      .map((link) => product.attributes?.find((attribute) => attribute.id === link.attributeId)?.values.find((value) => value.id === link.valueId)?.value)
+      .filter(Boolean)
+      .join(", ");
     const updatedItem: CartItem = {
       ...item,
       id: nextId,
-      name: `${product.name} (${match.name})`,
+      name: chosenValues ? `${product.name} (${chosenValues})` : product.name,
       price,
       variationId: match.id,
       sku: match.sku ?? item.sku,
@@ -414,6 +434,99 @@ export default function CheckoutPage() {
     }
   }
 
+  // One common selector per attribute type (e.g. a single Size for every
+  // panjabi in the cart): choosing a value applies it to all variable items.
+  const variableCartItems = attributeAtCheckout
+    ? cart.filter((item) => {
+        const product = productOptions[productIdOf(item)];
+        return product?.productType === "VARIABLE" && product.attributes?.length && product.variations?.length;
+      })
+    : [];
+  const commonAttributeTypes = (() => {
+    const types = new Map<string, { name: string; productCount: number; values: Map<string, number> }>();
+    for (const item of variableCartItems) {
+      const product = productOptions[productIdOf(item)]!;
+      for (const attribute of product.attributes ?? []) {
+        const type = types.get(attribute.name) ?? { name: attribute.name, productCount: 0, values: new Map<string, number>() };
+        type.productCount += 1;
+        for (const value of attribute.values) {
+          const inStock = product.variations!.some(
+            (variation) =>
+              variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id) &&
+              (variation.manageStock === false || variation.stock > 0),
+          );
+          if (inStock) type.values.set(value.value, (type.values.get(value.value) ?? 0) + 1);
+        }
+        types.set(attribute.name, type);
+      }
+    }
+    return [...types.values()].map((type) => {
+      const allValues = [...type.values.entries()].map(([value, availableIn]) => ({ value, availableIn }));
+      const common = allValues.filter((entry) => entry.availableIn >= type.productCount);
+      return { name: type.name, productCount: type.productCount, values: common.length ? common : allValues, hasCommon: common.length > 0 };
+    });
+  })();
+  const commonSelectedValue = (attributeName: string) => {
+    const chosen = variableCartItems.map((item) => {
+      const product = productOptions[productIdOf(item)]!;
+      const attribute = product.attributes?.find((entry) => entry.name === attributeName);
+      if (!attribute) return null;
+      const current = product.variations?.find((variation) => variation.id === item.variationId);
+      const valueId = current?.attributes.find((link) => link.attributeId === attribute.id)?.valueId;
+      return attribute.values.find((value) => value.id === valueId)?.value ?? "";
+    }).filter((value) => value !== null);
+    return chosen.length && chosen.every((value) => value && value === chosen[0]) ? (chosen[0] as string) : "";
+  };
+
+  function applyCommonAttribute(attributeName: string, valueLabel: string) {
+    const failed: string[] = [];
+    const next: CartItem[] = [];
+    for (const item of cart) {
+      const product = productOptions[productIdOf(item)];
+      const attribute = product?.attributes?.find((entry) => entry.name === attributeName);
+      const value = attribute?.values.find((entry) => entry.value === valueLabel);
+      if (!product?.variations?.length || !attribute || !value) {
+        next.push(item);
+        continue;
+      }
+      const current = product.variations.find((variation) => variation.id === item.variationId);
+      const wanted: Record<string, string> = {};
+      for (const link of current?.attributes ?? []) wanted[link.attributeId] = link.valueId;
+      wanted[attribute.id] = value.id;
+      const match = product.variations.find(
+        (variation) =>
+          variation.attributes.every((link) => !wanted[link.attributeId] || wanted[link.attributeId] === link.valueId) &&
+          (variation.manageStock === false || variation.stock > 0),
+      );
+      if (!match) {
+        failed.push(product.name);
+        next.push(item);
+        continue;
+      }
+      const chosenValues = match.attributes
+        .map((link) => product.attributes?.find((entry) => entry.id === link.attributeId)?.values.find((entry) => entry.id === link.valueId)?.value)
+        .filter(Boolean)
+        .join(", ");
+      const updated: CartItem = {
+        ...item,
+        id: `${product.id}__${match.id}`,
+        name: chosenValues ? `${product.name} (${chosenValues})` : product.name,
+        price: Number(match.salePrice && match.salePrice < match.price ? match.salePrice : match.price),
+        variationId: match.id,
+        sku: match.sku ?? item.sku,
+      };
+      const existing = next.find((entry) => entry.id === updated.id);
+      if (existing) existing.qty += updated.qty;
+      else next.push(updated);
+    }
+    setCart(next);
+    localStorage.setItem("epic-cart", JSON.stringify(next));
+    dispatchCartUpdated();
+    setDiscountAmount(0);
+    setCouponId(null);
+    if (failed.length) toast.error(`এই ${attributeLabel(attributeName)} এই পণ্যে পাওয়া যাচ্ছে না: ${failed.join(", ")}`);
+  }
+
   const orderedFields = Object.entries(form)
     .filter(([, field]) => field.enabled)
     .sort(([a], [b]) => FIELD_ORDER.indexOf(a) - FIELD_ORDER.indexOf(b));
@@ -425,9 +538,9 @@ export default function CheckoutPage() {
       className={(field.width ? field.width === "full" : FIELD_META[key]?.full) ? "full" : undefined}
       {...(key === "email" ? { type: "email" } : {})}
       name={key}
-      label={field.label}
+      label={BANGLA_FIELD_LABELS[field.label] ?? field.label}
       labelPlacement="outside"
-      placeholder={field.placeholder}
+      placeholder={BANGLA_FIELD_PLACEHOLDERS[field.placeholder] ?? field.placeholder}
       isRequired={Boolean(field.required)}
       variant="bordered"
       radius="lg"
@@ -443,10 +556,7 @@ export default function CheckoutPage() {
 
   return (
     <main className="checkout-page">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Link href="/" className="brand">
-          EPIC<span>.</span>
-        </Link>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
         <Link href="/" className="back-link" style={{ margin: 0 }}>
           <FiArrowLeft /> Return to Store
         </Link>
@@ -463,89 +573,52 @@ export default function CheckoutPage() {
           <form onSubmit={submit} onChange={recordCheckout} style={{ display: "grid", gap: "20px" }}>
             {nameFields.length > 0 && <div className="form-grid">{nameFields.map(renderField)}</div>}
 
-            {attributeAtCheckout && cart.some((item) => {
-              const product = productOptions[productIdOf(item)];
-              return product?.productType === "VARIABLE" && product.attributes?.length && product.variations?.length;
-            }) && (
-              <div>
-                <div style={{ display: "grid", gap: "14px" }}>
-                  {cart.map((item, idx) => (
-                    <div key={`option-${item.id}-${item.variationId ?? ""}-${idx}`}>
-                      {(() => {
-                        const product = productOptions[productIdOf(item)];
-                        if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
-                        const variableCount = cart.filter((entry) => {
-                          const entryProduct = productOptions[productIdOf(entry)];
-                          return entryProduct?.productType === "VARIABLE" && entryProduct.attributes?.length && entryProduct.variations?.length;
-                        }).length;
-                        return variableCount > 1 ? <p style={{ margin: "0 0 2px", fontSize: "0.82rem", fontWeight: 600, color: "#6b7280" }}>{product.name}</p> : null;
-                      })()}
-                    {(() => {
-                      const product = productOptions[productIdOf(item)];
-                      if (!product || product.productType !== "VARIABLE" || !(product.attributes?.length) || !(product.variations?.length)) return null;
-                      const current = product.variations.find((variation) => variation.id === item.variationId);
-                      return (
-                        <div style={{ display: "grid", gap: "8px", margin: "8px 0 4px" }}>
-                          {product.attributes.map((attribute) => {
-                            const selectedValue = current?.attributes.find((link) => link.attributeId === attribute.id)?.valueId ?? "";
-                            return (
-                              <label key={attribute.id} style={{ display: "grid", gap: "6px" }}>
-                                <span style={{ fontSize: "0.875rem", fontWeight: 600, color: "#1f2937" }}>
-                                  {attributeLabel(attribute.name)} সিলেক্ট করুন <span style={{ color: "#dc2626" }}>*</span>
-                                </span>
-                                <span style={{ position: "relative", display: "block" }}>
-                                  <select
-                                    aria-label={`${item.name} — ${attribute.name}`}
-                                    value={selectedValue}
-                                    onChange={(event) => chooseVariation(item, attribute.id, event.target.value)}
-                                    style={{
-                                      width: "100%",
-                                      height: "48px",
-                                      appearance: "none",
-                                      padding: "0 36px 0 14px",
-                                      borderRadius: "10px",
-                                      border: selectedValue ? "1px solid #d1d5db" : "1px solid #dc2626",
-                                      background: "#ffffff",
-                                      fontSize: "0.95rem",
-                                      color: selectedValue ? "#111827" : "#6b7280",
-                                      cursor: "pointer",
-                                      outline: "none",
-                                    }}
-                                  >
-                                    <option value="" disabled>একটি {attributeLabel(attribute.name)} বাছাই করুন</option>
-                                    {attribute.values.map((value) => {
-                                      const inStock = product.variations!.some(
-                                        (variation) =>
-                                          variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id) &&
-                                          (variation.manageStock === false || variation.stock > 0),
-                                      );
-                                      const variationForValue = product.variations!.find((variation) =>
-                                        variation.attributes.some((link) => link.attributeId === attribute.id && link.valueId === value.id),
-                                      );
-                                      const valuePrice = variationForValue
-                                        ? Number(variationForValue.salePrice && variationForValue.salePrice < variationForValue.price ? variationForValue.salePrice : variationForValue.price)
-                                        : null;
-                                      return (
-                                        <option key={value.id} value={value.id} disabled={!inStock}>
-                                          {value.value}{valuePrice !== null ? ` — ${money(valuePrice)}` : ""}{inStock ? "" : " (স্টক নেই)"}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
-                                  <FiChevronDown
-                                    aria-hidden
-                                    style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "#7c3aed" }}
-                                  />
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
-                    </div>
-                  ))}
-                </div>
+            {commonAttributeTypes.length > 0 && (
+              <div style={{ display: "grid", gap: "14px" }}>
+                {commonAttributeTypes.map((type) => {
+                  const selectedValue = commonSelectedValue(type.name);
+                  return (
+                    <label key={type.name} style={{ display: "grid", gap: "6px" }}>
+                      <span style={{ fontSize: "0.875rem", fontWeight: 600, color: "#1f2937" }}>
+                        {attributeLabel(type.name)} সিলেক্ট করুন <span style={{ color: "#dc2626" }}>*</span>
+                        {variableCartItems.length > 1 && (
+                          <span style={{ fontWeight: 500, color: "#9ca3af" }}> (সব পণ্যের জন্য একই {attributeLabel(type.name)})</span>
+                        )}
+                      </span>
+                      <span style={{ position: "relative", display: "block" }}>
+                        <select
+                          aria-label={`${type.name} সিলেক্ট করুন`}
+                          value={selectedValue}
+                          onChange={(event) => applyCommonAttribute(type.name, event.target.value)}
+                          style={{
+                            width: "100%",
+                            height: "48px",
+                            appearance: "none",
+                            padding: "0 36px 0 14px",
+                            borderRadius: "10px",
+                            border: selectedValue ? "1px solid #d1d5db" : "1px solid #dc2626",
+                            background: "#ffffff",
+                            fontSize: "0.95rem",
+                            color: selectedValue ? "#111827" : "#6b7280",
+                            cursor: "pointer",
+                            outline: "none",
+                          }}
+                        >
+                          <option value="" disabled>একটি {attributeLabel(type.name)} বাছাই করুন</option>
+                          {type.values.map(({ value, availableIn }) => (
+                            <option key={value} value={value}>
+                              {value}{!type.hasCommon && availableIn < type.productCount ? " (সব পণ্যে নেই)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <FiChevronDown
+                          aria-hidden
+                          style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "#7c3aed" }}
+                        />
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
 
@@ -700,7 +773,7 @@ export default function CheckoutPage() {
                     </span>
                   )}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong style={{ display: "block", fontSize: "0.92rem", fontWeight: 650, lineHeight: 1.4, color: "#111827" }}>{item.name}</strong>
+                    <strong style={{ display: "block", fontSize: "0.92rem", fontWeight: 650, lineHeight: 1.4, color: "#111827" }}>{item.name.replace(/\s*\([^)]*_[^)]*\)\s*$/, "")}</strong>
                     {item.qty > 1 && (
                       <span style={{ display: "block", marginTop: "2px", fontSize: "0.78rem", color: "#9ca3af" }}>{money(item.price)} × {item.qty}</span>
                     )}

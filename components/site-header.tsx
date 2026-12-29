@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { FiGrid, FiSearch, FiShoppingBag, FiUser, FiX } from "react-icons/fi";
 import { getStoreStatus } from "../lib/store-status";
+import { ThemeToggleButton } from "./store-theme";
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -85,6 +86,7 @@ export function SiteHeader() {
           >
             {mobileSearchOpen ? <FiX /> : <FiSearch />}
           </button>
+          <ThemeToggleButton className="store-global-icon" />
           <Link href="/account" className="store-global-icon" aria-label="অ্যাকাউন্ট" prefetch><FiUser /></Link>
           <Link href="/checkout" className="store-global-cart" aria-label={`কার্ট, ${count}টি পণ্য`} prefetch>
             <FiShoppingBag />

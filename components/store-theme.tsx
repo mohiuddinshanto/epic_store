@@ -90,18 +90,45 @@ export function StoreTheme() {
     };
   }, [pathname]);
 
-  if (pathname?.startsWith("/admin") || pathname?.startsWith("/onboarding")) return null;
+  // Theme switching lives in the header (ThemeToggleButton); this component
+  // only applies the saved preference and catalog colours.
+  void mode;
+  void toggleMode;
+  return null;
+}
+
+export function ThemeToggleButton({ className = "" }: { className?: string }) {
+  const [mode, setMode] = useState<"light" | "dark">("light");
+
+  useEffect(() => {
+    const sync = () => setMode(document.documentElement.dataset.storeTheme === "dark" ? "dark" : "light");
+    sync();
+    window.addEventListener("epic-store-theme-changed", sync);
+    return () => window.removeEventListener("epic-store-theme-changed", sync);
+  }, []);
+
+  function toggle() {
+    const next = document.documentElement.dataset.storeTheme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.storeTheme = next;
+    document.documentElement.classList.toggle("dark", next === "dark");
+    try {
+      localStorage.setItem("epic-store-theme", next);
+    } catch {
+      // The current page still changes theme when storage is unavailable.
+    }
+    setMode(next);
+    window.dispatchEvent(new Event("epic-store-theme-changed"));
+  }
 
   return (
     <button
       type="button"
-      className="store-theme-toggle"
-      onClick={toggleMode}
-      aria-label={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      className={`theme-toggle-btn ${className}`}
+      onClick={toggle}
+      aria-label={mode === "dark" ? "লাইট মোড চালু করুন" : "ডার্ক মোড চালু করুন"}
       title={mode === "dark" ? "Light mode" : "Dark mode"}
     >
       {mode === "dark" ? <FiSun aria-hidden="true" /> : <FiMoon aria-hidden="true" />}
-      <span>{mode === "dark" ? "Light" : "Dark"}</span>
     </button>
   );
 }
