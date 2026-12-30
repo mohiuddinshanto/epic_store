@@ -725,7 +725,7 @@ export default function CheckoutPage() {
               fullWidth
               isLoading={saving}
               isDisabled={!cart.length || !methods.length || !selectedMethod}
-              className="font-bold shadow-lg mt-4"
+              className="btn-progress font-bold shadow-lg mt-4"
             >
               অর্ডার করুন — {money(totalAmount)}
             </Button>

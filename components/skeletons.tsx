@@ -5,13 +5,13 @@ function cx(...parts: Array<string | false | undefined>) {
 }
 
 export function Skeleton({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <div className={cx("animate-pulse rounded-md bg-slate-200", className)} style={style} />;
+  return <div className={cx("skeleton-shimmer rounded-md", className)} style={style} />;
 }
 
 export function ProductCardSkeleton({ className }: { className?: string }) {
   return (
     <div className={cx("overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm", className)}>
-      <div className="aspect-[3/4] animate-pulse bg-slate-200" />
+      <div className="skeleton-shimmer aspect-[3/4]" />
       <div className="space-y-2 p-3">
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-4 w-1/3" />

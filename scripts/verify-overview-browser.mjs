@@ -18,6 +18,7 @@ const dashboard = () => ({
   selectedStatusCounts: Object.fromEntries(statusKeys.map((status) => [status, { count: status === calls.currentStatus ? 1 : 0, amount: status === calls.currentStatus ? 1200 : 0 }])),
   yesterdayNonCancelled: 1, paidOrders: { count: 0, amount: 0 }, allCancelled: { count: 0, amount: 0 },
   incompleteCheckout: { count: 0, amount: 0 }, alerts: { oldPending: [], deliveredUnpaid: [], confirmedUnsent: [] }, salesTrend: [],
+  courierStats: [{ key: "steadfast", name: "Steadfast", total: 8, pending: 3, delivered: 2, partialDelivered: 1, holdReview: 1, cancelledReturned: 1, other: 0, paid: 2, totalAmount: 8000, pendingAmount: 3000, deliveredAmount: 2500, paidAmount: 2000 }], 
 });
 const order = () => ({
   id: "order-12345678", status: calls.currentStatus, paymentStatus: "UNPAID", totalAmount: "1200",
@@ -35,7 +36,8 @@ async function testViewport(width) {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/admin/config") return route.fulfill({ json: {
       storeName: "Test Store", featureFlags: { cod: true, reviews: true, wishlist: true, coupons: true, addToCart: true, checkoutEmail: false, bottomNav: true },
-      emailConfigured: false, courierConfigured: false, storageConfigured: false, shippingConfig: {},
+      emailConfigured: false, courierConfigured: true, storageConfigured: false, shippingConfig: {},
+      courierConfig: { steadfast: { enabled: true }, pathao: { enabled: true }, redx: { enabled: false } },
     } });
     if (url.pathname === "/api/auth/me") return route.fulfill({ json: { user: { role: "ADMIN" } } });
     if (url.pathname === "/api/admin/dashboard") { calls.dashboard++; return route.fulfill({ json: dashboard() }); }
@@ -59,6 +61,13 @@ async function testViewport(width) {
   await page.getByText("Store overview", { exact: true }).waitFor({ timeout: 45000 });
   const selectedSection = page.getByRole("heading", { name: "Today's Work" }).locator("xpath=ancestor::section[1]");
   const allTimeSection = page.getByRole("heading", { name: "All-Time Stats" }).locator("xpath=ancestor::section[1]");
+  const courierSection = page.getByRole("heading", { name: "Courier Parcels" }).locator("xpath=ancestor::section[1]");
+  await courierSection.waitFor();
+  const headingOrder = await page.evaluate(() => [...document.querySelectorAll("h3")].map((heading) => heading.textContent.trim()));
+  assert.ok(headingOrder.indexOf("All-Time Stats") < headingOrder.indexOf("Courier Parcels"), "Courier Parcels should come after All-Time Stats");
+  assert.ok(headingOrder.indexOf("Courier Parcels") < headingOrder.indexOf("Date filter"), "Courier Parcels should come before the date filter");
+  const courierText = await courierSection.innerText();
+  for (const text of ["Steadfast", "8 parcels sent", "Pending", "Delivered / Clear", "Paid", "Hold / Review", "Partial", "Cancelled / Returned", "Pathao", "No parcels sent with this courier yet."]) assert.ok(courierText.includes(text), `Courier Parcels should show ${text}`); 
   const grid = selectedSection.locator("div.grid-cols-2").first();
   assert.equal(await grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length), width >= 1024 ? 4 : width >= 640 ? 3 : 2, `${width}px should use the expected responsive card columns`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${width}px page should not scroll horizontally`);
@@ -139,7 +148,7 @@ async function testViewport(width) {
   await page.getByRole("button", { name: "Close order list" }).click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await context.close();
-  return { width, columns: width >= 1024 ? 4 : width >= 640 ? 3 : 2, noHorizontalScroll: true, cardsOpened: selectedCards.length + 4, datePresets: true, escapeBackdropX: true, statusAndDashboardRefresh: true };
+  return { width, columns: width >= 1024 ? 4 : width >= 640 ? 3 : 2, noHorizontalScroll: true, cardsOpened: selectedCards.length + 4, courierSection: true, datePresets: true, escapeBackdropX: true, statusAndDashboardRefresh: true };
 }
 
 async function testCheckoutClientCases() {

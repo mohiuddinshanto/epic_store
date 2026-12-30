@@ -1068,6 +1068,8 @@ app.post("/api/checkout/abandoned", rateLimit({ windowMs: 10 * 60_000, max: 60 }
   const columns = orderSourceColumns(snapshot);
   const sourceData = { referrer: snapshot.referrer, landingPage: snapshot.landingPage, clickIdValue: snapshot.clickIdValue, inAppBrowser: snapshot.inAppBrowser, facebookPaidEligible: snapshot.facebookPaidEligible, firstTouch: snapshot.firstTouch, lastNonDirectTouch: snapshot.lastNonDirectTouch };
   const { orderSource: _orderSource, ...checkout } = d;
+  const abandonedBlock = await findCustomerBlock(normalizeBdPhone(d.phone), req.ip || "").catch(() => null);
+  if (abandonedBlock) return res.json({ ok: true, blocked: true });
   await prisma.abandonedCheckout.upsert({ where: { sessionId: d.sessionId }, create: { ...checkout, ...columns, sourceData: sourceData as Prisma.InputJsonValue, total: d.total, items: d.items as Prisma.InputJsonValue }, update: { name: d.name, phone: d.phone, email: d.email, address: d.address, ...columns, sourceData: sourceData as Prisma.InputJsonValue, total: d.total, items: d.items as Prisma.InputJsonValue, updatedAt: new Date() } });
   res.json({ ok: true });
 });
@@ -1155,6 +1157,10 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   }
 
   const ipAddress = req.ip || "127.0.0.1";
+  const customerBlock = await findCustomerBlock(normalizeBdPhone(submittedPhone), ipAddress).catch(() => null);
+  if (customerBlock) {
+    return res.status(403).json({ error: "দুঃখিত, এই মোবাইল নম্বর / IP থেকে অর্ডার গ্রহণ করা হচ্ছে না। প্রয়োজনে আমাদের সাথে যোগাযোগ করুন।", code: "CUSTOMER_BLOCKED" });
+  }
   const requestedItems = new Map<string, { productId: string; variationId?: string; qty: number }>();
   for (const item of parsed.data.orderItems) {
     const key = `${item.productId}:${item.variationId ?? ""}`;
@@ -1355,6 +1361,7 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
     prisma.review.count({ where: { isApproved: false } }),
     prisma.$queryRaw<Array<{ status: string; count: bigint; amount: unknown; paidCount: bigint; paidAmount: unknown; codCount: bigint; codAmount: unknown; pendingRevenueCount: bigint; pendingRevenueAmount: unknown }>>`SELECT o.status, COUNT(*) AS count, SUM(o.totalAmount) AS amount, SUM(o.paymentStatus = 'PAID') AS paidCount, SUM(CASE WHEN o.paymentStatus = 'PAID' THEN o.totalAmount ELSE 0 END) AS paidAmount, SUM(o.status = 'DELIVERED' AND o.paymentMethod = 'COD' AND o.paymentStatus <> 'PAID') AS codCount, SUM(CASE WHEN o.status = 'DELIVERED' AND o.paymentMethod = 'COD' AND o.paymentStatus <> 'PAID' THEN o.totalAmount ELSE 0 END) AS codAmount, SUM(o.status IN ('PENDING','HOLD','CONFIRMED','IN_COURIER','SHIPPED') AND o.paymentStatus = 'UNPAID') AS pendingRevenueCount, SUM(CASE WHEN o.status IN ('PENDING','HOLD','CONFIRMED','IN_COURIER','SHIPPED') AND o.paymentStatus = 'UNPAID' THEN o.totalAmount ELSE 0 END) AS pendingRevenueAmount FROM \`Order\` o WHERE o.deletedAt IS NULL${rawCategoryFilter} GROUP BY o.status`,
   ]);
+  const courierRows = await prisma.$queryRaw<Array<{ courierKey: string; courierName: string; status: string; courierStatus: string; paymentStatus: string; count: bigint; amount: unknown }>>`SELECT LOWER(TRIM(COALESCE(NULLIF(o.courierName, ''), 'Unknown courier'))) AS courierKey, MAX(COALESCE(NULLIF(TRIM(o.courierName), ''), 'Unknown courier')) AS courierName, o.status, LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.shippingDetails, '$.sfStatus')), JSON_UNQUOTE(JSON_EXTRACT(o.shippingDetails, '$.pathaoStatusSlug')), JSON_UNQUOTE(JSON_EXTRACT(o.shippingDetails, '$.redxStatus')), JSON_UNQUOTE(JSON_EXTRACT(o.shippingDetails, '$.carrybeeStatus')), '')) AS courierStatus, o.paymentStatus, COUNT(*) AS count, SUM(o.totalAmount) AS amount FROM \`Order\` o WHERE o.deletedAt IS NULL AND ((o.courierName IS NOT NULL AND TRIM(o.courierName) <> '') OR (o.courierTrackingId IS NOT NULL AND TRIM(o.courierTrackingId) <> ''))${rawCategoryFilter} GROUP BY courierKey, o.status, courierStatus, o.paymentStatus`;
   const [paymentGroups, todayStats, yesterdayStats] = await Promise.all([
     prisma.order.groupBy({ by: ["paymentStatus"], where: { deletedAt: null, ...dashboardScope, createdAt: { gte: from } }, _count: { _all: true }, _sum: { totalAmount: true } }),
     prisma.order.aggregate({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: today } }, _count: { _all: true }, _sum: { totalAmount: true } }),
@@ -1400,13 +1407,38 @@ app.get("/api/admin/dashboard", requireAuth, requireRole("ADMIN", "STAFF"), asyn
   ]);
   const priorDayStart = new Date(selectedStart); priorDayStart.setDate(priorDayStart.getDate() - 1);
   const yesterdayNonCancelled = await prisma.order.count({ where: { deletedAt: null, ...dashboardScope, createdAt: { gte: priorDayStart, lt: selectedStart }, status: { not: "CANCELLED" } } });
+  const courierNames: Record<string, string> = { steadfast: "Steadfast", pathao: "Pathao", redx: "RedX", carrybee: "CarryBee", "unknown courier": "Unknown courier" };
+  const courierStatsByKey = new Map<string, { key: string; name: string; total: number; pending: number; delivered: number; partialDelivered: number; holdReview: number; cancelledReturned: number; other: number; paid: number; totalAmount: number; pendingAmount: number; deliveredAmount: number; paidAmount: number }>();
+  for (const row of courierRows) {
+    const key = row.courierKey || "unknown courier";
+    const stat = courierStatsByKey.get(key) ?? { key, name: courierNames[key] ?? row.courierName, total: 0, pending: 0, delivered: 0, partialDelivered: 0, holdReview: 0, cancelledReturned: 0, other: 0, paid: 0, totalAmount: 0, pendingAmount: 0, deliveredAmount: 0, paidAmount: 0 };
+    const count = Number(row.count);
+    const amount = Number(row.amount ?? 0);
+    const courierStatus = (row.courierStatus || "").trim().toLowerCase().replaceAll("-", "_").replaceAll(" ", "_");
+    stat.total += count;
+    stat.totalAmount += amount;
+    if (row.paymentStatus === "PAID") { stat.paid += count; stat.paidAmount += amount; }
+    if (courierStatus === "delivered" || courierStatus === "paid") { stat.delivered += count; stat.deliveredAmount += amount; }
+    else if (courierStatus.includes("partial")) { stat.partialDelivered += count; stat.deliveredAmount += amount; }
+    else if (courierStatus.includes("cancel") || courierStatus.includes("return")) stat.cancelledReturned += count;
+    else if (courierStatus === "hold" || courierStatus === "in_review" || courierStatus === "agent_hold" || courierStatus.includes("on_hold")) stat.holdReview += count;
+    else if (["pending", "unknown_approval_pending", "pickup_requested", "pickup_pending", "picked_up", "in_transit", "assigned_for_delivery", "out_for_delivery", "processing", "received_at_hub", "ready_for_delivery", "delivery_in_progress", "agent_area_change", "created", "pickup_requested", "assigned_for_pickup", "picked", "pickup_failed", "at_the_sorting_hub", "on_the_way_to_central_warehouse", "at_central_warehouse", "received_at_last_mile_hub", "delivery_failed", "exchange"].includes(courierStatus) || courierStatus.includes("transit") || courierStatus.includes("pickup")) { stat.pending += count; stat.pendingAmount += amount; }
+    else if (courierStatus) stat.other += count;
+    else if (row.status === "DELIVERED") { stat.delivered += count; stat.deliveredAmount += amount; }
+    else if (row.status === "CANCELLED") stat.cancelledReturned += count;
+    else if (row.status === "IN_COURIER" || row.status === "SHIPPED") { stat.pending += count; stat.pendingAmount += amount; }
+    else if (row.status === "HOLD") stat.holdReview += count;
+    else stat.other += count;
+    courierStatsByKey.set(key, stat);
+  }
+  const courierStats = [...courierStatsByKey.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   const dashboard = { products: productCount, customers, pendingReviews, recentOrders, lowStock, statusCounts: Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all])), payment: byPayment,
     totalOrders: allRevenue._count._all, totalOrderAmount: Number(allRevenue._sum.totalAmount ?? 0), averageOrderValue: Number(allRevenue._avg.totalAmount ?? 0), today: { count: todayStats._count._all, gross: Number(todayStats._sum.totalAmount ?? 0) }, yesterday: { count: yesterdayStats._count._all, gross: Number(yesterdayStats._sum.totalAmount ?? 0) }, pending: { count: pendingStats._count._all, amount: Number(pendingStats._sum.totalAmount ?? 0) }, codOutstanding: { count: codOutstanding._count._all, amount: Number(codOutstanding._sum.totalAmount ?? 0) },
     selectedDate: requestedDate ?? today.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }), selectedOrders: selectedOrders.map(withOrderSource), selectedCheckouts, selectedStatusCounts, selectedStatusAmounts, selectedDateTotal: { count: selectedDateTotals._count._all, amount: Number(selectedDateTotals._sum.totalAmount ?? 0), average: Number(selectedDateTotals._avg.totalAmount ?? 0) }, yesterdayNonCancelled, priorDayAmount: Number(priorDayTotals._sum.totalAmount ?? 0),
     allTimeStatusCounts, incompleteCheckout: { count: incompleteCheckout._count._all, amount: Number(incompleteCheckout._sum.total ?? 0) }, pendingRevenue: { count: pendingRevenue._count._all, amount: Number(pendingRevenue._sum.totalAmount ?? 0) },
     paidOrders: { count: paidOrders._count._all, amount: Number(paidOrders._sum.totalAmount ?? 0) },
     todayTodo: { pending: { count: todoPending._count._all, amount: Number(todoPending._sum.totalAmount ?? 0) }, confirmed: { count: todoConfirmed._count._all, amount: Number(todoConfirmed._sum.totalAmount ?? 0) }, hold: { count: todoHold._count._all, amount: Number(todoHold._sum.totalAmount ?? 0) }, cod: { count: todoCod._count._all, amount: Number(todoCod._sum.totalAmount ?? 0) }, oldPending: { count: todoOldPending._count._all, amount: Number(todoOldPending._sum.totalAmount ?? 0) }, incomplete: { count: todoIncomplete._count._all, amount: Number(todoIncomplete._sum.total ?? 0) } },
-    alerts: { oldPending, deliveredUnpaid, confirmedUnsent }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })), hotProducts: [], repeatCustomers: [] };
+    courierStats, alerts: { oldPending, deliveredUnpaid, confirmedUnsent }, salesTrend: trendRows.map((r) => ({ day: r.day, gross: Number(r.gross ?? 0), paid: Number(r.paid ?? 0) })), hotProducts: [], repeatCustomers: [] };
   for (const [key, entry] of dashboardAggregateCache) if (entry.expiresAt <= Date.now()) dashboardAggregateCache.delete(key);
   while (dashboardAggregateCache.size >= 200) dashboardAggregateCache.delete(dashboardAggregateCache.keys().next().value!);
   dashboardAggregateCache.set(cacheKey, { value: dashboard, expiresAt: Date.now() + 30_000 });
@@ -1970,6 +2002,498 @@ app.get("/api/admin/orders/:id/status-history", requireAuth, requireRole("ADMIN"
   res.json(history.length ? history : [{ id: `legacy-${order.id}`, fromStatus: null, toStatus: order.status, paymentStatus: order.paymentStatus, createdAt: order.createdAt, legacy: true }]);
 });
 
+
+// Pathao Courier API V2: Bearer api_token, one-time refresh_token rotation.
+type PathaoCourierConfig = { enabled?: boolean; mode?: "sandbox" | "live"; apiToken?: string; refreshToken?: string; storeId?: number; defaultWeightKg?: number };
+type RedxCourierConfig = { enabled?: boolean; mode?: "sandbox" | "live"; apiKey?: string; pickupStoreId?: number; defaultWeightGrams?: number; isClosedBox?: boolean };
+type CarrybeeCourierConfig = { enabled?: boolean; mode?: "sandbox" | "live"; clientId?: string; clientSecret?: string; clientContext?: string; storeId?: string; defaultWeightGrams?: number; isClosedBox?: boolean };
+type CourierConfigShape = { steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string }; pathao?: PathaoCourierConfig; redx?: RedxCourierConfig; carrybee?: CarrybeeCourierConfig };
+
+async function loadCourierConfig(): Promise<CourierConfigShape> {
+  const row = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { courierConfig: true } });
+  const encrypted = (row?.courierConfig as { encrypted?: string } | null)?.encrypted;
+  return encrypted ? (decrypt<CourierConfigShape>(encrypted) ?? {}) : {};
+}
+
+function pathaoHost(mode?: string) {
+  return mode === "live" ? "https://courier-api.pathao.com" : "https://courier-api-sandbox.pathao.com";
+}
+
+function pathaoErrorMessage(body: unknown, status: number) {
+  const b = (body ?? {}) as { message?: string; errors?: Record<string, string[] | string> };
+  if (b.errors && typeof b.errors === "object") {
+    const first = Object.entries(b.errors)[0];
+    if (first) return `${first[0]}: ${Array.isArray(first[1]) ? first[1].join(", ") : first[1]}`;
+  }
+  return b.message || `Pathao error (${status})`;
+}
+
+let pathaoRefreshInFlight: Promise<string | null> | null = null;
+async function refreshPathaoToken(config: CourierConfigShape): Promise<string | null> {
+  const p = config.pathao;
+  if (!p?.refreshToken) return null;
+  if (!pathaoRefreshInFlight) {
+    pathaoRefreshInFlight = (async () => {
+      const response = await fetch(`${pathaoHost(p.mode)}/v2/refresh-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ refresh_token: p.refreshToken }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const body = (await response.json().catch(() => ({}))) as { api_token?: string; access_token?: string; refresh_token?: string };
+      const apiToken = body.api_token ?? body.access_token;
+      if (!response.ok || !apiToken) return null;
+      const latest = await loadCourierConfig();
+      const merged: CourierConfigShape = { ...latest, pathao: { ...latest.pathao, apiToken, refreshToken: body.refresh_token ?? latest.pathao?.refreshToken } };
+      await prisma.storeConfig.update({ where: { id: "store-config-singleton" }, data: { courierConfig: { encrypted: encrypt(merged) } } });
+      return apiToken;
+    })().finally(() => { pathaoRefreshInFlight = null; });
+  }
+  return pathaoRefreshInFlight;
+}
+
+async function pathaoFetch(path: string, init: { method?: string; body?: unknown } = {}) {
+  const config = await loadCourierConfig();
+  const p = config.pathao;
+  if (!p?.enabled) throw new Error("Pathao is not enabled");
+  if (!p.apiToken) throw new Error("Save the Pathao API token first");
+  const call = (token: string) => fetch(`${pathaoHost(p.mode)}${path}`, {
+    method: init.method ?? "GET",
+    headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: AbortSignal.timeout(15000),
+  });
+  let response = await call(p.apiToken);
+  if (response.status === 401 && p.refreshToken) {
+    const fresh = await refreshPathaoToken(config).catch(() => null);
+    if (fresh) response = await call(fresh);
+  }
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return { response, body, mode: p.mode ?? "sandbox" };
+}
+
+type PathaoStore = { store_id?: number | string; store_name?: string; is_active?: number | boolean; is_default_store?: boolean };
+async function fetchPathaoStores() {
+  const { response, body, mode } = await pathaoFetch("/v2/stores");
+  if (!response.ok) throw new Error(pathaoErrorMessage(body, response.status));
+  const data = (body.data ?? {}) as { data?: PathaoStore[] } | PathaoStore[];
+  const stores = Array.isArray(data) ? data : (data.data ?? []);
+  return { stores, mode };
+}
+
+app.post("/api/admin/orders/:id/send-pathao", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (req.user && !staffCanAccessOrderItems(req.user, order.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const sd = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  if (sd.pathaoConsignmentId) return res.status(400).json({ error: `Order already sent via Pathao (${String(sd.pathaoConsignmentId)})` });
+  if (order.courierName && order.courierName.trim().toLowerCase() !== "pathao") return res.status(400).json({ error: `Order already sent via ${order.courierName}` });
+
+  const shipping = (order.shippingDetails ?? {}) as { name?: string; phone?: string; address?: string; district?: string; division?: string };
+  const name = (shipping.name ?? "").trim();
+  const phoneDigits = (shipping.phone ?? "").replace(/\D/g, "");
+  const phone = phoneDigits.startsWith("880") ? `0${phoneDigits.slice(3)}` : phoneDigits;
+  const address = [shipping.address, shipping.district, shipping.division].map((v) => (v ?? "").trim()).filter(Boolean).join(", ");
+  if (name.length < 3) return res.status(400).json({ error: "Recipient name must be at least 3 characters for Pathao" });
+  if (!/^01[3-9]\d{8}$/.test(phone)) return res.status(400).json({ error: "A valid Bangladesh mobile number is required before courier dispatch" });
+  if (address.length < 10) return res.status(400).json({ error: "Recipient address must be at least 10 characters for Pathao" });
+
+  try {
+    const config = await loadCourierConfig();
+    const p = config.pathao;
+    if (!p?.enabled) return res.status(400).json({ error: "Pathao is not enabled" });
+    if (!p.apiToken) return res.status(400).json({ error: "Save the Pathao API token first" });
+    let storeId = p.storeId ? Number(p.storeId) : 0;
+    if (!storeId) {
+      const { stores } = await fetchPathaoStores();
+      const chosen = stores.find((s) => s.is_default_store) ?? stores.find((s) => s.is_active === 1 || s.is_active === true) ?? stores[0];
+      storeId = Number(chosen?.store_id ?? 0);
+      if (!storeId) return res.status(400).json({ error: "No Pathao store found. Create a store in the Pathao merchant panel first, or set the Store ID in Delivery settings." });
+    }
+    const items = Array.isArray(order.orderItems) ? (order.orderItems as Array<{ name?: string; qty?: number }>) : [];
+    const quantity = Math.max(1, items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0));
+    const weight = Math.min(10, Math.max(0.5, Number(p.defaultWeightKg) || 0.5));
+    const { response, body, mode } = await pathaoFetch("/v2/orders", {
+      method: "POST",
+      body: {
+        store_id: storeId,
+        merchant_order_id: order.id,
+        recipient_name: name.slice(0, 64),
+        recipient_phone: phone,
+        recipient_address: address.slice(0, 220),
+        delivery_type: 48,
+        item_type: 2,
+        special_instruction: "Placed from web store",
+        item_quantity: quantity,
+        item_weight: weight,
+        item_description: items.map((item) => item.name).filter(Boolean).join(", ").slice(0, 200) || "Parcel",
+        amount_to_collect: order.paymentStatus === "UNPAID" ? Math.round(Number(order.totalAmount)) : 0,
+      },
+    });
+    const data = (body.data ?? {}) as { consignment_id?: string; order_status?: string; delivery_fee?: number };
+    if (!response.ok || !data.consignment_id) return res.status(502).json({ error: pathaoErrorMessage(body, response.status) });
+    const updated = await prisma.order.update({
+      where: { id: order.id, deletedAt: null },
+      data: {
+        status: "IN_COURIER",
+        courierName: "Pathao",
+        courierTrackingId: String(data.consignment_id),
+        shippingDetails: { ...sd, pathaoConsignmentId: String(data.consignment_id), pathaoStatus: data.order_status ?? "Pending", pathaoStatusSlug: "pending", pathaoDeliveryFee: data.delivery_fee, pathaoMode: mode, pathaoSyncedAt: new Date().toISOString() } as Prisma.InputJsonValue,
+      },
+    });
+    await prisma.orderStatusHistory.create({ data: { orderId: order.id, fromStatus: order.status, toStatus: updated.status, paymentStatus: updated.paymentStatus, changedById: req.user?.id } });
+    await recordActivity(req, "COURIER_SEND", "Order", order.id, { status: order.status, courierName: order.courierName, courierTrackingId: order.courierTrackingId }, { status: updated.status, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
+    res.json({ ok: true, consignment: data, order: updated });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Pathao connection timed out" : error instanceof Error ? error.message : "Could not reach Pathao API" });
+  }
+});
+
+app.post("/api/admin/orders/:id/sync-pathao", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  const sd = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  const consignmentId = String(sd.pathaoConsignmentId ?? "");
+  if ((order.courierName ?? "").trim().toLowerCase() !== "pathao" || !consignmentId)
+    return res.status(400).json({ error: "Order is not sent via Pathao API" });
+  try {
+    const { response, body } = await pathaoFetch(`/v2/orders/${encodeURIComponent(consignmentId)}/info`);
+    const data = (body.data ?? {}) as { order_status?: string; order_status_slug?: string; payment_status?: string };
+    if (!response.ok || !data.order_status) return res.status(502).json({ error: pathaoErrorMessage(body, response.status) });
+    const updated = await prisma.order.update({
+      where: { id: order.id, deletedAt: null },
+      data: { shippingDetails: { ...sd, pathaoStatus: data.order_status, pathaoStatusSlug: data.order_status_slug ?? data.order_status.toLowerCase().replaceAll(" ", "_"), pathaoPaymentStatus: data.payment_status, pathaoSyncedAt: new Date().toISOString() } as Prisma.InputJsonValue },
+    });
+    res.json({ ok: true, order_status: data.order_status, order_status_slug: data.order_status_slug, pathaoSyncedAt: (updated.shippingDetails as Record<string, unknown>)?.pathaoSyncedAt });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Pathao connection timed out" : error instanceof Error ? error.message : "Could not reach Pathao API" });
+  }
+});
+
+
+// RedX OpenAPI: JWT in API-ACCESS-TOKEN header, sandbox/live hosts.
+function redxHost(mode?: string) {
+  return mode === "live" ? "https://openapi.redx.com.bd/v1.0.0-beta" : "https://sandbox.redx.com.bd/v1.0.0-beta";
+}
+
+function redxErrorMessage(body: unknown, status: number) {
+  const b = (body ?? {}) as { message?: string; error?: string; errors?: Record<string, string[] | string> };
+  if (b.errors && typeof b.errors === "object") {
+    const first = Object.entries(b.errors)[0];
+    if (first) return `${first[0]}: ${Array.isArray(first[1]) ? first[1].join(", ") : first[1]}`;
+  }
+  return b.message || b.error || `RedX error (${status})`;
+}
+
+async function redxFetch(path: string, init: { method?: string; body?: unknown } = {}) {
+  const config = await loadCourierConfig();
+  const r = config.redx;
+  if (!r?.enabled) throw new Error("RedX is not enabled");
+  if (!r.apiKey) throw new Error("Save the RedX API access token first");
+  const response = await fetch(`${redxHost(r.mode)}${path}`, {
+    method: init.method ?? "GET",
+    headers: { "Content-Type": "application/json", Accept: "application/json", "API-ACCESS-TOKEN": `Bearer ${r.apiKey}` },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return { response, body, mode: r.mode ?? "sandbox", config: r };
+}
+
+type RedxPickupStore = { id?: number | string; name?: string; area_name?: string };
+async function fetchRedxPickupStores() {
+  const { response, body, mode } = await redxFetch("/pickup/stores");
+  if (!response.ok) throw new Error(redxErrorMessage(body, response.status));
+  const stores = Array.isArray(body.pickup_stores) ? (body.pickup_stores as RedxPickupStore[]) : [];
+  return { stores, mode };
+}
+
+app.post("/api/admin/orders/:id/send-redx", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (req.user && !staffCanAccessOrderItems(req.user, order.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const sd = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  if (sd.redxTrackingId) return res.status(400).json({ error: `Order already sent via RedX (${String(sd.redxTrackingId)})` });
+  if (order.courierName && order.courierName.trim().toLowerCase() !== "redx") return res.status(400).json({ error: `Order already sent via ${order.courierName}` });
+
+  const shipping = (order.shippingDetails ?? {}) as { name?: string; phone?: string; address?: string; district?: string; division?: string };
+  const name = (shipping.name ?? "").trim();
+  const phoneDigits = (shipping.phone ?? "").replace(/\D/g, "");
+  const phone = phoneDigits.startsWith("880") ? `0${phoneDigits.slice(3)}` : phoneDigits;
+  const address = [shipping.address, shipping.district, shipping.division].map((v) => (v ?? "").trim()).filter(Boolean).join(", ");
+  if (!name) return res.status(400).json({ error: "Recipient name is missing on this order" });
+  if (!/^01[3-9]\d{8}$/.test(phone)) return res.status(400).json({ error: "A valid Bangladesh mobile number is required before courier dispatch" });
+  if (address.length < 5) return res.status(400).json({ error: "Recipient address is too short" });
+
+  try {
+    const config = await loadCourierConfig();
+    const r = config.redx;
+    if (!r?.enabled) return res.status(400).json({ error: "RedX is not enabled" });
+    if (!r.apiKey) return res.status(400).json({ error: "Save the RedX API access token first" });
+    let pickupStoreId = r.pickupStoreId ? Number(r.pickupStoreId) : 0;
+    if (!pickupStoreId) {
+      const { stores } = await fetchRedxPickupStores().catch(() => ({ stores: [] as RedxPickupStore[], mode: r.mode ?? "sandbox" }));
+      pickupStoreId = Number(stores[0]?.id ?? 0);
+    }
+    const items = Array.isArray(order.orderItems) ? (order.orderItems as Array<{ name?: string; qty?: number; price?: number }>) : [];
+    const declaredValue = Math.round(items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0)) || Math.round(Number(order.totalAmount));
+    const { response, body, mode } = await redxFetch("/parcel", {
+      method: "POST",
+      body: {
+        customer_name: name,
+        customer_phone: phone,
+        customer_address: address,
+        ...(shipping.district?.trim() ? { delivery_area: shipping.district.trim() } : {}),
+        merchant_invoice_id: order.id,
+        cash_collection_amount: String(order.paymentStatus === "UNPAID" ? Math.round(Number(order.totalAmount)) : 0),
+        parcel_weight: String(Math.max(1, Math.round(Number(r.defaultWeightGrams) || 500))),
+        instruction: "Placed from web store",
+        value: String(declaredValue),
+        is_closed_box: Boolean(r.isClosedBox),
+        ...(pickupStoreId ? { pickup_store_id: pickupStoreId } : {}),
+        parcel_details_json: items.length
+          ? items.map((item) => ({ name: item.name || "Parcel", category: "clothing", value: Math.round((Number(item.price) || 0) * (Number(item.qty) || 1)) }))
+          : [{ name: "Parcel", category: "clothing", value: declaredValue }],
+      },
+    });
+    const trackingId = typeof body.tracking_id === "string" ? body.tracking_id : "";
+    if (!response.ok || !trackingId) return res.status(502).json({ error: redxErrorMessage(body, response.status) });
+    const updated = await prisma.order.update({
+      where: { id: order.id, deletedAt: null },
+      data: {
+        status: "IN_COURIER",
+        courierName: "RedX",
+        courierTrackingId: trackingId,
+        shippingDetails: { ...sd, redxTrackingId: trackingId, redxStatus: "pickup-pending", redxMode: mode, redxSyncedAt: new Date().toISOString() } as Prisma.InputJsonValue,
+      },
+    });
+    await prisma.orderStatusHistory.create({ data: { orderId: order.id, fromStatus: order.status, toStatus: updated.status, paymentStatus: updated.paymentStatus, changedById: req.user?.id } });
+    await recordActivity(req, "COURIER_SEND", "Order", order.id, { status: order.status, courierName: order.courierName, courierTrackingId: order.courierTrackingId }, { status: updated.status, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
+    res.json({ ok: true, tracking_id: trackingId, order: updated });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "RedX connection timed out" : error instanceof Error ? error.message : "Could not reach RedX API" });
+  }
+});
+
+app.post("/api/admin/orders/:id/sync-redx", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  const sd = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  const trackingId = String(sd.redxTrackingId ?? "");
+  if ((order.courierName ?? "").trim().toLowerCase() !== "redx" || !trackingId)
+    return res.status(400).json({ error: "Order is not sent via RedX API" });
+  try {
+    const { response, body } = await redxFetch(`/parcel/info/${encodeURIComponent(trackingId)}`);
+    const parcel = (body.parcel ?? {}) as { status?: string; charge?: number };
+    if (!response.ok || !parcel.status) return res.status(502).json({ error: redxErrorMessage(body, response.status) });
+    const updated = await prisma.order.update({
+      where: { id: order.id, deletedAt: null },
+      data: { shippingDetails: { ...sd, redxStatus: parcel.status, redxCharge: parcel.charge, redxSyncedAt: new Date().toISOString() } as Prisma.InputJsonValue },
+    });
+    res.json({ ok: true, order_status: parcel.status, redxSyncedAt: (updated.shippingDetails as Record<string, unknown>)?.redxSyncedAt });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "RedX connection timed out" : error instanceof Error ? error.message : "Could not reach RedX API" });
+  }
+});
+
+
+// CarryBee Developers API v2: Client-ID / Client-Secret / Client-Context headers.
+function carrybeeHost(mode?: string) {
+  return mode === "live" ? "https://developers.carrybee.com" : "https://sandbox.carrybee.com";
+}
+
+function carrybeeErrorMessage(body: unknown, status: number) {
+  const b = (body ?? {}) as { message?: string; error?: string | boolean; errors?: Record<string, string[] | string> };
+  if (b.errors && typeof b.errors === "object") {
+    const first = Object.entries(b.errors)[0];
+    if (first) return `${first[0]}: ${Array.isArray(first[1]) ? first[1].join(", ") : first[1]}`;
+  }
+  if (typeof b.message === "string" && b.message) return b.message;
+  return typeof b.error === "string" && b.error ? b.error : `CarryBee error (${status})`;
+}
+
+async function carrybeeFetch(path: string, init: { method?: string; body?: unknown } = {}) {
+  const config = await loadCourierConfig();
+  const c = config.carrybee;
+  if (!c?.enabled) throw new Error("CarryBee is not enabled");
+  if (!c.clientId || !c.clientSecret || !c.clientContext) throw new Error("Save the CarryBee Client ID, Client Secret and Client Context first");
+  const response = await fetch(`${carrybeeHost(c.mode)}${path}`, {
+    method: init.method ?? "GET",
+    headers: { "Content-Type": "application/json", Accept: "application/json", "Client-ID": c.clientId, "Client-Secret": c.clientSecret, "Client-Context": c.clientContext },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  return { response, body, mode: c.mode ?? "sandbox", config: c };
+}
+
+type CarrybeeStore = { id?: string | number; name?: string; is_active?: boolean; is_default_pickup_store?: boolean };
+async function fetchCarrybeeStores() {
+  const { response, body, mode } = await carrybeeFetch("/api/v2/stores");
+  if (!response.ok || body.error === true) throw new Error(carrybeeErrorMessage(body, response.status));
+  const data = (body.data ?? {}) as { stores?: CarrybeeStore[] };
+  return { stores: Array.isArray(data.stores) ? data.stores : [], mode };
+}
+
+
+// Customer block list (fake orders): operational table, no Prisma schema change.
+// Blocked phone/IP cannot place orders anywhere on the site (checkout API).
+let customerBlocksReady: Promise<void> | null = null;
+function ensureCustomerBlocksTable() {
+  customerBlocksReady ??= prisma.$executeRawUnsafe(
+    "CREATE TABLE IF NOT EXISTS customer_blocks (id VARCHAR(64) NOT NULL PRIMARY KEY, phone VARCHAR(32) NULL, ip VARCHAR(64) NULL, reason VARCHAR(255) NULL, order_id VARCHAR(64) NULL, customer_name VARCHAR(191) NULL, created_by VARCHAR(64) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_customer_blocks_phone (phone), UNIQUE KEY uq_customer_blocks_ip (ip))"
+  ).then(() => undefined);
+  return customerBlocksReady;
+}
+
+function normalizeBdPhone(value: unknown): string {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  const local = digits.startsWith("880") ? `0${digits.slice(3)}` : digits;
+  return /^01[3-9]\d{8}$/.test(local) ? local : "";
+}
+
+async function findCustomerBlock(phone: string, ip: string) {
+  if (!phone && !ip) return null;
+  await ensureCustomerBlocksTable();
+  const rows = await prisma.$queryRaw<Array<{ id: string; phone: string | null; ip: string | null }>>`
+    SELECT id, phone, ip FROM customer_blocks
+    WHERE (${phone} <> '' AND phone = ${phone}) OR (${ip} <> '' AND ip = ${ip})
+    LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+app.post("/api/admin/orders/:id/block-customer", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const parsed = z.object({ blockPhone: z.boolean().default(true), blockIp: z.boolean().default(true), reason: z.string().trim().max(255).optional() }).safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "Invalid block request" });
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id) } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (req.user && !staffCanAccessOrderItems(req.user, order.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const shipping = (order.shippingDetails ?? {}) as { name?: string; phone?: string };
+  const phone = parsed.data.blockPhone ? normalizeBdPhone(order.customerPhone || shipping.phone) : "";
+  const ip = parsed.data.blockIp ? (order.ipAddress || "").trim() : "";
+  if (!phone && !ip) return res.status(400).json({ error: "This order has no valid phone or IP to block" });
+  await ensureCustomerBlocksTable();
+  // One row per identifier so phone and IP can be unblocked independently.
+  if (phone) {
+    await prisma.$executeRaw`
+      INSERT INTO customer_blocks (id, phone, ip, reason, order_id, customer_name, created_by)
+      VALUES (${randomUUID()}, ${phone}, NULL, ${parsed.data.reason || null}, ${order.id}, ${order.customerName || shipping.name || null}, ${req.user?.id ?? null})
+      ON DUPLICATE KEY UPDATE reason = VALUES(reason), order_id = VALUES(order_id), customer_name = VALUES(customer_name), created_by = VALUES(created_by)`;
+  }
+  if (ip) {
+    await prisma.$executeRaw`
+      INSERT INTO customer_blocks (id, phone, ip, reason, order_id, customer_name, created_by)
+      VALUES (${randomUUID()}, NULL, ${ip}, ${parsed.data.reason || null}, ${order.id}, ${order.customerName || shipping.name || null}, ${req.user?.id ?? null})
+      ON DUPLICATE KEY UPDATE reason = VALUES(reason), order_id = VALUES(order_id), customer_name = VALUES(customer_name), created_by = VALUES(created_by)`;
+  }
+  await recordActivity(req, "BLOCK_CUSTOMER", "Order", order.id, undefined, { phone: phone || undefined, ip: ip || undefined, reason: parsed.data.reason });
+  res.json({ ok: true, blockedPhone: phone || null, blockedIp: ip || null });
+});
+
+app.get("/api/admin/customer-blocks", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (_req, res) => {
+  await ensureCustomerBlocksTable();
+  const blocks = await prisma.$queryRaw<Array<{ id: string; phone: string | null; ip: string | null; reason: string | null; order_id: string | null; customer_name: string | null; created_at: Date }>>`
+    SELECT id, phone, ip, reason, order_id, customer_name, created_at FROM customer_blocks ORDER BY created_at DESC LIMIT 500`;
+  res.json({ blocks });
+});
+
+app.delete("/api/admin/customer-blocks/:id", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  await ensureCustomerBlocksTable();
+  const deleted = await prisma.$executeRaw`DELETE FROM customer_blocks WHERE id = ${String(req.params.id)}`;
+  if (!deleted) return res.status(404).json({ error: "Block not found" });
+  await recordActivity(req, "UNBLOCK_CUSTOMER", "CustomerBlock", String(req.params.id));
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/orders/:id/send-carrybee", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  if (req.user && !staffCanAccessOrderItems(req.user, order.orderItems)) return res.status(403).json({ error: "Not authorized for this order" });
+  const sd = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  if (sd.carrybeeConsignmentId) return res.status(400).json({ error: `Order already sent via CarryBee (${String(sd.carrybeeConsignmentId)})` });
+  if (order.courierName && order.courierName.trim().toLowerCase() !== "carrybee") return res.status(400).json({ error: `Order already sent via ${order.courierName}` });
+
+  const shipping = (order.shippingDetails ?? {}) as { name?: string; phone?: string; address?: string; district?: string; division?: string };
+  const name = (shipping.name ?? "").trim();
+  const phoneDigits = (shipping.phone ?? "").replace(/\D/g, "");
+  const phone = phoneDigits.startsWith("880") ? `0${phoneDigits.slice(3)}` : phoneDigits;
+  const address = [shipping.address, shipping.district, shipping.division].map((v) => (v ?? "").trim()).filter(Boolean).join(", ");
+  if (name.length < 2) return res.status(400).json({ error: "Recipient name is missing on this order" });
+  if (!/^01[3-9]\d{8}$/.test(phone)) return res.status(400).json({ error: "A valid Bangladesh mobile number is required before courier dispatch" });
+  if (address.length < 10) return res.status(400).json({ error: "Recipient address must be at least 10 characters" });
+
+  try {
+    const config = await loadCourierConfig();
+    const c = config.carrybee;
+    if (!c?.enabled) return res.status(400).json({ error: "CarryBee is not enabled" });
+    let storeId = (c.storeId ?? "").trim();
+    if (!storeId) {
+      const { stores } = await fetchCarrybeeStores();
+      const chosen = stores.find((s) => s.is_default_pickup_store) ?? stores.find((s) => s.is_active !== false) ?? stores[0];
+      storeId = chosen?.id != null ? String(chosen.id) : "";
+    }
+    if (!storeId) return res.status(400).json({ error: "No CarryBee pickup store found. Create a store in the CarryBee merchant panel first." });
+    const items = Array.isArray(order.orderItems) ? (order.orderItems as Array<{ name?: string; qty?: number }>) : [];
+    const quantity = Math.min(200, Math.max(1, items.reduce((sum, item) => sum + (Number(item.qty) || 1), 0)));
+    const { response, body, mode } = await carrybeeFetch("/api/v2/orders", {
+      method: "POST",
+      body: {
+        store_id: storeId,
+        merchant_order_id: order.id.slice(0, 50),
+        delivery_type: 1,
+        product_type: 1,
+        recipient_phone: phone,
+        recipient_name: name.slice(0, 99),
+        recipient_address: address.slice(0, 200),
+        special_instruction: "Placed from web store",
+        product_description: items.map((item) => item.name).filter(Boolean).join(", ").slice(0, 255) || "Parcel",
+        item_weight: Math.min(25000, Math.max(1, Math.round(Number(c.defaultWeightGrams) || 500))),
+        item_quantity: quantity,
+        collectable_amount: order.paymentStatus === "UNPAID" ? Math.min(100000, Math.round(Number(order.totalAmount))) : 0,
+        is_closed_box: Boolean(c.isClosedBox),
+      },
+    });
+    const data = (body.data ?? {}) as { order?: { consignment_id?: string; delivery_fee?: number; cod_fee?: number } };
+    const consignmentId = typeof data.order?.consignment_id === "string" ? data.order.consignment_id : "";
+    if (!response.ok || body.error === true || !consignmentId) return res.status(502).json({ error: carrybeeErrorMessage(body, response.status) });
+    const updated = await prisma.order.update({
+      where: { id: order.id, deletedAt: null },
+      data: {
+        status: "IN_COURIER",
+        courierName: "CarryBee",
+        courierTrackingId: consignmentId,
+        shippingDetails: { ...sd, carrybeeConsignmentId: consignmentId, carrybeeStatus: "created", carrybeeDeliveryFee: data.order?.delivery_fee, carrybeeCodFee: data.order?.cod_fee, carrybeeMode: mode, carrybeeSyncedAt: new Date().toISOString() } as Prisma.InputJsonValue,
+      },
+    });
+    await prisma.orderStatusHistory.create({ data: { orderId: order.id, fromStatus: order.status, toStatus: updated.status, paymentStatus: updated.paymentStatus, changedById: req.user?.id } });
+    await recordActivity(req, "COURIER_SEND", "Order", order.id, { status: order.status, courierName: order.courierName, courierTrackingId: order.courierTrackingId }, { status: updated.status, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
+    res.json({ ok: true, consignment_id: consignmentId, order: updated });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "CarryBee connection timed out" : error instanceof Error ? error.message : "Could not reach CarryBee API" });
+  }
+});
+
+app.post("/api/admin/orders/:id/sync-carrybee", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+  const sd = (order.shippingDetails ?? {}) as Record<string, unknown>;
+  const consignmentId = String(sd.carrybeeConsignmentId ?? "");
+  if ((order.courierName ?? "").trim().toLowerCase() !== "carrybee" || !consignmentId)
+    return res.status(400).json({ error: "Order is not sent via CarryBee API" });
+  try {
+    const { response, body } = await carrybeeFetch(`/api/v2/orders/${encodeURIComponent(consignmentId)}/details`);
+    const data = (body.data ?? {}) as { transfer_status?: string; payment_status?: string };
+    if (!response.ok || body.error === true || !data.transfer_status) return res.status(502).json({ error: carrybeeErrorMessage(body, response.status) });
+    const updated = await prisma.order.update({
+      where: { id: order.id, deletedAt: null },
+      data: { shippingDetails: { ...sd, carrybeeStatus: data.transfer_status, carrybeePaymentStatus: data.payment_status, carrybeeSyncedAt: new Date().toISOString() } as Prisma.InputJsonValue },
+    });
+    res.json({ ok: true, order_status: data.transfer_status, carrybeeSyncedAt: (updated.shippingDetails as Record<string, unknown>)?.carrybeeSyncedAt });
+  } catch (error) {
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "CarryBee connection timed out" : error instanceof Error ? error.message : "Could not reach CarryBee API" });
+  }
+});
+
 app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
   const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
   if (!order) return res.status(404).json({ error: "Order not found" });
@@ -2142,11 +2666,11 @@ app.get("/api/admin/steadfast/balance", requireAuth, requireRole("ADMIN", "STAFF
 });
 
 app.post("/api/admin/test-courier", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  const parsed = z.object({ provider: z.enum(["steadfast", "pathao", "redx"]) }).safeParse(req.body);
+  const parsed = z.object({ provider: z.enum(["steadfast", "pathao", "redx", "carrybee"]) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a supported courier" });
   const row = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { courierConfig: true } });
   const encrypted = row?.courierConfig as { encrypted?: string } | null;
-  const config = encrypted?.encrypted ? decrypt<Record<string, { apiKey?: string; secretKey?: string; clientId?: string; clientSecret?: string; clientEmail?: string; password?: string; mode?: string }>>(encrypted.encrypted) : {};
+  const config = encrypted?.encrypted ? decrypt<CourierConfigShape>(encrypted.encrypted) : {};
   const provider = parsed.data.provider;
   try {
     if (provider === "steadfast") {
@@ -2159,20 +2683,27 @@ app.post("/api/admin/test-courier", requireAuth, requireRole("ADMIN"), async (re
     }
     if (provider === "pathao") {
       const p = config?.pathao;
-      if (!p?.clientId || !p?.clientSecret || !p?.clientEmail || !p?.password) return res.status(400).json({ error: "Save Pathao client ID, secret, account email and password first" });
-      const host = p.mode === "live" ? "https://api-hermes.pathao.com" : "https://courier-api-sandbox.pathao.com";
-      const response = await fetch(`${host}/aladdin/api/v1/issue-token`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ client_id: p.clientId, client_secret: p.clientSecret, username: p.clientEmail, password: p.password, grant_type: "password" }), signal: AbortSignal.timeout(10000) });
-      const body = await response.json().catch(() => ({})) as { access_token?: string; message?: string };
-      if (!response.ok || !body.access_token) return res.status(502).json({ error: body.message || `Pathao connection failed (${response.status})` });
-      return res.json({ ok: true, message: "Pathao credentials accepted. No shipment was created." });
+      if (!p?.apiToken) return res.status(400).json({ error: "Save the Pathao API token first (Pathao panel > Developer's API > API V2.0)" });
+      const { stores, mode } = await fetchPathaoStores();
+      if (!stores.length) return res.json({ ok: true, message: `Connected to Pathao ${mode}, but no store found. Create a store in the Pathao merchant panel before sending orders.`, stores });
+      const chosen = stores.find((s) => s.is_default_store) ?? stores[0];
+      return res.json({ ok: true, message: `Connected to Pathao ${mode}. Store: ${chosen.store_name ?? "Store"} (ID ${chosen.store_id})${stores.length > 1 ? `, ${stores.length} stores total` : ""}. No shipment was created.`, stores });
     }
-    const key = config?.redx?.apiKey;
-    if (!key) return res.status(400).json({ error: "Save the RedX API access token first" });
-    const response = await fetch("https://openapi.redx.com.bd/v1.0.0-beta/areas?district_name=Dhaka", { headers: { "API-ACCESS-TOKEN": `Bearer ${key}`, Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
-    if (!response.ok) return res.status(502).json({ error: `RedX connection failed (${response.status})` });
-    return res.json({ ok: true, message: "RedX API connection succeeded." });
+    if (provider === "redx") {
+      if (!config?.redx?.apiKey) return res.status(400).json({ error: "Save the RedX API access token first (RedX panel > Developer APIs)" });
+      const { stores, mode } = await fetchRedxPickupStores();
+      if (!stores.length) return res.json({ ok: true, message: `Connected to RedX ${mode}, but no pickup store found. Create a pickup store in the RedX merchant panel before sending orders.`, stores });
+      return res.json({ ok: true, message: `Connected to RedX ${mode}. Pickup store: ${stores[0].name ?? "Store"} (ID ${stores[0].id})${stores.length > 1 ? `, ${stores.length} pickup stores total` : ""}. No parcel was created.`, stores });
+    }
+    if (provider === "carrybee") {
+    if (!config?.carrybee?.clientId || !config?.carrybee?.clientSecret || !config?.carrybee?.clientContext) return res.status(400).json({ error: "Save the CarryBee Client ID, Client Secret and Client Context first (CarryBee panel > Developer > API Credentials)" });
+    const { stores, mode } = await fetchCarrybeeStores();
+    if (!stores.length) return res.json({ ok: true, message: `Connected to CarryBee ${mode}, but no pickup store found. Create a store in the CarryBee merchant panel before sending orders.`, stores });
+    const chosen = stores.find((s) => s.is_default_pickup_store) ?? stores[0];
+      return res.json({ ok: true, message: `Connected to CarryBee ${mode}. Store: ${chosen.name ?? "Store"} (ID ${chosen.id})${stores.length > 1 ? `, ${stores.length} stores total` : ""}. No shipment was created.`, stores });
+    }
   } catch (error) {
-    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Courier connection timed out" : "Could not reach courier API" });
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Courier connection timed out" : error instanceof Error && error.message ? error.message : "Could not reach courier API" });
   }
 });
 
@@ -2771,6 +3302,8 @@ const SECRET_KEYS = new Set([
   "secretAccessKey",
   "privateKey",
   "refreshToken",
+  "apiToken",
+  "clientContext",
 ]);
 
 /** Recursively replace secret string values with a mask for browser responses. */
@@ -3079,8 +3612,9 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
       courierConfig: z
         .object({
           steadfast: z.object({ enabled: z.boolean(), apiKey: z.string().optional(), secretKey: z.string().optional() }).optional(),
-          pathao: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), clientId: z.string().optional(), clientSecret: z.string().optional(), clientEmail: z.string().email().optional(), password: z.string().optional() }).optional(),
-          redx: z.object({ enabled: z.boolean(), apiKey: z.string().optional() }).optional(),
+          pathao: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), apiToken: z.string().trim().max(500).optional(), refreshToken: z.string().trim().max(500).optional(), storeId: z.number().int().positive().optional(), defaultWeightKg: z.number().min(0.5).max(10).optional(), clientId: z.string().optional(), clientSecret: z.string().optional(), clientEmail: z.string().email().optional(), password: z.string().optional() }).optional(),
+          redx: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), apiKey: z.string().trim().max(2000).optional(), pickupStoreId: z.number().int().positive().optional(), defaultWeightGrams: z.number().int().min(1).max(100000).optional(), isClosedBox: z.boolean().optional() }).optional(),
+          carrybee: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), clientId: z.string().trim().max(200).optional(), clientSecret: z.string().trim().max(500).optional(), clientContext: z.string().trim().max(500).optional(), storeId: z.string().trim().max(100).optional(), defaultWeightGrams: z.number().int().min(1).max(25000).optional(), isClosedBox: z.boolean().optional() }).optional(),
         })
         .optional(),
       storageConfig: z
@@ -3222,7 +3756,7 @@ app.get("/api/admin/config/reveal/:scope/:field", requireAuth, requireRole("ADMI
   const allow: Record<string, string[]> = {
     payments: ["bkash.appKey", "bkash.appSecret", "bkash.username", "bkash.password", "nagad.privateKey", "sslcommerz.storePassword"],
     email: ["pass"],
-    courier: ["steadfast.apiKey", "steadfast.secretKey", "pathao.clientSecret", "pathao.password", "redx.apiKey"],
+    courier: ["steadfast.apiKey", "steadfast.secretKey", "pathao.apiToken", "pathao.refreshToken", "pathao.clientSecret", "pathao.password", "redx.apiKey", "carrybee.clientSecret", "carrybee.clientContext"],
     storage: ["secretAccessKey"],
   };
   const scope = String(req.params.scope);

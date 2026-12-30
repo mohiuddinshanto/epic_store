@@ -8,6 +8,7 @@ import { SiteHeader } from "../components/site-header";
 import { StoreChatWidget } from "../components/store-chat-widget";
 import { StoreTheme } from "../components/store-theme";
 import { OrderSourceTracker } from "../components/order-source-tracker";
+import { MicroInteractions } from "../components/micro-interactions";
 import { internalApiUrl } from "../lib/internal-api";
 import "./globals.css";
 
@@ -93,6 +94,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body style={style}>
         <Toaster position="top-center" toastOptions={{ duration: 3000, style: { borderRadius: '12px', background: '#0f172a', color: '#fff' } }} />
         <StoreTheme />
+        <MicroInteractions />
         <OrderSourceTracker />
         <SiteHeader />
         {children}

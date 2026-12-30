@@ -2863,3 +2863,89 @@ button[color="danger"]:not(:is([data-slot] *)):hover,
   .site-nav .icon-btn { width: 34px; height: 34px; }
   .site-nav .menu-toggle { width: 36px; height: 36px; }
 }
+
+/* ===== Micro-interactions ===== */
+/* 1. Search Expand */
+.search, .store-global-search { transition: width .35s cubic-bezier(.22,1,.36,1), box-shadow .25s ease, border-color .25s ease; }
+@media (min-width: 769px) {
+  .store-global-search.desktop { width: 220px; }
+  .store-global-search.desktop.search-expanded { width: 320px; }
+  .site-nav .search { width: 200px; }
+  .site-nav .search.search-expanded { width: 300px; }
+}
+.search.search-expanded, .store-global-search.search-expanded { box-shadow: 0 8px 24px rgba(79,70,229,.16); }
+
+/* 2. Skeleton Handoff: shimmer skeletons, content fades up in their place */
+@keyframes epic-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skeleton-shimmer {
+  background: linear-gradient(100deg, #e2e8f0 40%, #f8fafc 50%, #e2e8f0 60%);
+  background-size: 200% 100%;
+  animation: epic-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes epic-content-in { from { opacity: 0; transform: translateY(10px) scale(.995); } to { opacity: 1; transform: none; } }
+.epic-content-in { animation: epic-content-in .45s cubic-bezier(.22,1,.36,1) both; }
+
+/* 3. Tab Pill Glide */
+[role="tablist"] [data-slot="cursor"] { transition: transform .38s cubic-bezier(.22,1,.36,1), width .38s cubic-bezier(.22,1,.36,1) !important; }
+[role="tab"] { transition: color .25s ease, transform .25s ease; }
+[role="tab"]:active { transform: scale(.96); }
+.store-bottom-nav a, .store-bottom-nav button { transition: color .25s ease, transform .3s cubic-bezier(.22,1,.36,1); }
+.store-bottom-nav a[aria-current="page"], .store-bottom-nav .active { transform: translateY(-2px); }
+
+/* 4. Toggle Squash */
+[data-slot="switch"] { transition: transform .18s cubic-bezier(.34,1.56,.64,1); }
+[data-slot="switch"]:active { transform: scaleX(1.12) scaleY(.88); }
+[data-slot="switch"] [data-slot="thumb"] { transition: transform .3s cubic-bezier(.34,1.56,.64,1), width .2s ease !important; }
+[data-slot="switch"]:active [data-slot="thumb"] { width: 1.35rem; }
+
+/* 5. Origin-Aware Menu */
+@keyframes epic-menu-in { from { opacity: 0; transform: scale(.95) translateY(-4px); } to { opacity: 1; transform: none; } }
+[data-slot="popover"], [role="menu"], [data-slot="listbox"] {
+  transform-origin: top center;
+  animation: epic-menu-in .22s cubic-bezier(.22,1,.36,1) both;
+}
+
+/* 6. Magnetic Button */
+[data-magnetic] { transition: transform .25s cubic-bezier(.22,1,.36,1); will-change: transform; }
+
+/* 7. Button to Progress */
+.btn-progress { position: relative; overflow: hidden; }
+.btn-progress::after {
+  content: ""; position: absolute; inset: 0; width: 0;
+  background: linear-gradient(90deg, rgba(255,255,255,.08), rgba(255,255,255,.35), rgba(255,255,255,.08));
+  opacity: 0; pointer-events: none;
+}
+.btn-progress[data-loading="true"]::after, .btn-progress[aria-busy="true"]::after {
+  opacity: 1; animation: epic-btn-progress 1.1s ease-in-out infinite;
+}
+@keyframes epic-btn-progress { 0% { width: 0; } 55% { width: 72%; } 100% { width: 96%; } }
+
+/* 8. Velocity Tilt */
+[data-tilt] { transition: transform .18s ease-out, box-shadow .25s ease; transform-style: preserve-3d; will-change: transform; }
+
+/* 9. Hold to Confirm (admin block button) */
+.hold-confirm { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; }
+
+/* 10. Liquid Heart */
+.liquid-heart { position: relative; transition: transform .25s cubic-bezier(.34,1.56,.64,1), color .2s ease; }
+.liquid-heart:active { transform: scale(.82); }
+.liquid-heart svg { transition: fill .3s ease, transform .35s cubic-bezier(.34,1.8,.64,1); }
+.liquid-heart[data-active="true"] svg { animation: epic-liquid-heart .55s cubic-bezier(.34,1.8,.64,1) both; }
+.liquid-heart[data-active="true"]::after {
+  content: ""; position: absolute; inset: 2px; border-radius: 999px;
+  border: 2px solid rgba(239,68,68,.55); animation: epic-heart-ring .55s ease-out both; pointer-events: none;
+}
+@keyframes epic-liquid-heart {
+  0% { transform: scale(.6) translateY(3px); }
+  45% { transform: scale(1.35) translateY(-2px); }
+  70% { transform: scale(.92); }
+  100% { transform: scale(1); }
+}
+@keyframes epic-heart-ring { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(1.5); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer, .epic-content-in, [data-slot="popover"], [role="menu"],
+  .liquid-heart[data-active="true"] svg, .liquid-heart[data-active="true"]::after,
+  .btn-progress[data-loading="true"]::after { animation: none !important; }
+  [data-magnetic], [data-tilt], .search, .store-global-search { transition: none !important; }
+}

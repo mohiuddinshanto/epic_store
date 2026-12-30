@@ -1421,8 +1421,8 @@ export function MiniProductCard({
   const hasSale = Boolean(p.salePrice && Number(p.salePrice) < Number(p.price));
   const discountPercent = hasSale ? Math.round(((Number(p.price) - Number(p.salePrice)) / Number(p.price)) * 100) : 0;
   return (
-    <article
-      className={`group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition-transform duration-200 hover:-translate-y-1 hover:border-primary/40 hover:shadow-md ${
+    <article data-tilt
+      className={`group epic-content-in overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm hover:border-primary/40 hover:shadow-md ${
         fill ? "w-full h-full" : "min-w-[240px] max-w-[260px] snap-start sm:min-w-[270px]"
       }`}
     >
@@ -1442,7 +1442,8 @@ export function MiniProductCard({
         <button
           onClick={(e) => onWishlist(p.id, e)}
           aria-label="Wishlist"
-          className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full border border-white/60 bg-white/85 text-slate-500 backdrop-blur-md transition-colors hover:text-rose-500"
+          data-active={wishlisted ? "true" : "false"}
+          className="liquid-heart absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full border border-white/60 bg-white/85 text-slate-500 backdrop-blur-md transition-colors hover:text-rose-500"
           style={{ color: wishlisted ? "#ef4444" : "inherit" }}
         >
           <FiHeart size={16} fill={wishlisted ? "#ef4444" : "none"} />
@@ -1469,6 +1470,7 @@ export function MiniProductCard({
             {p.category.name}
           </span>
           <button
+            data-magnetic
             onClick={allowAddToCart ? onAdd : buyNow}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-transform active:scale-[0.98] max-sm:w-full max-sm:justify-center ${
               allowAddToCart

@@ -111,8 +111,9 @@ type Config = {
   };
   courierConfig?: {
     steadfast?: { enabled: boolean; apiKey?: string; secretKey?: string };
-    pathao?: { enabled: boolean; mode?: "sandbox" | "live"; clientId?: string; clientSecret?: string; clientEmail?: string; password?: string };
-    redx?: { enabled: boolean; apiKey?: string };
+    pathao?: { enabled: boolean; mode?: "sandbox" | "live"; apiToken?: string; refreshToken?: string; storeId?: number; defaultWeightKg?: number };
+    redx?: { enabled: boolean; mode?: "sandbox" | "live"; apiKey?: string; pickupStoreId?: number; defaultWeightGrams?: number; isClosedBox?: boolean };
+    carrybee?: { enabled: boolean; mode?: "sandbox" | "live"; clientId?: string; clientSecret?: string; clientContext?: string; storeId?: string; defaultWeightGrams?: number; isClosedBox?: boolean };
   };
   aiConfig?: { provider: string; apiKey: string; systemPromptOverride?: string };
   emailConfigured: boolean;
@@ -261,7 +262,7 @@ type Order = {
   createdAt: string;
   paymentStatus: string;
   customerId: string | null;
-  shippingDetails: { name?: string; phone?: string; email?: string; address?: string; district?: string; division?: string; shippingOptionName?: string; sfStatus?: string; sfSyncedAt?: string; sfConsignmentId?: string; sfTrackingCode?: string; _source?: OrderSourceSnapshot } | null;
+  shippingDetails: { name?: string; phone?: string; email?: string; address?: string; district?: string; division?: string; shippingOptionName?: string; sfStatus?: string; sfSyncedAt?: string; sfConsignmentId?: string; sfTrackingCode?: string; pathaoStatus?: string; pathaoStatusSlug?: string; pathaoSyncedAt?: string; pathaoConsignmentId?: string; redxStatus?: string; redxSyncedAt?: string; redxTrackingId?: string; carrybeeStatus?: string; carrybeeSyncedAt?: string; carrybeeConsignmentId?: string; _source?: OrderSourceSnapshot } | null;
   orderItems?: { name: string; qty: number; price: number; sku?: string }[];
   subtotal?: string;
   shippingCharge?: string;
@@ -269,6 +270,8 @@ type Order = {
   coupon?: { code: string } | null;
   courierName?: string;
   courierTrackingId?: string;
+  ipAddress?: string;
+  customerPhone?: string | null;
   duplicateCount?: number;
   riskCount?: number;
   followUpAt?: string | null;
@@ -811,7 +814,7 @@ function SetupChecklist({ config, compact, trackingRevision }: { config: Config;
     return () => { active = false; };
   }, [trackingRevision]);
   const couriers = config.courierConfig ?? {};
-  const courierReady = Boolean((couriers.steadfast?.enabled && couriers.steadfast.apiKey && couriers.steadfast.secretKey) || (couriers.pathao?.enabled && couriers.pathao.clientId && couriers.pathao.clientSecret) || (couriers.redx?.enabled && couriers.redx.apiKey));
+  const courierReady = Boolean((couriers.steadfast?.enabled && couriers.steadfast.apiKey && couriers.steadfast.secretKey) || (couriers.pathao?.enabled && couriers.pathao.apiToken) || (couriers.redx?.enabled && couriers.redx.apiKey) || (couriers.carrybee?.enabled && couriers.carrybee.clientId && couriers.carrybee.clientSecret && couriers.carrybee.clientContext));
   const paymentReady = config.featureFlags.cod || Boolean(config.paymentConfig?.bkash?.enabled || config.paymentConfig?.nagad?.enabled || config.paymentConfig?.sslcommerz?.enabled);
   const shippingReady = Boolean(config.shippingConfig?.options?.some((o) => o.name?.trim() && Number(o.charge) >= 0));
   const essentials = [["Payment method or COD", paymentReady], ["Shipping charges set", shippingReady], ["Courier enabled with keys", courierReady]] as const;
@@ -828,7 +831,11 @@ function SetupChecklist({ config, compact, trackingRevision }: { config: Config;
 }
 
 function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange, onNavigate, onOpenOrder }: { token: string; config: Config; trackingRevision: number; onPendingReviewsChange: (count: number) => void; onNavigate: (section: Section) => void; onOpenOrder: (orderId: string) => void }) {
-  const [data, setData] = useState<{ products: number; recentOrders: Order[]; customers: number; pendingReviews: number; lowStock: { id: string; name: string; stock: number }[]; statusCounts: Record<string, number>; payment: Record<string, { count: number; amount: number }>; totalOrders: number; allTimeStatusCounts: Record<string, { count: number; amount: number }>; pendingRevenue: { count: number; amount: number }; selectedStatusAmounts: Record<string, number>; selectedDateTotal: { count: number; amount: number; average: number }; totalOrderAmount: number; averageOrderValue: number; today: { count: number; gross: number }; yesterday: { count: number; gross: number; amount?: number }; pending: { count: number; amount: number }; codOutstanding: { count: number; amount: number }; selectedDate: string; selectedOrders: Order[]; priorDayOrders: Order[]; priorDayAmount: number; selectedCheckouts: { sessionId: string; name?: string | null; phone?: string | null; email?: string | null; address?: string | null; items: { name: string; qty: number; price: number }[]; total: string; updatedAt: string }[]; selectedStatusCounts: Record<string, number | { count: number; amount: number }>; yesterdayNonCancelled: number; paidOrders: { count: number; amount: number }; allCancelled?: { count: number; amount: number }; incompleteCheckout?: { count: number; amount: number }; todayTodo?: Record<string, { count: number; amount: number }>; alerts: { oldPending: Order[]; deliveredUnpaid: Order[]; confirmedUnsent: Order[] }; salesTrend: { day: string; paid: number; gross: number }[]; hotProducts: [string, number][]; repeatCustomers: { name: string; count: number }[] } | null>(null);
+  const [courierSectionOpen, setCourierSectionOpen] = useState(() => { try { return localStorage.getItem("epic-overview-couriers-open") !== "0"; } catch { return true; } });
+  const [collapsedCouriers, setCollapsedCouriers] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem("epic-overview-courier-collapsed") || "{}") as Record<string, boolean>; } catch { return {}; } });
+  const toggleCourierSection = () => setCourierSectionOpen((open) => { try { localStorage.setItem("epic-overview-couriers-open", open ? "0" : "1"); } catch { /* ignore */ } return !open; });
+  const toggleCourierCard = (key: string) => setCollapsedCouriers((prev) => { const next = { ...prev, [key]: !prev[key] }; try { localStorage.setItem("epic-overview-courier-collapsed", JSON.stringify(next)); } catch { /* ignore */ } return next; });
+  const [data, setData] = useState<{ products: number; recentOrders: Order[]; customers: number; pendingReviews: number; lowStock: { id: string; name: string; stock: number }[]; statusCounts: Record<string, number>; payment: Record<string, { count: number; amount: number }>; totalOrders: number; allTimeStatusCounts: Record<string, { count: number; amount: number }>; pendingRevenue: { count: number; amount: number }; selectedStatusAmounts: Record<string, number>; selectedDateTotal: { count: number; amount: number; average: number }; totalOrderAmount: number; averageOrderValue: number; today: { count: number; gross: number }; yesterday: { count: number; gross: number; amount?: number }; pending: { count: number; amount: number }; codOutstanding: { count: number; amount: number }; selectedDate: string; selectedOrders: Order[]; priorDayOrders: Order[]; priorDayAmount: number; selectedCheckouts: { sessionId: string; name?: string | null; phone?: string | null; email?: string | null; address?: string | null; items: { name: string; qty: number; price: number }[]; total: string; updatedAt: string }[]; selectedStatusCounts: Record<string, number | { count: number; amount: number }>; yesterdayNonCancelled: number; paidOrders: { count: number; amount: number }; allCancelled?: { count: number; amount: number }; incompleteCheckout?: { count: number; amount: number }; todayTodo?: Record<string, { count: number; amount: number }>; alerts: { oldPending: Order[]; deliveredUnpaid: Order[]; confirmedUnsent: Order[] }; courierStats?: { key: string; name: string; total: number; pending: number; delivered: number; partialDelivered: number; holdReview: number; cancelledReturned: number; other: number; paid: number; totalAmount: number; pendingAmount: number; deliveredAmount: number; paidAmount: number }[]; salesTrend: { day: string; paid: number; gross: number }[]; hotProducts: [string, number][]; repeatCustomers: { name: string; count: number }[] } | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [insightsData, setInsightsData] = useState<{ hotProducts: [string, number][]; repeatCustomers: { name: string; count: number }[] } | null>(null);
   const [dashboardError, setDashboardError] = useState(false);
@@ -964,6 +971,17 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
     { key: "PRODUCTS", label: "Products", count: data?.products ?? 0, amount: null, icon: <FiBox size={20} />, tone: "text-primary bg-primary/10" },
   ];
   const dashboardCards = [...dailyCards, ...allTimeCards];
+  const enabledCouriers = [
+    { key: "steadfast", name: "Steadfast", enabled: Boolean(config.courierConfig?.steadfast?.enabled) },
+    { key: "pathao", name: "Pathao", enabled: Boolean(config.courierConfig?.pathao?.enabled) },
+    { key: "redx", name: "RedX", enabled: Boolean(config.courierConfig?.redx?.enabled) },
+    { key: "carrybee", name: "CarryBee", enabled: Boolean(config.courierConfig?.carrybee?.enabled) },
+  ].filter((courier) => courier.enabled);
+  const courierStatByKey = new Map((data?.courierStats ?? []).map((stat) => [stat.key, stat]));
+  const overviewCouriers = [
+    ...enabledCouriers.map((courier) => courierStatByKey.get(courier.key) ?? { key: courier.key, name: courier.name, total: 0, pending: 0, delivered: 0, partialDelivered: 0, holdReview: 0, cancelledReturned: 0, other: 0, paid: 0, totalAmount: 0, pendingAmount: 0, deliveredAmount: 0, paidAmount: 0 }),
+    ...(data?.courierStats ?? []).filter((stat) => !enabledCouriers.some((courier) => courier.key === stat.key)),
+  ];
   const activeCard = dashboardCards.find((card) => card.key === activeMetric);
   const metricOrders = listData?.items ?? [];
   const openSummaryList = (card: SummaryCard, trigger: HTMLButtonElement) => {
@@ -995,6 +1013,60 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
       <section aria-labelledby="all-time-stats-heading" className="order-2 space-y-3">
         <div><h3 id="all-time-stats-heading" className="text-lg font-bold text-gray-900 dark:text-white">All-Time Stats</h3><p className="text-sm text-slate-500 dark:text-slate-400">Lifetime order, payment, and product totals.</p></div>
         {renderSummaryCards(allTimeCards, "lifetime")}
+      </section>
+      <section aria-labelledby="courier-stats-heading" className="order-2 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div><h3 id="courier-stats-heading" className="text-lg font-bold text-gray-900 dark:text-white">Courier Parcels</h3><p className="text-sm text-slate-500 dark:text-slate-400">Parcel status for each courier you have added.</p></div>
+          <button type="button" onClick={toggleCourierSection} aria-expanded={courierSectionOpen} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5">
+            {courierSectionOpen ? "Hide" : `Show (${overviewCouriers.length})`}
+            <FiChevronDown size={16} className={`transition-transform duration-300 ${courierSectionOpen ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+        {!courierSectionOpen ? null : dashboardLoading && !data ? (
+          <div aria-label="Loading Courier Parcels" className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"><div className="min-h-[220px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/8" /></div>
+        ) : overviewCouriers.length ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {overviewCouriers.map((courier) => (
+              <article key={courier.key} className="min-w-0 self-start rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/8 dark:bg-[#151522]">
+                <button type="button" onClick={() => toggleCourierCard(courier.key)} aria-expanded={!collapsedCouriers[courier.key]} className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 text-left">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"><FiTruck size={17} aria-hidden="true" /></span>
+                    <span className="min-w-0"><span className="block truncate font-bold text-gray-900 dark:text-white">{courier.name}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{courier.total.toLocaleString()} parcels sent{collapsedCouriers[courier.key] ? ` · ${courier.pending.toLocaleString()} pending · ${courier.delivered.toLocaleString()} clear` : ""}</span></span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="text-right"><span className="block font-bold text-gray-900 dark:text-white">{money(courier.totalAmount)}</span><span className="block text-[11px] text-slate-500 dark:text-slate-400">total value</span></span>
+                    <FiChevronDown size={16} className={`text-slate-400 transition-transform duration-300 ${collapsedCouriers[courier.key] ? "" : "rotate-180"}`} />
+                  </span>
+                </button>
+                {!collapsedCouriers[courier.key] && <>
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {[
+                    { label: "Pending", value: courier.pending, amount: courier.pendingAmount, tone: "text-sky-700 dark:text-sky-300" },
+                    { label: "Delivered / Clear", value: courier.delivered, amount: courier.deliveredAmount, tone: "text-emerald-700 dark:text-emerald-300" },
+                    { label: "Paid", value: courier.paid, amount: courier.paidAmount, tone: "text-emerald-700 dark:text-emerald-300" },
+                    { label: "Hold / Review", value: courier.holdReview, amount: null, tone: "text-amber-700 dark:text-amber-300" },
+                    { label: "Partial", value: courier.partialDelivered, amount: null, tone: "text-teal-700 dark:text-teal-300" },
+                    { label: "Cancelled / Returned", value: courier.cancelledReturned, amount: null, tone: "text-rose-700 dark:text-rose-300" },
+                  ].map((stat) => (
+                    <div key={stat.label} className="min-w-0 rounded-xl bg-slate-50 p-2.5 dark:bg-white/5">
+                      <p className="text-[11px] font-semibold leading-tight text-slate-500 dark:text-slate-400">{stat.label}</p>
+                      <p className={`mt-1 text-xl font-bold leading-none ${stat.tone}`}>{stat.value.toLocaleString()}</p>
+                      {stat.amount !== null && <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">{money(stat.amount)}</p>}
+                    </div>
+                  ))}
+                </div>
+                {courier.other > 0 && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Other / not synced: <b className="text-gray-700 dark:text-slate-200">{courier.other.toLocaleString()}</b></p>}
+                {courier.total === 0 && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">No parcels sent with this courier yet.</p>}
+                </>}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/8 dark:bg-[#151522]">
+            <p className="text-sm text-slate-600 dark:text-slate-300">No courier added yet. Add a courier and its parcel totals will show here.</p>
+            <Button size="sm" className="min-h-11" color="primary" onPress={() => onNavigate("delivery")}>Add courier</Button>
+          </div>
+        )}
       </section>
       <section aria-labelledby="date-range-heading" className="order-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/8 dark:bg-[#151522]">
         <div className="min-w-0"><h3 id="date-range-heading" className="font-bold text-gray-900 dark:text-white">Date filter</h3><p className="text-sm text-slate-600 dark:text-slate-300">Filters Recent Orders and Sales trend. Orders in range: {data?.selectedDateTotal.count ?? 0} | {money(data?.selectedDateTotal.amount ?? 0)}</p></div>
@@ -3358,6 +3430,46 @@ function OrderSourceBadge({ order, treatFacebookAsPaid }: { order: Order; treatF
   return <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">{source}{medium === "Paid" && <span className="rounded bg-violet-600 px-1 text-[9px] text-white">Ad</span>}</span>;
 }
 
+
+function HoldToConfirmButton({ label, holdLabel, onConfirm, disabled }: { label: string; holdLabel?: string; onConfirm: () => void; disabled?: boolean }) {
+  const [progress, setProgress] = useState(0);
+  const rafRef = useRef<number | null>(null);
+  const startRef = useRef(0);
+  const HOLD_MS = 1200;
+  function stop() {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    setProgress(0);
+  }
+  function start() {
+    if (disabled) return;
+    startRef.current = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - startRef.current) / HOLD_MS);
+      setProgress(p);
+      if (p >= 1) { stop(); onConfirm(); return; }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onPointerDown={start}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      className="relative min-h-11 w-full select-none overflow-hidden rounded-xl bg-rose-600 px-4 text-sm font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
+      style={{ touchAction: "none" }}
+    >
+      <span className="absolute inset-y-0 left-0 bg-rose-800/70" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
+      <span className="relative">{progress > 0 ? (holdLabel ?? "Keep holding…") : label}</span>
+    </button>
+  );
+}
+
 function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focusIncompleteCheckouts, initialOrderId, onInitialOrderOpened, language }: { token: string; config: Config; isAdmin: boolean; canViewIncompleteCheckouts: boolean; focusIncompleteCheckouts: boolean; initialOrderId?: string | null; onInitialOrderOpened?: () => void; language: "en" | "bn" }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [totalOrders, setTotalOrders] = useState(0);
@@ -3395,11 +3507,42 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
   const [sfBalVisible, setSfBalVisible] = useState(false);
   const [loadingBal, setLoadingBal] = useState(false);
   const [detail, setDetail] = useState<Order | null>(null);
+  const [customerBlocks, setCustomerBlocks] = useState<{ id: string; phone: string | null; ip: string | null; reason: string | null; customer_name: string | null; created_at: string }[]>([]);
+  const [blockPhoneOpt, setBlockPhoneOpt] = useState(true);
+  const [blockIpOpt, setBlockIpOpt] = useState(true);
+  const [blockReason, setBlockReason] = useState("");
+  const [blocking, setBlocking] = useState(false);
   const [followUpDraft, setFollowUpDraft] = useState("");
   const [statusHistory, setStatusHistory] = useState<{ id: string; fromStatus: string | null; toStatus: string; paymentStatus: string; createdAt: string; legacy?: boolean }[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [bulkStatus, setBulkStatus] = useState("");
   const [bulkCourier, setBulkCourier] = useState("");
+
+  const loadBlocks = async () => {
+    try {
+      const res = await api("/api/admin/customer-blocks", token);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) setCustomerBlocks(data.blocks ?? []);
+    } catch { /* block list is optional */ }
+  };
+  useEffect(() => { void loadBlocks(); }, []);
+  async function blockCustomer(order: Order) {
+    setBlocking(true);
+    try {
+      const res = await api(`/api/admin/orders/${order.id}/block-customer`, token, { method: "POST", body: JSON.stringify({ blockPhone: blockPhoneOpt, blockIp: blockIpOpt, reason: blockReason.trim() || undefined }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`Blocked${data.blockedPhone ? ` phone ${data.blockedPhone}` : ""}${data.blockedIp ? ` IP ${data.blockedIp}` : ""}. They cannot order again.`);
+        setBlockReason("");
+        void loadBlocks();
+      } else toast.error(data.error || "Could not block customer");
+    } finally { setBlocking(false); }
+  }
+  async function unblockCustomer(id: string) {
+    const res = await api(`/api/admin/customer-blocks/${id}`, token, { method: "DELETE" });
+    if (res.ok) { toast.success("Unblocked"); void loadBlocks(); }
+    else toast.error("Could not unblock");
+  }
 
   const getDateRange = () => {
     const now = new Date();
@@ -3535,11 +3678,12 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
     else toast.error("Could not restore order");
   }
 
-  const courierPrefix: Record<string, string> = { steadfast: "ST", pathao: "PT", redx: "RX" };
+  const courierPrefix: Record<string, string> = { steadfast: "ST", pathao: "PT", redx: "RX", carrybee: "CB" };
   const couriers = [
     { key: "steadfast", label: "Steadfast", enabled: Boolean(config.courierConfig?.steadfast?.enabled) },
     { key: "pathao", label: "Pathao", enabled: Boolean(config.courierConfig?.pathao?.enabled) },
     { key: "redx", label: "RedX", enabled: Boolean(config.courierConfig?.redx?.enabled) },
+    { key: "carrybee", label: "CarryBee", enabled: Boolean(config.courierConfig?.carrybee?.enabled) },
   ].filter((c) => c.enabled);
 
   const courierStats = couriers.map((c) => {
@@ -3563,6 +3707,33 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
         toast.success(`#${o.id.slice(0, 6)} sent via Steadfast ${data.consignment?.tracking_code ?? ""}`);
         if (refresh) load();
       } else toast.error(`#${o.id.slice(0, 6)}: ${data.error || "Steadfast send failed"}`);
+      return res.ok;
+    }
+    if (key === "pathao") {
+      const res = await api(`/api/admin/orders/${o.id}/send-pathao`, token, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; consignment?: { consignment_id?: string } };
+      if (res.ok) {
+        toast.success(`#${o.id.slice(0, 6)} sent via Pathao ${data.consignment?.consignment_id ?? ""}`);
+        if (refresh) load();
+      } else toast.error(`#${o.id.slice(0, 6)}: ${data.error || "Pathao send failed"}`);
+      return res.ok;
+    }
+    if (key === "redx") {
+      const res = await api(`/api/admin/orders/${o.id}/send-redx`, token, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; tracking_id?: string };
+      if (res.ok) {
+        toast.success(`#${o.id.slice(0, 6)} sent via RedX ${data.tracking_id ?? ""}`);
+        if (refresh) load();
+      } else toast.error(`#${o.id.slice(0, 6)}: ${data.error || "RedX send failed"}`);
+      return res.ok;
+    }
+    if (key === "carrybee") {
+      const res = await api(`/api/admin/orders/${o.id}/send-carrybee`, token, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; consignment_id?: string };
+      if (res.ok) {
+        toast.success(`#${o.id.slice(0, 6)} sent via CarryBee ${data.consignment_id ?? ""}`);
+        if (refresh) load();
+      } else toast.error(`#${o.id.slice(0, 6)}: ${data.error || "CarryBee send failed"}`);
       return res.ok;
     }
     const tracking = o.courierTrackingId || `${courierPrefix[c.key] ?? "PC"}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
@@ -3634,6 +3805,15 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
     pending: "Pending",
   };
   const courierStatusForOrder = (o: Order) => {
+    if (o.courierName?.toLowerCase() === "carrybee") {
+      return o.shippingDetails?.carrybeeStatus ? o.shippingDetails.carrybeeStatus.replaceAll("-", " ").replaceAll("_", " ") : "Not synced";
+    }
+    if (o.courierName?.toLowerCase() === "redx") {
+      return o.shippingDetails?.redxStatus ? o.shippingDetails.redxStatus.replaceAll("-", " ") : "Not synced";
+    }
+    if (o.courierName?.toLowerCase() === "pathao") {
+      return o.shippingDetails?.pathaoStatus ?? (o.shippingDetails?.pathaoStatusSlug ? (sfStatusLabel[o.shippingDetails.pathaoStatusSlug] ?? o.shippingDetails.pathaoStatusSlug.replaceAll("_", " ")) : "Not synced");
+    }
     const raw = o.shippingDetails?.sfStatus?.trim().toLowerCase();
     // Steadfast can keep a stale "unknown" after a consignment is removed; retain the store order's status.
     if (raw === "unknown") return `Not found in Steadfast - ${STATUS_LABEL[o.status] ?? o.status}`;
@@ -3654,13 +3834,16 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
     if (st) sfAgg[st] = (sfAgg[st] ?? 0) + 1;
   });
 
-  async function syncSteadfast(o: Order) {
+  async function syncCourier(o: Order) {
     setSyncing(o.id);
     try {
-      const res = await api(`/api/admin/orders/${o.id}/sync-steadfast`, token, { method: "POST" });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; delivery_status?: string };
+      const courierKey = o.courierName?.toLowerCase();
+      const syncPath = courierKey === "pathao" ? "sync-pathao" : courierKey === "redx" ? "sync-redx" : courierKey === "carrybee" ? "sync-carrybee" : "sync-steadfast";
+      const res = await api(`/api/admin/orders/${o.id}/${syncPath}`, token, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; delivery_status?: string; order_status?: string };
       if (res.ok) {
-        toast.success(`Status: ${sfStatusLabel[data.delivery_status ?? ""] ?? data.delivery_status}`);
+        const status = data.order_status ?? data.delivery_status ?? "";
+        toast.success(`Status: ${sfStatusLabel[status] ?? status}`);
         load();
       } else toast.error(data.error || "Sync ব্যর্থ হয়েছে");
     } finally {
@@ -3814,6 +3997,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
         <Button size="sm" variant="light" className="min-h-11" onPress={() => setSelectedOrderIds([])}>Clear</Button>
       </div>}
       {canViewIncompleteCheckouts && <div ref={incompleteCheckoutsRef} id="incomplete-checkouts" tabIndex={-1} className="scroll-mt-4 rounded-2xl border border-gray-100 bg-white overflow-hidden dark:border-white/6 dark:bg-white/4"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Incomplete Checkouts</h3><p className="text-xs text-gray-400">{abandonedCount} unfinished checkout sessions</p></div>{abandoned.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{["Last activity","Customer","Contact","Items","Cart total"].map(h=><th key={h} className="text-left p-3 text-xs text-gray-400">{h}</th>)}</tr></thead><tbody>{abandoned.slice(0,20).map(c=><tr key={c.sessionId} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs">{new Date(c.updatedAt).toLocaleString()}</td><td className="p-3 text-xs">{c.name || "Guest"}</td><td className="p-3 text-xs">{c.phone || c.email || "—"}</td><td className="p-3 text-xs">{(c.items || []).map(i=>`${i.name} × ${i.qty}`).join(", ")}</td><td className="p-3 text-xs font-bold">{money(c.total)}</td></tr>)}</tbody></table></div>:<p className="p-4 text-xs text-gray-400">No incomplete checkout sessions recorded. A session appears after a shopper enters checkout details.</p>}</div>}
+      {customerBlocks.length > 0 && <div className="rounded-2xl border border-rose-100 dark:border-rose-500/20 bg-white dark:bg-white/4 overflow-hidden"><div className="px-4 py-3 border-b border-rose-100 dark:border-rose-500/20"><h3 className="font-bold text-sm">Blocked customers ({customerBlocks.length})</h3><p className="text-xs text-gray-400">These phones/IPs cannot place orders on the site</p></div><div className="divide-y divide-gray-50 dark:divide-white/4">{customerBlocks.map((b) => <div key={b.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs"><strong>{b.phone ? `Mobile ${b.phone}` : `IP ${b.ip}`}</strong>{b.customer_name ? <span className="text-gray-500">{b.customer_name}</span> : null}{b.reason ? <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-600">{b.reason}</span> : null}<span className="text-gray-400">{new Date(b.created_at).toLocaleDateString()}</span><Button size="sm" variant="flat" className="ml-auto min-h-11" onPress={() => void unblockCustomer(b.id)}>Unblock</Button></div>)}</div></div>}
       {isAdmin && archivedOrders.length > 0 && <div className="rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 overflow-hidden"><div className="px-4 py-3 border-b border-gray-100 dark:border-white/8"><h3 className="font-bold text-sm">Archived orders</h3><p className="text-xs text-gray-400">Soft deleted and retained in the database - restore to return to active orders</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{archivedOrders.map(o=><tr key={o.id} className="border-t border-gray-100 dark:border-white/6"><td className="p-3 text-xs font-bold text-primary">#{o.id.slice(0,8)}</td><td className="p-3 text-xs">{STATUS_LABEL[o.status] ?? o.status}</td><td className="p-3 text-xs">{o.paymentStatus}</td><td className="p-3 text-xs">{money(o.totalAmount)}</td><td className="p-3 text-xs">{new Date(o.deletedAt).toLocaleString()}</td><td className="p-3 text-right"><Button size="sm" variant="flat" onPress={()=>restoreOrder(o.id)}>Restore</Button></td></tr>)}</tbody></table></div></div>}
 
       <button
@@ -3931,10 +4115,10 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                             <td className="py-2.5 px-4 text-xs text-gray-700 dark:text-slate-300">{o.shippingDetails?.name ?? "Guest"}</td>
                             <td className="py-2.5 px-4 text-xs text-gray-500">{o.courierTrackingId || "—"}</td>
                             <td className="py-2.5 px-4 text-xs text-gray-500">
-                              {o.courierName?.toLowerCase() === "steadfast" ? (
+                              {["steadfast", "pathao", "redx", "carrybee"].includes(o.courierName?.toLowerCase() ?? "") ? (
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${sfStatusStyle[o.shippingDetails?.sfStatus ?? ""] ?? "bg-gray-100 dark:bg-white/8 text-gray-500"}`}>
                                   {courierStatusForOrder(o)}
-                                  <button type="button" onClick={() => syncSteadfast(o)} disabled={syncing === o.id} title="Sync status">
+                                  <button type="button" onClick={() => syncCourier(o)} disabled={syncing === o.id} title="Sync status">
                                     <FiRefreshCw size={10} className={syncing === o.id ? "animate-spin" : ""} />
                                   </button>
                                 </span>
@@ -4006,10 +4190,10 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
     {o.courierTrackingId && (
       <span className="min-w-0 text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/8 text-gray-500 font-mono truncate">{o.courierTrackingId}</span>
     )}
-    {o.courierName?.toLowerCase() === "steadfast" && o.courierTrackingId && (
+    {["steadfast", "pathao", "redx", "carrybee"].includes(o.courierName?.toLowerCase() ?? "") && o.courierTrackingId && (
       <span className={`w-full shrink-0 text-[10px] px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1.5 ${sfStatusStyle[o.shippingDetails?.sfStatus ?? ""] ?? "bg-gray-100 dark:bg-white/8 text-gray-500"}`}>
         {courierStatusForOrder(o)}
-        <button type="button" onClick={() => syncSteadfast(o)} disabled={syncing === o.id} className="ml-auto inline-flex items-center gap-1 hover:underline">
+        <button type="button" onClick={() => syncCourier(o)} disabled={syncing === o.id} className="ml-auto inline-flex items-center gap-1 hover:underline">
           <FiRefreshCw size={10} className={syncing === o.id ? "animate-spin" : ""} /> {syncing === o.id ? "..." : "Sync"}
         </button>
       </span>
@@ -4120,10 +4304,10 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                       <div className="flex flex-col gap-0.5">
                         <span className="text-[10px] font-bold text-indigo-500">{o.courierName}</span>
                         {o.courierTrackingId && <span className="text-xs font-mono text-gray-400">{o.courierTrackingId}</span>}
-                        {o.courierName?.toLowerCase() === "steadfast" && (
+                        {["steadfast", "pathao", "redx", "carrybee"].includes(o.courierName?.toLowerCase() ?? "") && (
                           <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold w-fit ${sfStatusStyle[o.shippingDetails?.sfStatus ?? ""] ?? "bg-gray-100 dark:bg-white/8 text-gray-500"}`}>
                             {courierStatusForOrder(o)}
-                            <button type="button" onClick={() => syncSteadfast(o)} disabled={syncing === o.id} title="Sync status">
+                            <button type="button" onClick={() => syncCourier(o)} disabled={syncing === o.id} title="Sync status">
                               <FiRefreshCw size={10} className={syncing === o.id ? "animate-spin" : ""} />
                             </button>
                           </span>
@@ -4224,6 +4408,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                   <p className="flex items-center gap-2 text-gray-800 dark:text-slate-200 font-semibold"><FiUser className="text-primary" /> {detail.shippingDetails?.name ?? "Guest"}</p>
                   <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiPhone className="text-primary" /> {detail.shippingDetails?.phone ?? "—"}</p>
                   <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiMail className="text-primary" /> {detail.shippingDetails?.email || "—"}</p>
+                  <p className="flex items-center gap-2 text-gray-700 dark:text-slate-300"><FiActivity className="text-primary" /> IP: {detail.ipAddress || "—"}</p>
                   <p className="flex items-start gap-2 text-gray-700 dark:text-slate-300">
                     <FiTruck className="text-primary mt-0.5 shrink-0" />
                     <span>
@@ -4231,6 +4416,17 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
                     </span>
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 dark:border-rose-500/20 dark:bg-rose-500/5">
+                <p className="text-[10px] uppercase tracking-wider font-bold text-rose-500 mb-1">Block customer (fake order)</p>
+                <p className="mb-3 text-xs text-gray-500">Blocked phone/IP cannot place orders anywhere on the site again.</p>
+                <div className="mb-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                  <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={blockPhoneOpt} onChange={(e) => setBlockPhoneOpt(e.target.checked)} /> Mobile: {detail.customerPhone || detail.shippingDetails?.phone || "—"}</label>
+                  <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={blockIpOpt} onChange={(e) => setBlockIpOpt(e.target.checked)} /> IP: {detail.ipAddress || "—"}</label>
+                </div>
+                <Input labelPlacement="outside" label="Reason (optional)" placeholder="e.g. Fake order / COD refusal" value={blockReason} onValueChange={setBlockReason} className="mb-3" />
+                <HoldToConfirmButton label="Hold to block customer" holdLabel="Keep holding to block…" disabled={blocking || (!blockPhoneOpt && !blockIpOpt)} onConfirm={() => void blockCustomer(detail)} />
               </div>
 
               <div className="rounded-xl border border-gray-100 dark:border-white/6 p-4">
@@ -6401,6 +6597,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
   const [steadfast, setSteadfast] = useState(Boolean(config.courierConfig?.steadfast?.enabled));
   const [pathao, setPathao] = useState(Boolean(config.courierConfig?.pathao?.enabled));
   const [redx, setRedx] = useState(Boolean(config.courierConfig?.redx?.enabled));
+  const [carrybee, setCarrybee] = useState(Boolean(config.courierConfig?.carrybee?.enabled));
   const [testSending, setTestSending] = useState(false);
   const [courierTest, setCourierTest] = useState("");
   const [deliveryError, setDeliveryError] = useState("");
@@ -6424,8 +6621,9 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         : undefined,
       courierConfig: {
         steadfast: { enabled: steadfast, apiKey: f.get("steadfastKey") || undefined, secretKey: f.get("steadfastSecret") || undefined },
-        pathao: { enabled: pathao, mode: f.get("pathaoMode") || "sandbox", clientId: f.get("pathaoId") || undefined, clientSecret: f.get("pathaoSecret") || undefined, clientEmail: f.get("pathaoEmail") || undefined, password: f.get("pathaoPassword") || undefined },
-        redx: { enabled: redx, apiKey: f.get("redxKey") || undefined },
+        pathao: { enabled: pathao, mode: f.has("pathaoMode") ? f.get("pathaoMode") : undefined, apiToken: f.get("pathaoApiToken") || undefined, refreshToken: f.get("pathaoRefreshToken") || undefined, storeId: Number(f.get("pathaoStoreId")) || undefined, defaultWeightKg: Number(f.get("pathaoWeight")) || undefined },
+        redx: { enabled: redx, mode: f.has("redxMode") ? f.get("redxMode") : undefined, apiKey: f.get("redxKey") || undefined, pickupStoreId: Number(f.get("redxPickupStoreId")) || undefined, defaultWeightGrams: Number(f.get("redxWeight")) || undefined, isClosedBox: f.has("redxWeight") ? f.get("redxClosedBox") === "on" : undefined },
+        carrybee: { enabled: carrybee, mode: f.has("carrybeeMode") ? f.get("carrybeeMode") : undefined, clientId: f.get("carrybeeClientId") || undefined, clientSecret: f.get("carrybeeClientSecret") || undefined, clientContext: f.get("carrybeeClientContext") || undefined, storeId: f.get("carrybeeStoreId") || undefined, defaultWeightGrams: Number(f.get("carrybeeWeight")) || undefined, isClosedBox: f.has("carrybeeWeight") ? f.get("carrybeeClosedBox") === "on" : undefined },
       },
       shippingConfig: {
         options: shippingOptions.filter((option) => option.name.trim()).map((option) => ({ ...option, name: option.name.trim(), charge: Number(option.charge) || 0 })),
@@ -6433,7 +6631,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
     });
   }
 
-  async function testCourier(provider: "steadfast" | "pathao" | "redx") {
+  async function testCourier(provider: "steadfast" | "pathao" | "redx" | "carrybee") {
     setCourierTest(`${provider}:testing`);
     try {
       const response = await fetch(apiUrl + "/api/admin/test-courier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) });
@@ -6443,18 +6641,26 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
     } catch (error) { const message = error instanceof Error ? error.message : "Courier connection failed"; setCourierTest(`${provider}:${message}`); toast.error(message); }
   }
 
-  function ToggleRow({ label, description, selected, onChange, children }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void; children?: React.ReactNode }) {
+  function CourierSection({ label, description, selected, onChange, accent, children }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void; accent: string; children?: React.ReactNode }) {
+    const [open, setOpen] = useState(selected);
     return (
-      <div className="pb-6 border-b border-gray-100 dark:border-white/6 last:border-0">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="text-sm font-medium text-gray-800 dark:text-slate-200">{label}</p>
-            <p className="text-xs text-gray-400 dark:text-slate-500">{description}</p>
-          </div>
-          <Switch isSelected={selected} onValueChange={onChange} color="primary" />
+      <section className={`overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-[#151522] ${selected ? "border-gray-200 dark:border-white/10" : "border-gray-100 dark:border-white/6"}`}>
+        <div className="flex items-center gap-3 px-4 py-3 sm:px-5" style={{ borderLeft: `4px solid ${accent}` }}>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: accent }}><FiTruck size={18} aria-hidden="true" /></span>
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-h-11 min-w-0 flex-1 text-left">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-display text-base font-bold text-gray-900 dark:text-white">{label}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${selected ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-gray-100 text-gray-500 dark:bg-white/8 dark:text-slate-400"}`}>{selected ? "Enabled" : "Disabled"}</span>
+            </span>
+            <span className="mt-0.5 block text-xs text-gray-400 dark:text-slate-500">{description}</span>
+          </button>
+          <Switch isSelected={selected} onValueChange={(v) => { onChange(v); if (v) setOpen(true); }} color="primary" aria-label={`${label} enabled`} />
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${label}`} className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-gray-50 dark:hover:bg-white/5">
+            <FiChevronDown size={18} className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
+          </button>
         </div>
-        {selected && children}
-      </div>
+        {open && <div className="border-t border-gray-100 px-4 py-4 dark:border-white/6 sm:px-5">{children}</div>}
+      </section>
     );
   }
 
@@ -6501,35 +6707,56 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         )}
       </div>
 
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
-        <h3 className="font-display font-bold text-gray-900 dark:text-white mb-4">Delivery Couriers</h3>
-        <div className="space-y-1">
-          <ToggleRow label="Steadfast Courier API" description="Automate order shipments via Steadfast Courier." selected={steadfast} onChange={setSteadfast}>
+      <div>
+        <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Delivery Couriers</h3>
+        <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Each courier has its own section. Open a section to set it up, switch it on, save, then test the connection.</p>
+        <div className="space-y-4">
+          <CourierSection label="Steadfast" description="Automate order shipments via Steadfast Courier." selected={steadfast} onChange={setSteadfast} accent="#0ea5e9">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <SecretRevealInput name="steadfastKey" label="API Key" scope="courier" field="steadfast.apiKey" saved={config.courierConfig?.steadfast?.apiKey} />
               <SecretRevealInput name="steadfastSecret" label="Secret Key" scope="courier" field="steadfast.secretKey" saved={config.courierConfig?.steadfast?.secretKey} />
               <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("steadfast")}>Test Steadfast connection</Button>
               {courierTest.startsWith("steadfast:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(10)}</p>}
             </div>
-          </ToggleRow>
-          <ToggleRow label="Pathao Courier API" description="Automate order shipments via Pathao Logistics." selected={pathao} onChange={setPathao}>
+          </CourierSection>
+          <CourierSection label="Pathao" description="Automate order shipments via Pathao Logistics (API V2.0)." selected={pathao} onChange={setPathao} accent="#e11d48">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Select name="pathaoMode" label="API mode" defaultSelectedKeys={[config.courierConfig?.pathao?.mode ?? "sandbox"]}><SelectItem key="sandbox">Sandbox</SelectItem><SelectItem key="live">Live</SelectItem></Select>
-              <Input labelPlacement="outside" name="pathaoId" label="Client ID" defaultValue={config.courierConfig?.pathao?.clientId ?? ""} description="Find credentials in the Pathao merchant API portal." />
-              <Input labelPlacement="outside" name="pathaoEmail" type="email" label="Account Email" defaultValue={config.courierConfig?.pathao?.clientEmail ?? ""} />
-              <SecretRevealInput name="pathaoSecret" label="Client Secret" scope="courier" field="pathao.clientSecret" saved={config.courierConfig?.pathao?.clientSecret} />
-              <SecretRevealInput name="pathaoPassword" label="Account Password" scope="courier" field="pathao.password" saved={config.courierConfig?.pathao?.password} />
+              <Select name="pathaoMode" label="API mode" defaultSelectedKeys={[config.courierConfig?.pathao?.mode ?? "sandbox"]} description="Sandbox: courier-api-sandbox.pathao.com. Live: courier-api.pathao.com. Use the token from the same environment."><SelectItem key="sandbox">Sandbox (test)</SelectItem><SelectItem key="live">Live</SelectItem></Select>
+              <Input labelPlacement="outside" name="pathaoStoreId" type="number" min={1} label="Store ID (optional)" defaultValue={config.courierConfig?.pathao?.storeId ? String(config.courierConfig.pathao.storeId) : ""} description="Leave blank to use your default Pathao store automatically. Test connection shows your store ID." />
+              <SecretRevealInput name="pathaoApiToken" label="API Token" scope="courier" field="pathao.apiToken" saved={config.courierConfig?.pathao?.apiToken} />
+              <SecretRevealInput name="pathaoRefreshToken" label="Refresh Token (recommended)" scope="courier" field="pathao.refreshToken" saved={config.courierConfig?.pathao?.refreshToken} />
+              <Input labelPlacement="outside" name="pathaoWeight" type="number" min={0.5} max={10} step={0.1} label="Default parcel weight (kg)" defaultValue={String(config.courierConfig?.pathao?.defaultWeightKg ?? 0.5)} description="Pathao requires 0.5 to 10 kg per parcel." />
+              <p className="text-xs text-gray-500 sm:col-span-2">In the Pathao merchant panel open Developer&apos;s API, select API V2.0, create a key and copy its api_token. The refresh token is shown when the key is created or regenerated; save it here so an expired API token can renew itself. Save these settings first, then test the connection.</p>
               <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("pathao")}>Test Pathao connection</Button>
               {courierTest.startsWith("pathao:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(7)}</p>}
             </div>
-          </ToggleRow>
-          <ToggleRow label="RedX Courier API" description="Automate order shipments via RedX." selected={redx} onChange={setRedx}>
+          </CourierSection>
+          <CourierSection label="RedX" description="Automate order shipments via RedX OpenAPI." selected={redx} onChange={setRedx} accent="#dc2626">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Select name="redxMode" label="API mode" defaultSelectedKeys={[config.courierConfig?.redx?.mode ?? (config.courierConfig?.redx?.apiKey ? "live" : "sandbox")]} description="Sandbox: sandbox.redx.com.bd. Live: openapi.redx.com.bd. Use the token from the same environment."><SelectItem key="sandbox">Sandbox (test)</SelectItem><SelectItem key="live">Live</SelectItem></Select>
+              <Input labelPlacement="outside" name="redxPickupStoreId" type="number" min={1} label="Pickup Store ID (optional)" defaultValue={config.courierConfig?.redx?.pickupStoreId ? String(config.courierConfig.redx.pickupStoreId) : ""} description="Leave blank to use your first RedX pickup store automatically. Test connection shows your pickup store ID." />
               <SecretRevealInput name="redxKey" label="API Access Token" scope="courier" field="redx.apiKey" saved={config.courierConfig?.redx?.apiKey} />
+              <Input labelPlacement="outside" name="redxWeight" type="number" min={1} step={50} label="Default parcel weight (grams)" defaultValue={String(config.courierConfig?.redx?.defaultWeightGrams ?? 500)} description="RedX weight is in grams, for example 500 for 0.5 kg." />
+              <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-slate-200"><input name="redxClosedBox" type="checkbox" defaultChecked={Boolean(config.courierConfig?.redx?.isClosedBox)} className="h-5 w-5" /> Closed box (customer cannot open before payment)</label>
+              <p className="text-xs text-gray-500 sm:col-span-2">In the RedX merchant panel open Developer APIs and copy the token for the environment you selected above. Save these settings first, then test the connection.</p>
               <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("redx")}>Test RedX connection</Button>
               {courierTest.startsWith("redx:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(5)}</p>}
             </div>
-          </ToggleRow>
+          </CourierSection>
+          <CourierSection label="CarryBee" description="Automate order shipments via CarryBee Developers API v2." selected={carrybee} onChange={setCarrybee} accent="#f59e0b">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Select name="carrybeeMode" label="API mode" defaultSelectedKeys={[config.courierConfig?.carrybee?.mode ?? "sandbox"]} description="Sandbox: sandbox.carrybee.com. Live: developers.carrybee.com. Use the credentials from the same environment."><SelectItem key="sandbox">Sandbox (test)</SelectItem><SelectItem key="live">Live</SelectItem></Select>
+              <Input labelPlacement="outside" name="carrybeeStoreId" label="Store ID (optional)" defaultValue={config.courierConfig?.carrybee?.storeId ?? ""} description="Leave blank to use your default CarryBee pickup store automatically. Test connection shows your store ID." />
+              <Input labelPlacement="outside" name="carrybeeClientId" label="Client ID" defaultValue={config.courierConfig?.carrybee?.clientId ?? ""} placeholder="CarryBee Client ID" />
+              <SecretRevealInput name="carrybeeClientSecret" label="Client Secret" scope="courier" field="carrybee.clientSecret" saved={config.courierConfig?.carrybee?.clientSecret} />
+              <SecretRevealInput name="carrybeeClientContext" label="Client Context" scope="courier" field="carrybee.clientContext" saved={config.courierConfig?.carrybee?.clientContext} />
+              <Input labelPlacement="outside" name="carrybeeWeight" type="number" min={1} max={25000} step={50} label="Default parcel weight (grams)" defaultValue={String(config.courierConfig?.carrybee?.defaultWeightGrams ?? 500)} description="CarryBee weight is in grams, for example 500 for 0.5 kg." />
+              <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700 dark:text-slate-200"><input name="carrybeeClosedBox" type="checkbox" defaultChecked={Boolean(config.courierConfig?.carrybee?.isClosedBox)} className="h-5 w-5" /> Closed box (customer cannot open before payment)</label>
+              <p className="text-xs text-gray-500 sm:col-span-2">In the CarryBee merchant panel open Developer, then API Credentials, and copy the Client ID, Client Secret and Client Context for the environment you selected above. Save these settings first, then test the connection.</p>
+              <Button type="button" variant="bordered" className="min-h-11" onPress={() => testCourier("carrybee")}>Test CarryBee connection</Button>
+              {courierTest.startsWith("carrybee:") && <p role="status" className="text-xs text-gray-600 sm:col-span-2">{courierTest.slice(9)}</p>}
+            </div>
+          </CourierSection>
         </div>
       </div>
 
