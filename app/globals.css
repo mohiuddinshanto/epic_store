@@ -3053,3 +3053,16 @@ main a:not([class*="bg-"]) { text-underline-offset: 3px; }
   input[type="checkbox"]:checked, input[type="radio"]:checked { animation: none !important; }
   button, a[href], .epic-search, [data-tilt] img { transition: none !important; }
 }
+
+/* Mobile nav search button + expandable search row (homepage nav) */
+.mobile-search-btn, .mobile-search-row { display: none !important; }
+@media (max-width: 768px) {
+  .site-nav .mobile-search-btn { display: inline-flex !important; }
+  .mobile-search-row {
+    display: flex !important;
+    margin: 8px 12px 10px;
+    animation: epic-menu-in .24s cubic-bezier(.22,1,.36,1) both;
+    transform-origin: top center;
+  }
+  .mobile-search-row input { flex: 1; min-width: 0; font-size: 16px; }
+}

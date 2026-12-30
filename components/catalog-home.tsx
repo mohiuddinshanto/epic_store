@@ -680,9 +680,9 @@ export function CatalogHome({
             <p className="mb-1 text-sm font-semibold text-amber-700">{popularProducts?.eyebrow ?? "আমাদের জনপ্রিয় কালেকশন"}</p>
             <h2 className="text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">{popularProducts?.title ?? "স্টোরের সেরা পণ্য সমূহ"}</h2>
           </div>
-          <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-1">
+          <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mx-0 md:px-0">
             <button
-              className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${activeTab === "all" ? "border-[var(--primary)] bg-[var(--primary)] text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"}`}
+              className={`shrink-0 whitespace-nowrap rounded-full border px-4 py-1.5 text-sm font-semibold transition ${activeTab === "all" ? "border-[var(--primary)] bg-[var(--primary)] text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"}`}
               onClick={() => setActiveTab("all")}
             >
               সবগুলো
@@ -690,7 +690,7 @@ export function CatalogHome({
             {tabCats.map((c) => (
               <button
                 key={c.id}
-                className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${activeTab === c.id ? "border-[var(--primary)] bg-[var(--primary)] text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"}`}
+                className={`shrink-0 whitespace-nowrap rounded-full border px-4 py-1.5 text-sm font-medium transition ${activeTab === c.id ? "border-[var(--primary)] bg-[var(--primary)] text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"}`}
                 onClick={() => setActiveTab(c.id)}
               >
                 {c.name}

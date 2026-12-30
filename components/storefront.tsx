@@ -352,6 +352,7 @@ export function Storefront({
   const [chatConfig, setChatConfig] = useState<ChatConfig | null>(initialStatus?.config?.chatConfig ?? null);
   const [chatOpen, setChatOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [homeConfig, setHomeConfig] = useState<HomePageConfig | null>(() => {
     if (initialStatus?.config?.homePageConfig) return initialStatus.config.homePageConfig as HomePageConfig;
     if (initialHomeConfig) return initialHomeConfig;
@@ -746,6 +747,16 @@ export function Storefront({
             <button type="submit" className="search-submit" aria-label="Search products"><FiSearch /></button>
           </form>
 
+          <button
+            type="button"
+            className="icon-btn mobile-search-btn"
+            aria-label={mobileSearchOpen ? "সার্চ বন্ধ করুন" : "সার্চ করুন"}
+            aria-expanded={mobileSearchOpen}
+            onClick={() => setMobileSearchOpen((o) => !o)}
+          >
+            {mobileSearchOpen ? <FiX /> : <FiSearch />}
+          </button>
+
           <ThemeToggleButton className="icon-btn" />
 
           <Link href="/account" prefetch className="icon-btn" aria-label="Account">
@@ -758,6 +769,20 @@ export function Storefront({
           </button>
         </div>
       </nav>
+
+      {mobileSearchOpen && (
+        <form className="search mobile-search-row" role="search" onSubmit={(e) => { submitStoreSearch(e); setMobileSearchOpen(false); }}>
+          <FiSearch />
+          <input
+            autoFocus
+            aria-label="Search products"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="পণ্যের নাম লিখে খুঁজুন..."
+          />
+          <button type="submit" className="search-submit" aria-label="Search products">খুঁজুন</button>
+        </form>
+      )}
 
       {/* Mobile Menu */}
       {mobileNavOpen && (
