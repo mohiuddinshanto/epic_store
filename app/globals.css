@@ -3328,3 +3328,220 @@ html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="backgr
 html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.account-auth-content, .order-summary, .product-detail-info, .product-reviews, .order-success-note) {
   color: #f4f4f5;
 }
+
+/* ===== Product page dark fixes ===== */
+html[data-store-theme="dark"] .product-detail-info .price-tag { color: color-mix(in srgb, var(--primary) 40%, #ffffff) !important; }
+html[data-store-theme="dark"] .product-detail-info .price-tag del { color: #a1a1aa !important; }
+html[data-store-theme="dark"] .qty-control {
+  background: #27272a !important;
+  color: #fafafa !important;
+  border-color: rgba(255,255,255,.16) !important;
+}
+html[data-store-theme="dark"] .qty-control button,
+html[data-store-theme="dark"] .qty-control span { color: #fafafa !important; }
+html[data-store-theme="dark"] .stock-badge { background: rgba(16,185,129,.14) !important; color: #34d399 !important; }
+html[data-store-theme="dark"] .product-reviews form {
+  background: #18181b !important;
+  color: #fafafa !important;
+  border-color: rgba(255,255,255,.12) !important;
+}
+html[data-store-theme="dark"] .product-reviews form h3,
+html[data-store-theme="dark"] .product-reviews form label { color: #fafafa !important; }
+html[data-store-theme="dark"] .store-global-search input,
+html[data-store-theme="dark"] .search input { background: transparent !important; background-color: transparent !important; }
+html[data-store-theme="dark"] .store-footer { background: #09090b !important; background-color: #09090b !important; }
+
+/* ===== Trust bar + gray text dark fixes ===== */
+html[data-store-theme="dark"] [class*="bg-emerald-50"],
+html[data-store-theme="dark"] [class*="bg-emerald-100"],
+html[data-store-theme="dark"] [class*="bg-green-50"],
+html[data-store-theme="dark"] [class*="bg-green-100"] {
+  background-color: #18181b !important;
+  border-color: rgba(255,255,255,.12) !important;
+}
+html[data-store-theme="dark"] .text-gray-900,
+html[data-store-theme="dark"] .text-gray-800,
+html[data-store-theme="dark"] .text-slate-900,
+html[data-store-theme="dark"] .text-slate-800 { color: #fafafa !important; }
+html[data-store-theme="dark"] .text-gray-500,
+html[data-store-theme="dark"] .text-gray-600,
+html[data-store-theme="dark"] .text-slate-500,
+html[data-store-theme="dark"] .text-slate-600 { color: #a1a1aa !important; }
+html[data-store-theme="dark"] .ft { --bg:#09090b; --bg2:#101012; --card:#18181b; --muted:#a1a1aa; }
+
+/* ===== Carousel arrows: keep left/right centered ===== */
+button[aria-label="Previous slide"],
+button[aria-label="Next slide"] {
+  position: absolute !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 10 !important;
+  width: 40px; height: 40px;
+  border-radius: 9999px;
+  display: none;
+  place-items: center;
+}
+button[aria-label="Previous slide"] { left: 8px !important; right: auto !important; }
+button[aria-label="Next slide"] { right: 8px !important; left: auto !important; }
+@media (min-width: 768px) {
+  button[aria-label="Previous slide"],
+  button[aria-label="Next slide"] { display: grid !important; }
+}
+html[data-store-theme="dark"] button[aria-label="Previous slide"],
+html[data-store-theme="dark"] button[aria-label="Next slide"] {
+  background: rgba(39,39,42,.95) !important;
+  color: #fafafa !important;
+  border: 1px solid rgba(255,255,255,.16) !important;
+}
+
+/* ===== Card buttons dark ===== */
+html[data-store-theme="dark"] .bg-gray-100 { background-color: #27272a !important; color: #fafafa !important; }
+html[data-store-theme="dark"] .text-gray-800, html[data-store-theme="dark"] .text-gray-700 { color: #e4e4e7 !important; }
+html[data-store-theme="dark"] .text-emerald-800 { color: #34d399 !important; }
+html[data-store-theme="dark"] .border-emerald-200 { border-color: rgba(52,211,153,.35) !important; }
+html[data-store-theme="dark"] .bg-gray-50 { background-color: #27272a !important; }
+html[data-store-theme="dark"] .border-gray-200, html[data-store-theme="dark"] .border-gray-100 { border-color: rgba(255,255,255,.12) !important; }
+
+/* ===== Full responsive: no sideways scroll on any device ===== */
+html, body { overflow-x: clip !important; max-width: 100%; }
+body { position: relative; }
+img, video, iframe, canvas, svg { max-width: 100%; }
+main, section, header, footer, article, aside, nav { max-width: 100%; }
+h1, h2, h3, h4, p, a, span, li, td, th { overflow-wrap: break-word; }
+pre, code { overflow-x: auto; max-width: 100%; }
+.swiper, .carousel-swiper { max-width: 100%; overflow: hidden; }
+
+@media (max-width: 768px) {
+  html, body { overflow-x: clip !important; }
+  table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  input, select, textarea { font-size: 16px !important; max-width: 100%; }
+  img { height: auto; }
+}
+@media (max-width: 480px) {
+  h1 { font-size: clamp(1.35rem, 6vw, 1.8rem) !important; line-height: 1.25 !important; }
+  h2 { font-size: clamp(1.15rem, 5vw, 1.5rem) !important; line-height: 1.3 !important; }
+}
+@media (min-width: 769px) and (max-width: 1024px) {
+  img { height: auto; }
+}
+
+/* ===== Checkout dark fixes ===== */
+html[data-store-theme="dark"] .checkout-page { color: #fafafa !important; }
+html[data-store-theme="dark"] .checkout-page h1,
+html[data-store-theme="dark"] .checkout-page h2,
+html[data-store-theme="dark"] .checkout-card label,
+html[data-store-theme="dark"] .checkout-page strong { color: #fafafa !important; }
+html[data-store-theme="dark"] .checkout-page .back-link { color: #e4e4e7 !important; white-space: nowrap; }
+html[data-store-theme="dark"] .checkout-page [role="radiogroup"] button {
+  background: #27272a !important; color: #fafafa !important; border-color: rgba(255,255,255,.18) !important;
+}
+html[data-store-theme="dark"] .checkout-page [role="radiogroup"] button[aria-checked="true"] { border-color: #7c3aed !important; }
+html[data-store-theme="dark"] .checkout-page [role="radiogroup"] button span { color: #e4e4e7 !important; }
+html[data-store-theme="dark"] .summary-row { color: #d4d4d8 !important; }
+html[data-store-theme="dark"] .summary-row.total strong { color: #34d399 !important; }
+
+/* ===== Input focus: no white bg, no double border/ring ===== */
+[data-slot="input-wrapper"], [data-slot="main-wrapper"] [data-slot="input-wrapper"] {
+  box-shadow: none !important;
+  outline: none !important;
+}
+[data-slot="input-wrapper"][data-focus="true"],
+[data-slot="input-wrapper"][data-focus-visible="true"],
+[data-slot="input-wrapper"]:focus-within {
+  box-shadow: none !important;
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+html[data-store-theme="dark"] [data-slot="input-wrapper"] {
+  background-color: #18181b !important;
+  border: 1px solid rgba(255,255,255,.16) !important;
+}
+html[data-store-theme="dark"] [data-slot="input-wrapper"][data-focus="true"],
+html[data-store-theme="dark"] [data-slot="input-wrapper"]:focus-within {
+  background-color: #18181b !important;
+  border-color: var(--primary) !important;
+}
+html[data-store-theme="dark"] [data-slot="input-wrapper"] input,
+html[data-store-theme="dark"] [data-slot="input-wrapper"] textarea {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #fafafa !important;
+  border: 0 !important;
+}
+html[data-store-theme="dark"] input, html[data-store-theme="dark"] textarea, html[data-store-theme="dark"] select {
+  background-color: #18181b;
+  color: #fafafa;
+}
+
+/* ===== Select/autocomplete trigger + dropdown dark ===== */
+html[data-store-theme="dark"] [data-slot="trigger"],
+html[data-store-theme="dark"] button[aria-haspopup="listbox"],
+html[data-store-theme="dark"] [data-slot="selector-button"] {
+  background-color: #18181b !important;
+  color: #fafafa !important;
+  border: 1px solid rgba(255,255,255,.16) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+html[data-store-theme="dark"] [data-slot="trigger"][data-focus="true"],
+html[data-store-theme="dark"] [data-slot="trigger"][data-open="true"],
+html[data-store-theme="dark"] button[aria-haspopup="listbox"][aria-expanded="true"] {
+  background-color: #18181b !important;
+  border-color: var(--primary) !important;
+}
+html[data-store-theme="dark"] [data-slot="popover"],
+html[data-store-theme="dark"] [role="listbox"],
+html[data-store-theme="dark"] [data-slot="listbox"] {
+  background-color: #18181b !important;
+  color: #fafafa !important;
+  border: 1px solid rgba(255,255,255,.14) !important;
+}
+html[data-store-theme="dark"] [role="option"] { color: #e4e4e7 !important; }
+html[data-store-theme="dark"] [role="option"][data-hover="true"],
+html[data-store-theme="dark"] [role="option"][aria-selected="true"] { background-color: #27272a !important; color: #fafafa !important; }
+
+/* ===== No inner rectangular border inside fields (both modes) ===== */
+[data-slot="input-wrapper"] input,
+[data-slot="input-wrapper"] textarea,
+[data-slot="input-wrapper"] input:focus,
+[data-slot="input-wrapper"] textarea:focus,
+[data-slot="input-wrapper"] input:focus-visible,
+[data-slot="input-wrapper"] textarea:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* ===== Kill inner control border everywhere; keep the rounded wrapper edge ===== */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+textarea,
+select {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-appearance: none;
+  appearance: none;
+}
+[data-slot="input-wrapper"] { overflow: hidden; }
+
+/* ===== HeroUI inner input slot: no outline ever ===== */
+[data-slot="input"], [data-slot="inner-wrapper"] input {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+}

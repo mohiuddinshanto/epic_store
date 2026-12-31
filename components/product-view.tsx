@@ -727,6 +727,10 @@ export function ProductView({ slug, initialProduct, contactOptions }: { slug: st
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               minRows={3}
+              classNames={{
+                inputWrapper: "border border-gray-200 bg-transparent shadow-none dark:border-white/10 dark:bg-transparent",
+                input: "!border-0 !outline-none !ring-0 !shadow-none bg-transparent focus:!border-0 focus:!outline-none focus:!ring-0 focus:!shadow-none focus-visible:!border-0 focus-visible:!outline-none focus-visible:!ring-0 focus-visible:!shadow-none",
+              }}
             />
 
             <Button type="submit" color="primary" isLoading={submittingReview} className="font-bold shadow-md">

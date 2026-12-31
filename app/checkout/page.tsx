@@ -547,7 +547,7 @@ export default function CheckoutPage() {
       classNames={{
         label: "text-sm font-semibold text-gray-800 pb-1",
         inputWrapper: "bg-white border-gray-300 shadow-none h-12 data-[hover=true]:border-gray-400 group-data-[focus=true]:border-violet-500",
-        input: "text-[15px]",
+        input: "text-[15px] !border-0 !outline-none !ring-0 !shadow-none bg-transparent focus:!border-0 focus:!outline-none focus:!ring-0 focus:!shadow-none focus-visible:!border-0 focus-visible:!outline-none focus-visible:!ring-0 focus-visible:!shadow-none",
       }}
       {...(key === "district" ? { value: districtValue, onValueChange: setDistrictValue } : {})}
       {...(key === "division" ? { value: divisionValue, onValueChange: setDivisionValue } : {})}
@@ -557,9 +557,9 @@ export default function CheckoutPage() {
   return (
     <main className="checkout-page">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-        <h1 style={{ margin: 0, fontSize: "1.55rem", fontWeight: 800, letterSpacing: "-0.01em", color: "#111827" }}>চেকাউট</h1>
+        <h1 style={{ margin: 0, fontSize: "1.55rem", fontWeight: 800, letterSpacing: "-0.01em", color: "var(--ink)" }}>চেকাউট</h1>
         <Link href="/" className="back-link" style={{ margin: 0 }}>
-          <FiArrowLeft /> Return to Store
+          <FiArrowLeft /> স্টোরে ফিরুন
         </Link>
       </div>
 
@@ -569,7 +569,7 @@ export default function CheckoutPage() {
       <div className="checkout-grid">
         {/* Left Column: Shipping & Payment Form */}
         <div className="checkout-card">
-          <h2>Billing Details</h2>
+          <h2>বিলিং তথ্য</h2>
 
           <form onSubmit={submit} onChange={recordCheckout} style={{ display: "grid", gap: "20px" }}>
             {nameFields.length > 0 && <div className="form-grid">{nameFields.map(renderField)}</div>}
@@ -627,7 +627,7 @@ export default function CheckoutPage() {
 
             {shippingOptions.length > 0 && (
               <div>
-                <label style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, marginBottom: "10px" }}>Shipping Method</label>
+                <label style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, marginBottom: "10px" }}>ডেলিভারি মাধ্যম</label>
                 <div className="payment-methods-grid">
                   {shippingOptions.map((option, index) => {
                     const id = String(option.id ?? index);
@@ -642,7 +642,7 @@ export default function CheckoutPage() {
             {/* Payment Method Selector */}
             <div>
               <label style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, marginBottom: "10px" }}>
-                Select Payment Method
+                পেমেন্ট মাধ্যম বাছুন
               </label>
               <div style={{ display: "grid", gap: "10px" }} role="radiogroup" aria-label="Payment method">
                 {methods.map((method) => {
@@ -690,7 +690,7 @@ export default function CheckoutPage() {
                         <FiCreditCard size={20} />
                       </span>
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "block", fontWeight: 700, fontSize: "0.95rem", color: "#111827" }}>{method.label}</span>
+                        <span style={{ display: "block", fontWeight: 700, fontSize: "0.95rem", color: "var(--ink)" }}>{method.label}</span>
                         <span style={{ display: "block", marginTop: "2px", fontSize: "0.8rem", color: "#6b7280" }}>
                           {PAYMENT_HINTS[method.id] ?? "নিরাপদ পেমেন্ট"}
                         </span>
@@ -774,20 +774,20 @@ export default function CheckoutPage() {
                     </span>
                   )}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong style={{ display: "block", fontSize: "0.92rem", fontWeight: 650, lineHeight: 1.4, color: "#111827" }}>{item.name.replace(/\s*\([^)]*_[^)]*\)\s*$/, "")}</strong>
+                    <strong style={{ display: "block", fontSize: "0.92rem", fontWeight: 650, lineHeight: 1.4, color: "var(--ink)" }}>{item.name.replace(/\s*\([^)]*_[^)]*\)\s*$/, "")}</strong>
                     {item.qty > 1 && (
                       <span style={{ display: "block", marginTop: "2px", fontSize: "0.78rem", color: "#9ca3af" }}>{money(item.price)} × {item.qty}</span>
                     )}
                     <span style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "8px" }}>
-                      <span style={{ display: "inline-flex", alignItems: "center", border: "1px solid #e5e0d3", borderRadius: "999px", overflow: "hidden", background: "#fffdf8" }}>
-                        <button type="button" aria-label="কমান" style={{ width: "30px", height: "30px", border: 0, background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#374151" }} onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button>
+                      <span style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--border)", borderRadius: "999px", overflow: "hidden", background: "var(--surface-alt)" }}>
+                        <button type="button" aria-label="কমান" style={{ width: "30px", height: "30px", border: 0, background: "transparent", fontSize: "1rem", cursor: "pointer", color: "var(--ink)" }} onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty - 1 } : i).filter((i) => i.qty > 0); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>−</button>
                         <span style={{ minWidth: "24px", textAlign: "center", fontSize: "0.88rem", fontWeight: 700 }}>{item.qty}</span>
-                        <button type="button" aria-label="বাড়ান" style={{ width: "30px", height: "30px", border: 0, background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#374151" }} onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button>
+                        <button type="button" aria-label="বাড়ান" style={{ width: "30px", height: "30px", border: 0, background: "transparent", fontSize: "1rem", cursor: "pointer", color: "var(--ink)" }} onClick={() => { const next = cart.map((i) => i === item ? { ...i, qty: i.qty + 1 } : i); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>+</button>
                       </span>
                       <button type="button" style={{ border: 0, background: "transparent", padding: 0, fontSize: "0.8rem", fontWeight: 600, color: "#e11d48", cursor: "pointer" }} onClick={() => { const next = cart.filter((i) => i !== item); setCart(next); localStorage.setItem("epic-cart", JSON.stringify(next)); dispatchCartUpdated(); }}>মুছুন</button>
                     </span>
                   </div>
-                  <span style={{ flexShrink: 0, fontWeight: 800, fontSize: "0.95rem", color: "#111827" }}>{money(item.price * item.qty)}</span>
+                  <span style={{ flexShrink: 0, fontWeight: 800, fontSize: "0.95rem", color: "var(--ink)" }}>{money(item.price * item.qty)}</span>
                 </div>
               ))}
             </div>
@@ -796,13 +796,13 @@ export default function CheckoutPage() {
           {/* Coupon Code Field */}
           <div style={{ display: "flex", gap: "8px", margin: "18px 0 4px" }}>
             <Input
-              placeholder="Promo / Coupon code"
+              placeholder="কুপন কোড"
               value={couponCode}
               onChange={(e) => setCouponCode(e.target.value)}
               startContent={<FiTag className="text-gray-400" />}
               variant="bordered"
               radius="lg"
-              classNames={{ inputWrapper: "bg-white border-gray-300 shadow-none h-11" }}
+              classNames={{ inputWrapper: "bg-white border-gray-300 shadow-none h-11", input: "!border-0 !outline-none !ring-0 !shadow-none bg-transparent focus:!border-0 focus:!outline-none focus:!ring-0 focus:!shadow-none focus-visible:!border-0 focus-visible:!outline-none focus-visible:!ring-0 focus-visible:!shadow-none" }}
             />
             <Button
               variant="flat"
@@ -813,14 +813,14 @@ export default function CheckoutPage() {
               radius="lg"
               className="h-11 font-semibold"
             >
-              Apply
+              প্রয়োগ করুন
             </Button>
           </div>
 
-          <div style={{ marginTop: "16px", padding: "14px 16px", borderRadius: "16px", background: "#faf9f5", border: "1px solid #f0ece1" }}>
+          <div style={{ marginTop: "16px", padding: "14px 16px", borderRadius: "16px", background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
             <div className="summary-row">
               <span>সাবটোটাল</span>
-              <strong style={{ color: "#111827" }}>{money(subtotal)}</strong>
+              <strong style={{ color: "var(--ink)" }}>{money(subtotal)}</strong>
             </div>
 
             {discountAmount > 0 && (
@@ -832,7 +832,7 @@ export default function CheckoutPage() {
 
             <div className="summary-row">
               <span>{shippingOptions.length ? (shippingOptions.find((option, index) => String(option.id ?? index) === selectedShipping)?.name ?? "ডেলিভারি চার্জ") : "সারাদেশে ডেলিভারি"}</span>
-              <strong style={{ color: "#111827" }}>{money(shipping)}</strong>
+              <strong style={{ color: "var(--ink)" }}>{money(shipping)}</strong>
             </div>
 
             <div className="summary-row total">
@@ -845,15 +845,15 @@ export default function CheckoutPage() {
             style={{
               marginTop: "16px",
               padding: "13px 14px",
-              background: "#ecfdf5",
+              background: "var(--surface-alt)",
               borderRadius: "14px",
-              border: "1px solid #d1fae5",
+              border: "1px solid var(--border)",
               display: "flex",
               alignItems: "center",
               gap: "10px",
               fontSize: "0.82rem",
               lineHeight: 1.45,
-              color: "#065f46",
+              color: "var(--ink)",
             }}
           >
             <FiShield style={{ flexShrink: 0, fontSize: "1.25rem" }} />

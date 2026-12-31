@@ -109,7 +109,11 @@ export function CatalogCard({
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
 
   const sizeAttr = (p.attributes ?? []).find((a) => /size|সাইজ/i.test(a.name));
-  const sizes = attributeAtCheckout ? [] : sizeAttr?.values.map((v) => v.value) ?? [];
+  const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "XXXL", "2XL", "3XL"];
+  const sizes = attributeAtCheckout ? [] : [...(sizeAttr?.values.map((v) => v.value) ?? [])].sort((a, b) => {
+    const ia = SIZE_ORDER.indexOf(a.trim().toUpperCase()); const ib = SIZE_ORDER.indexOf(b.trim().toUpperCase());
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
 
   const selectedVariation = isVariable && selectedSize
     ? (p.variations ?? []).find((v) =>
@@ -169,7 +173,7 @@ export function CatalogCard({
     <div className={`flex flex-col justify-between rounded-2xl border border-gray-100 bg-white p-2.5 shadow-sm transition-transform duration-300 hover:shadow-xl sm:p-3 ${fill ? "h-full w-full" : "w-[270px] min-w-[270px] sm:w-[290px] sm:min-w-[290px] max-w-[290px]"}`}>
       <div>
         <div className="relative mb-3 aspect-[4/5] overflow-hidden rounded-xl bg-gray-100 group">
-          <span className="absolute left-2.5 top-2.5 z-10 rounded bg-white/90 px-2.5 py-0.5 text-xs font-medium text-gray-800 shadow-sm backdrop-blur-sm">
+          <span className="absolute left-2.5 top-2.5 z-10 max-w-[52%] truncate rounded bg-white/90 px-2.5 py-0.5 text-xs font-medium text-gray-800 shadow-sm backdrop-blur-sm">
             {p.category.name}
           </span>
           {hasSale && (
@@ -248,7 +252,7 @@ export function CatalogCard({
             disabled={!allowAddToCart}
             aria-label="কার্টে যোগ করুন"
             title="কার্টে যোগ করুন"
-            className={`flex min-h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-2 text-[0px] font-semibold leading-tight transition min-[480px]:px-2 min-[480px]:text-xs ${
+            className={`flex min-h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-2 text-[11px] font-semibold leading-tight transition min-[480px]:px-2 min-[480px]:text-xs ${
               !allowAddToCart
                 ? "cursor-not-allowed bg-gray-100 text-gray-500"
                 : "bg-gray-100 text-gray-800 hover:bg-gray-200"
@@ -263,12 +267,12 @@ export function CatalogCard({
               rel="noopener noreferrer"
               aria-label="WhatsApp-এ যোগাযোগ করুন"
               title="WhatsApp-এ যোগাযোগ করুন"
-              className="flex min-h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-1 py-2 text-[0px] font-semibold leading-tight text-emerald-800 transition hover:bg-emerald-100 min-[480px]:px-2 min-[480px]:text-xs"
+              className="flex min-h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-1 py-2 text-[11px] font-semibold leading-tight text-emerald-800 transition hover:bg-emerald-100 min-[480px]:px-2 min-[480px]:text-xs"
             >
               <FiMessageCircle size={13} /> হোয়াটসঅ্যাপ
             </a>
           ) : (
-            <span aria-label="WhatsApp unavailable" className="flex min-h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-gray-100 bg-gray-50 px-1 py-2 text-[0px] leading-tight text-gray-400 min-[480px]:px-2 min-[480px]:text-xs">
+            <span aria-label="WhatsApp unavailable" className="flex min-h-10 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-gray-100 bg-gray-50 px-1 py-2 text-[11px] leading-tight text-gray-400 min-[480px]:px-2 min-[480px]:text-xs">
               <FiMessageCircle size={13} /> হোয়াটসঅ্যাপ
             </span>
           )}
