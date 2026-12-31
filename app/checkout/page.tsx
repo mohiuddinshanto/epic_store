@@ -730,7 +730,7 @@ export default function CheckoutPage() {
               অর্ডার করুন — {money(totalAmount)}
             </Button>
             <p className="text-xs text-gray-400" role="note" style={{ margin: 0, textAlign: "center" }}>
-              <FiLock style={{ display: "inline", verticalAlign: "-2px" }} /> অর্ডার সম্পন্ন না করলে আপনার দেওয়া তথ্য সর্বোচ্চ ৩০ দিন রাখা হতে পারে, এরপর স্বয়ংক্রিয়ভাবে মুছে যাবে।
+              <FiLock style={{ display: "inline", verticalAlign: "-2px" }} /> অর্ডার করলে আমাদের <a href="/policies" target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>রিটার্ন, রিফান্ড, Privacy ও Terms</a> নীতিমালা প্রযোজ্য হবে।
             </p>
           </form>
         </div>

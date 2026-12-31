@@ -23,10 +23,13 @@ enum OrderStatus {
   PENDING
   HOLD
   CONFIRMED
+  PACKED
   IN_COURIER
   SHIPPED
   DELIVERED
   CANCELLED
+  RETURNED
+  EXCHANGE
 }
 
 enum PaymentStatus {

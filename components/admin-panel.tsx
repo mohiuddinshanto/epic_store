@@ -2,7 +2,7 @@
 
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Input, Select, SelectItem, Switch, Textarea } from "@heroui/react";
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import toast from "react-hot-toast";
 import { AdminSkeleton } from "./skeletons";
@@ -14,6 +14,12 @@ import { displayOrderSourceMedium, type OrderSourceSnapshot } from "../api/order
 import { FiArrowDown, FiArrowUp, FiBell, FiBox, FiCheck, FiChevronDown, FiChevronRight, FiChevronsLeft, FiClock, FiCopy, FiDollarSign, FiEdit2, FiEye, FiEyeOff, FiExternalLink, FiGrid, FiHome, FiImage, FiLayers, FiLoader, FiMail, FiMessageCircle, FiMoon, FiMoreHorizontal, FiPackage, FiPauseCircle, FiPhone, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiSend, FiSettings, FiShoppingCart, FiShuffle, FiStar, FiSun, FiTag, FiTrash2, FiTruck, FiUpload, FiUser, FiX, FiCreditCard, FiActivity } from "react-icons/fi";
 
 const apiUrl = "";
+
+const productInputClassNames = {
+  inputWrapper: "bg-white border border-slate-300 shadow-none dark:!bg-zinc-900 dark:!border-zinc-700",
+  innerWrapper: "!border-0 !outline-none !ring-0 !shadow-none !bg-transparent",
+  input: "!border-0 !outline-none !ring-0 !shadow-none !bg-transparent text-slate-900 dark:!text-zinc-100 placeholder:text-slate-400 dark:placeholder:!text-zinc-400 focus:!border-0 focus:!outline-none focus:!ring-0 focus:!shadow-none focus-visible:!border-0 focus-visible:!outline-none focus-visible:!ring-0 focus-visible:!shadow-none",
+};
 
 const adminText = (value: string) => value;
 
@@ -316,10 +322,13 @@ const STATUS_LABEL: Record<string, string> = {
   PENDING: "Pending",
   HOLD: "Hold",
   CONFIRMED: "Confirmed",
+  PACKED: "Packed",
   IN_COURIER: "In Courier",
   SHIPPED: "Shipped",
   DELIVERED: "Delivered",
   CANCELLED: "Cancelled",
+  RETURNED: "Returned",
+  EXCHANGE: "Exchange",
 };
 
 type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "backups" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports";
@@ -748,7 +757,7 @@ export function AdminPanel() {
             </nav>
           </div>}
           {section === "overview" && <AdminOverview token={token} config={config} trackingRevision={trackingRevision} onPendingReviewsChange={setPendingReviewCount} onNavigate={navigateTo} onOpenOrder={(id) => { setOpenOrderId(id); navigateTo("orders"); }} />}
-          {section === "products" && <AdminProducts token={token} />}
+          {section === "products" && <AdminProducts token={token} adminTheme={adminTheme} />}
           {section === "media" && <MediaLibrary token={token} />}
           {section === "categories" && <AdminCategories token={token} config={config} save={save} saving={saving} />}
           {section === "orders" && <AdminOrders token={token} config={config} isAdmin={staffScope?.role === "ADMIN"} canViewIncompleteCheckouts={canManageOrders} focusIncompleteCheckouts={location.view === "incomplete-checkouts"} initialOrderId={openOrderId} onInitialOrderOpened={() => setOpenOrderId(null)} language="en" />}
@@ -1096,7 +1105,7 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
         {!orders.length ? (
           <p className="text-sm text-gray-400 dark:text-slate-500">No orders placed yet.</p>
         ) : (
-          <><div className="space-y-3 md:hidden">{orders.map((order) => { const phone = order.shippingDetails?.phone || ""; const wa = bdWa(phone); return <article key={order.id} className="rounded-xl border border-gray-100 p-3 dark:border-white/8"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono text-xs font-bold text-primary">#{order.id.slice(0, 8)}</p><p className="truncate text-sm font-semibold">{order.shippingDetails?.name ?? "Guest"}</p><p className="text-xs text-gray-500">{phone || "No phone"}</p></div><div className="shrink-0 text-right"><p className="whitespace-nowrap text-sm font-bold">{money(order.totalAmount)}</p><span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${order.paymentStatus === "PAID" ? "bg-emerald/10 text-emerald" : "bg-amber/10 text-amber"}`}>{order.paymentStatus}</span></div></div><p className="mt-2 text-xs text-gray-500">{new Date(order.createdAt).toLocaleDateString("en-US", { timeZone: "Asia/Dhaka" })}</p><Select aria-label={`Status for order ${order.id.slice(0, 8)}`} selectedKeys={[order.status]} onChange={(event) => updateOrderStatus(order.id, event.target.value, order.paymentStatus)} className="mt-2 min-h-11 w-full">{["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].map((status) => <SelectItem key={status}>{STATUS_LABEL[status] ?? status}</SelectItem>)}</Select><div className="mt-2 grid grid-cols-2 gap-2">{order.paymentStatus !== "PAID" && <Button size="sm" className="min-h-11" onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>Mark Paid</Button>}{phone && <a className="inline-flex min-h-11 items-center justify-center rounded-xl border px-3 text-sm font-semibold" href={`tel:${phone}`}>Call</a>}{wa && <a className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}</div></article>; })}<Button size="sm" variant="flat" className="min-h-11 w-full" onPress={() => onNavigate("orders")}>View all orders</Button></div><div className="hidden overflow-x-auto md:block">
+          <><div className="space-y-3 md:hidden">{orders.map((order) => { const phone = order.shippingDetails?.phone || ""; const wa = bdWa(phone); return <article key={order.id} className="rounded-xl border border-gray-100 p-3 dark:border-white/8"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono text-xs font-bold text-primary">#{order.id.slice(0, 8)}</p><p className="truncate text-sm font-semibold">{order.shippingDetails?.name ?? "Guest"}</p><p className="text-xs text-gray-500">{phone || "No phone"}</p></div><div className="shrink-0 text-right"><p className="whitespace-nowrap text-sm font-bold">{money(order.totalAmount)}</p><span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${order.paymentStatus === "PAID" ? "bg-emerald/10 text-emerald" : "bg-amber/10 text-amber"}`}>{order.paymentStatus}</span></div></div><p className="mt-2 text-xs text-gray-500">{new Date(order.createdAt).toLocaleDateString("en-US", { timeZone: "Asia/Dhaka" })}</p><Select aria-label={`Status for order ${order.id.slice(0, 8)}`} selectedKeys={[order.status]} onChange={(event) => updateOrderStatus(order.id, event.target.value, order.paymentStatus)} className="mt-2 min-h-11 w-full">{["PENDING", "HOLD", "CONFIRMED", "PACKED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED", "RETURNED", "EXCHANGE"].map((status) => <SelectItem key={status}>{STATUS_LABEL[status] ?? status}</SelectItem>)}</Select><div className="mt-2 grid grid-cols-2 gap-2">{order.paymentStatus !== "PAID" && <Button size="sm" className="min-h-11" onPress={() => updateOrderStatus(order.id, order.status, "PAID")}>Mark Paid</Button>}{phone && <a className="inline-flex min-h-11 items-center justify-center rounded-xl border px-3 text-sm font-semibold" href={`tel:${phone}`}>Call</a>}{wa && <a className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-emerald-200 px-3 text-sm font-semibold text-emerald-700" target="_blank" rel="noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}</div></article>; })}<Button size="sm" variant="flat" className="min-h-11 w-full" onPress={() => onNavigate("orders")}>View all orders</Button></div><div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100 dark:border-white/8">
@@ -1136,7 +1145,7 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
                           onChange={(e) => updateOrderStatus(order.id, e.target.value, order.paymentStatus)}
                           className="w-32"
                         >
-                          {["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"].map((s) => (
+                          {["PENDING", "HOLD", "CONFIRMED", "PACKED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED", "RETURNED", "EXCHANGE"].map((s) => (
                             <SelectItem key={s}>{STATUS_LABEL[s] ?? s}</SelectItem>
                           ))}
                         </Select>
@@ -1436,7 +1445,8 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
 }
 
 /* ==================== PRODUCTS ==================== */
-function AdminProducts({ token }: { token: string }) {
+function AdminProducts({ token, adminTheme }: { token: string; adminTheme: "light" | "dark" }) {
+  const productFormRef = useRef<HTMLFormElement | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsPage, setProductsPage] = useState(1);
   const [productsHasMore, setProductsHasMore] = useState(false);
@@ -1488,6 +1498,56 @@ function AdminProducts({ token }: { token: string }) {
   const [productErrors, setProductErrors] = useState<Record<string, string>>({});
   const [formDirty, setFormDirty] = useState(false);
   const [generating, setGenerating] = useState(false);
+
+  useLayoutEffect(() => {
+    const form = productFormRef.current;
+    if (!form) return;
+    const dark = adminTheme === "dark";
+    const fieldBg = dark ? "#18181b" : "#ffffff";
+    const fieldBorder = dark ? "#3f3f46" : "#cbd5e1";
+    const textColor = dark ? "#f4f4f5" : "#0f172a";
+    const applyFieldStyles = () => {
+      form.querySelectorAll<HTMLElement>('[data-slot="input-wrapper"]').forEach((wrapper) => {
+        wrapper.style.setProperty("background-color", fieldBg, "important");
+        wrapper.style.setProperty("background-image", "none", "important");
+        wrapper.style.setProperty("border", `1px solid ${fieldBorder}`, "important");
+        wrapper.style.setProperty("box-shadow", "none", "important");
+        wrapper.querySelectorAll<HTMLElement>('[data-slot="inner-wrapper"]').forEach((inner) => {
+          inner.style.setProperty("border", "0", "important");
+          inner.style.setProperty("outline", "0", "important");
+          inner.style.setProperty("box-shadow", "none", "important");
+          inner.style.setProperty("background", "transparent", "important");
+        });
+        wrapper.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((input) => {
+          input.style.setProperty("border", "0", "important");
+          input.style.setProperty("outline", "0", "important");
+          input.style.setProperty("box-shadow", "none", "important");
+          input.style.setProperty("background", "transparent", "important");
+          input.style.setProperty("color", textColor, "important");
+          input.style.setProperty("-webkit-text-fill-color", textColor, "important");
+          input.style.setProperty("caret-color", dark ? "#c4b5fd" : "#4f46e5", "important");
+        });
+      });
+      form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([data-slot="input"]), textarea:not([data-slot="input"]), select',
+      ).forEach((input) => {
+        input.style.setProperty("background-color", fieldBg, "important");
+        input.style.setProperty("color", textColor, "important");
+        input.style.setProperty("border-color", fieldBorder, "important");
+        input.style.setProperty("color-scheme", dark ? "dark" : "light");
+      });
+      form.querySelectorAll<HTMLElement>('[data-slot="trigger"]').forEach((trigger) => {
+        trigger.style.setProperty("background-color", fieldBg, "important");
+        trigger.style.setProperty("color", textColor, "important");
+        trigger.style.setProperty("border-color", fieldBorder, "important");
+        trigger.style.setProperty("box-shadow", "none", "important");
+      });
+    };
+    applyFieldStyles();
+    const observer = new MutationObserver(applyFieldStyles);
+    observer.observe(form, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [adminTheme, creating, formStep, advancedOpen, productType, variations.length]);
 
   const variationKey = (v: Variation) =>
     [...v.attributes]
@@ -2137,7 +2197,7 @@ function AdminProducts({ token }: { token: string }) {
       </div>
 
       {creating ? (
-        <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+        <div className="product-form-card bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
           {editingProduct && (
             <div className="mb-4 flex items-center gap-2 text-sm">
               <FiEdit2 className="text-primary" />
@@ -2145,15 +2205,15 @@ function AdminProducts({ token }: { token: string }) {
               <button type="button" onClick={leaveProductForm} className="text-xs text-primary underline ml-2">cancel</button>
             </div>
           )}
-          <form key={editingProduct?.id ?? "new"} onSubmit={saveProduct} className="space-y-5" onClickCapture={() => setFormDirty(true)} onChange={() => { setFormDirty(true); setProductErrors({}); }}>
+          <form ref={productFormRef} key={editingProduct?.id ?? "new"} data-admin-theme={adminTheme} onSubmit={saveProduct} className="product-admin-form space-y-5" onClickCapture={() => setFormDirty(true)} onChange={() => { setFormDirty(true); setProductErrors({}); }}>
             <div className="sticky top-0 z-20 -mx-2 rounded-xl bg-white/95 p-2 backdrop-blur dark:bg-[#11111a]/95 md:static md:bg-transparent md:p-0">
-              <div className="mb-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} onClick={() => setFormStep(index + 1)} className={`min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
+              <div className="product-step-tabs mb-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs" aria-label="Product form steps">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} aria-current={formStep === index + 1 ? "step" : undefined} aria-label={`Step ${index + 1}: ${label}`} onClick={() => setFormStep(index + 1)} className={`product-step-tab min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
               <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
               <p className="mt-1 text-right text-[10px] text-gray-500">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} - data stays as you move between steps</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div id="product-field-name" className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
-              <div className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
+              <div id="product-field-name" className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
+              <div className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
               <Select
                 className={formStep === 1 ? "" : "hidden md:block"}
                 id="product-field-category"
@@ -2169,8 +2229,8 @@ function AdminProducts({ token }: { token: string }) {
                 ))}
               </Select>
               {productErrors.category && <p className="text-xs text-rose-600">{productErrors.category}</p>}
-              <div id="product-field-price" className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />{productErrors.price && <p className="mt-1 text-xs text-rose-600">{productErrors.price}</p>}</div>
-              <div className={formStep === 1 ? "" : "hidden md:block"}><Input labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
+              <div id="product-field-price" className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />{productErrors.price && <p className="mt-1 text-xs text-rose-600">{productErrors.price}</p>}</div>
+              <div className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
               {productType === "SIMPLE" ? <div id="product-field-stock" className={`flex flex-col justify-center gap-3 ${formStep === 3 ? "" : "hidden md:block"}`}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -2180,7 +2240,7 @@ function AdminProducts({ token }: { token: string }) {
                   <Switch size="sm" isSelected={manageStockQty} onValueChange={setManageStockQty} />
                 </div>
                 {manageStockQty ? (
-                  <Input labelPlacement="outside" label="Stock Qty" name="stock" type="number" min="0" defaultValue={String(editingProduct?.stock ?? 10)} />
+                  <Input classNames={productInputClassNames} labelPlacement="outside" label="Stock Qty" name="stock" type="number" min="0" defaultValue={String(editingProduct?.stock ?? 10)} />
                 ) : (
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-sm text-gray-600 dark:text-slate-300">Out of stock</span>
@@ -2736,7 +2796,7 @@ function AdminProducts({ token }: { token: string }) {
             </div>
 
             {formStep === 6 && <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 md:mt-4"><h3 className="font-bold">Review product</h3><p className="mt-2 text-sm"><b>{productName || "Untitled product"}</b> - {categories.filter((category) => selectedCategoryIds.includes(category.id)).map((category) => category.name).join(", ") || "No category"}</p><p className="text-sm">৳ {basePrice || "0"}{productType === "VARIABLE" ? ` - ${variations.length} variations` : ` - stock ${manageStockQty ? "tracked" : "unlimited"}`}</p><p className="text-xs text-gray-500">{gallery.length} image(s) - {productType === "VARIABLE" ? "Variable" : "Simple"}</p></div>}
-            <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-gray-100 bg-white/95 py-3 backdrop-blur dark:border-white/8 dark:bg-[#11111a]/95 md:static md:bg-transparent">
+            <div className="product-form-actions sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-gray-100 bg-white/95 py-3 backdrop-blur dark:border-white/8 dark:bg-[#11111a]/95 md:static md:bg-transparent">
               {formStep > 1 && <button type="button" onClick={() => setFormStep((step) => step - 1)} className="min-h-11 rounded-xl border px-4 text-sm">Back</button>}
               {formStep < 6 && <button type="button" onClick={() => setFormStep((step) => step === 3 && productType === "SIMPLE" ? 5 : step === 5 ? 6 : Math.min(6, step + 1))} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-white md:hidden">{formStep === 5 ? "Review" : "Continue"}</button>}
               <div className="hidden items-center gap-2 md:flex"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>
@@ -3762,11 +3822,11 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
     const results = await Promise.all(selected.map(async (order) => ({ order, ok: await sendToCourier(order, bulkCourier, false) })));
     const successes = results.filter((result) => result.ok).length;
     const failures = results.filter((result) => !result.ok);
-    toast.success(`${successes} sent; ${failures.length} failed${failures.length ? ` (${failures.map((result) => `#${result.order.id.slice(0, 6)}`).join(", ")})` : ""}`);
-    setSelectedOrderIds([]); setBulkCourier(""); load();
+    toast.success(`${successes} sent; ${failures.length} failed${failures.length ? ` (${failures.map((result) => `#${result.order.id.slice(0, 6)}`).join(", ")}) — failed orders stay selected, fix and press Send again to retry` : ""}`);
+    setSelectedOrderIds(failures.map((result) => result.order.id)); if (!failures.length) setBulkCourier(""); load();
   }
 
-  const columns = ["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"];
+  const columns = ["PENDING", "HOLD", "CONFIRMED", "PACKED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED", "RETURNED", "EXCHANGE"];
   const columnColor: Record<string, string> = {
     PENDING: "text-amber border-amber/30 bg-amber/5",
     CONFIRMED: "text-primary border-primary/30 bg-primary/5",

@@ -3545,3 +3545,284 @@ select {
   -webkit-appearance: none !important;
   appearance: none !important;
 }
+
+/* Carousel arrows: always visible, both modes */
+.carousel-arrow{background:#ffffff!important;color:#111827!important;border:1px solid #d1d5db!important}
+.carousel-arrow svg{color:#111827!important;stroke:#111827!important}
+.carousel-arrow:hover{background:var(--primary)!important;color:#ffffff!important}
+.carousel-arrow:hover svg{color:#ffffff!important;stroke:#ffffff!important}
+html[data-store-theme="dark"] .carousel-arrow{background:#27272a!important;color:#fafafa!important;border-color:#52525b!important}
+html[data-store-theme="dark"] .carousel-arrow svg{color:#fafafa!important;stroke:#fafafa!important}
+html[data-store-theme="dark"] .carousel-arrow:hover{background:var(--primary)!important;color:#ffffff!important}
+html[data-store-theme="dark"] .carousel-arrow:hover svg{color:#ffffff!important;stroke:#ffffff!important}
+
+/* Fixed site width: content centered, not full-screen */
+.max-w-7xl{max-width:80rem!important;margin-inline:auto!important}
+main{max-width:1280px;margin-inline:auto;width:100%}
+
+/* Nav: never squeeze/wrap */
+.site-nav{gap:16px}
+.site-nav .nav-links{flex-wrap:nowrap!important;white-space:nowrap}
+.site-nav .nav-links a{white-space:nowrap}
+@media (max-width:1280px){.site-nav .store-global-search{display:none!important}}
+@media (max-width:1024px){.site-nav .nav-links{display:none!important}.site-nav .menu-toggle{display:inline-flex!important}}
+/* Carousel arrow icon clearly visible on hover */
+.carousel-arrow{z-index:20!important}
+.carousel-arrow svg{width:24px!important;height:24px!important;display:block!important}
+.carousel-arrow span{color:inherit!important;display:block}
+.carousel-arrow{display:grid!important;place-items:center!important;padding:0!important}
+.carousel-arrow span{font-size:34px!important;line-height:1!important;transform:translateY(-3px)}
+
+/* Keep admin controls and editor icons legible in both admin color schemes. */
+[data-admin-panel] button svg,
+[data-admin-panel] a svg,
+[data-admin-panel] [role="button"] svg {
+  display: block !important;
+  flex: 0 0 auto;
+  max-width: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  color: currentColor;
+  stroke: currentColor;
+}
+[data-admin-panel] .rt-toolbar button {
+  color: #334155 !important;
+}
+[data-admin-panel] .rt-toolbar button svg {
+  width: 14px !important;
+  height: 14px !important;
+  min-width: 14px;
+  min-height: 14px;
+  overflow: visible;
+  color: inherit !important;
+  stroke: currentColor !important;
+  fill: none !important;
+}
+.dark [data-admin-panel] .rt-toolbar button { color: #e2e8f0 !important; }
+.dark [data-admin-panel] .rt-toolbar button:hover { color: #a5b4fc !important; }
+.rt-editor img { display: inline-block; max-width: 100%; height: auto; vertical-align: middle; }
+[data-admin-panel] [data-slot="input-wrapper"] input,
+[data-admin-panel] [data-slot="input-wrapper"] textarea,
+[data-admin-panel] [data-slot="input"],
+[data-admin-panel] [data-slot="inner-wrapper"],
+[data-admin-panel] [data-slot="inner-wrapper"] input,
+[data-admin-panel] [data-slot="inner-wrapper"] textarea {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+[data-slot="input-wrapper"] [data-slot="inner-wrapper"] {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+[data-slot="input-wrapper"]::before,
+[data-slot="input-wrapper"]::after {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+html:not([data-store-theme="dark"]) [data-slot="input-wrapper"] {
+  background-color: #ffffff !important;
+  border: 1px solid #dbe3ed !important;
+}
+html:not([data-store-theme="dark"]) [data-slot="input-wrapper"]:focus-within,
+html:not([data-store-theme="dark"]) [data-slot="input-wrapper"][data-focus="true"] {
+  background-color: #ffffff !important;
+  border-color: #818cf8 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [data-slot="input-wrapper"] {
+  background-color: #18181b !important;
+  border-color: rgba(255,255,255,.16) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [data-slot="input-wrapper"]:focus-within,
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [data-slot="input-wrapper"][data-focus="true"] {
+  border-color: var(--primary) !important;
+}
+.dark [data-admin-panel] [data-slot="input-wrapper"] {
+  background-color: #18181b !important;
+  border: 1px solid #3f3f46 !important;
+}
+.dark [data-admin-panel] [data-slot="input-wrapper"]:focus-within,
+.dark [data-admin-panel] [data-slot="input-wrapper"][data-focus="true"] {
+  background-color: #18181b !important;
+  border-color: #818cf8 !important;
+}
+.dark [data-admin-panel] [data-slot="input-wrapper"] input,
+.dark [data-admin-panel] [data-slot="input-wrapper"] textarea,
+.dark [data-admin-panel] [data-slot="input"],
+.dark [data-admin-panel] [data-slot="inner-wrapper"] input,
+.dark [data-admin-panel] [data-slot="inner-wrapper"] textarea {
+  color: #f4f4f5 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  caret-color: #c4b5fd !important;
+}
+.dark [data-admin-panel] [data-slot="input-wrapper"] input::placeholder,
+.dark [data-admin-panel] [data-slot="input-wrapper"] textarea::placeholder,
+.dark [data-admin-panel] input::placeholder,
+.dark [data-admin-panel] textarea::placeholder {
+  color: #a1a1aa !important;
+  -webkit-text-fill-color: #a1a1aa !important;
+  opacity: 1 !important;
+}
+.dark [data-admin-panel] :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), textarea, select) {
+  color-scheme: dark;
+}
+.dark [data-admin-panel] :where(textarea, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])):not([data-slot="input"]) {
+  background-color: #18181b !important;
+  color: #f4f4f5 !important;
+  border-color: #3f3f46 !important;
+}
+
+/* Product editor: HeroUI wraps the editable control in several nested slots.
+   Keep the rounded wrapper as the only visible field border. */
+.product-admin-form [data-slot="input-wrapper"] {
+  border: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+  box-shadow: none !important;
+  outline: none !important;
+  forced-color-adjust: none;
+}
+.product-admin-form [data-slot="input-wrapper"]:focus-within,
+.product-admin-form [data-slot="input-wrapper"][data-focus="true"] {
+  border-color: #818cf8 !important;
+  background: #ffffff !important;
+  box-shadow: 0 0 0 2px rgba(99,102,241,.12) !important;
+}
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"] {
+  background-color: #18181b !important;
+  background-image: none !important;
+  border-color: #3f3f46 !important;
+}
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"]:focus-within,
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"][data-focus="true"] {
+  border-color: #818cf8 !important;
+}
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"] [data-slot="input"],
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"] input,
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"] textarea {
+  background-color: transparent !important;
+  color: #f4f4f5 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  caret-color: #c4b5fd !important;
+}
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"] input::placeholder,
+.product-admin-form[data-admin-theme="dark"] [data-slot="input-wrapper"] textarea::placeholder {
+  color: #a1a1aa !important;
+  -webkit-text-fill-color: #a1a1aa !important;
+  opacity: 1 !important;
+}
+.product-admin-form[data-admin-theme="dark"] :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), textarea, select):not([data-slot="input"]) {
+  background-color: #18181b !important;
+  color: #f4f4f5 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  border-color: #3f3f46 !important;
+  color-scheme: dark;
+}
+.product-admin-form[data-admin-theme="dark"] :where(input, textarea)::placeholder {
+  color: #a1a1aa !important;
+  -webkit-text-fill-color: #a1a1aa !important;
+  opacity: 1 !important;
+}
+@media (max-width: 639px) {
+  .product-form-card { padding: 14px !important; }
+  .product-step-tabs {
+    display: flex !important;
+    max-width: 100%;
+    gap: 6px !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0 0 4px;
+    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+  .product-step-tabs::-webkit-scrollbar { display: none; }
+  .product-step-tabs .product-step-tab {
+    flex: 0 0 96px;
+    min-width: 96px;
+    min-height: 42px;
+    padding-inline: 8px !important;
+    white-space: nowrap;
+    font-size: 11px !important;
+    scroll-snap-align: start;
+  }
+  .product-form-actions {
+    gap: 8px !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  }
+}
+.product-admin-form [data-slot="input-wrapper"] [data-slot="inner-wrapper"],
+.product-admin-form [data-slot="input-wrapper"] [data-slot="input"],
+.product-admin-form [data-slot="input-wrapper"] input,
+.product-admin-form [data-slot="input-wrapper"] textarea {
+  border: 0 !important;
+  border-width: 0 !important;
+  outline: none !important;
+  outline-style: none !important;
+  outline-width: 0 !important;
+  box-shadow: none !important;
+  -webkit-box-shadow: none !important;
+  background: transparent !important;
+  background-image: none !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  forced-color-adjust: none;
+}
+.dark .product-admin-form [data-slot="input-wrapper"] {
+  border-color: #3f3f46 !important;
+  background: #18181b !important;
+}
+.dark .product-admin-form [data-slot="input-wrapper"]:focus-within,
+.dark .product-admin-form [data-slot="input-wrapper"][data-focus="true"] {
+  border-color: #818cf8 !important;
+  background: #18181b !important;
+}
+.dark .product-admin-form [data-slot="input-wrapper"] [data-slot="input"],
+.dark .product-admin-form [data-slot="input-wrapper"] input,
+.dark .product-admin-form [data-slot="input-wrapper"] textarea {
+  color: #f4f4f5 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  caret-color: #c4b5fd !important;
+}
+.dark .product-admin-form [data-slot="input-wrapper"] input::placeholder,
+.dark .product-admin-form [data-slot="input-wrapper"] textarea::placeholder {
+  color: #a1a1aa !important;
+  -webkit-text-fill-color: #a1a1aa !important;
+  opacity: 1 !important;
+}
+.dark .product-admin-form :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), textarea, select):not([data-slot="input"]) {
+  background: #18181b !important;
+  color: #f4f4f5 !important;
+  border-color: #3f3f46 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  color-scheme: dark;
+}
+html.dark [data-admin-panel] .product-admin-form [data-slot="input-wrapper"],
+html.dark .product-admin-form [data-slot="input-wrapper"] {
+  background-color: #18181b !important;
+  background-image: none !important;
+  border-color: #3f3f46 !important;
+}
+html.dark [data-admin-panel] .product-admin-form [data-slot="input-wrapper"]:focus-within,
+html.dark .product-admin-form [data-slot="input-wrapper"]:focus-within,
+html.dark [data-admin-panel] .product-admin-form [data-slot="input-wrapper"][data-focus="true"] {
+  background-color: #18181b !important;
+  border-color: #818cf8 !important;
+}
+html.dark [data-admin-panel] .product-admin-form [data-slot="input-wrapper"] input,
+html.dark [data-admin-panel] .product-admin-form [data-slot="input-wrapper"] [data-slot="input"],
+html.dark [data-admin-panel] .product-admin-form [data-slot="input-wrapper"] textarea,
+html.dark .product-admin-form [data-slot="input-wrapper"] input,
+html.dark .product-admin-form [data-slot="input-wrapper"] [data-slot="input"],
+html.dark .product-admin-form [data-slot="input-wrapper"] textarea {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #f4f4f5 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  caret-color: #c4b5fd !important;
+}

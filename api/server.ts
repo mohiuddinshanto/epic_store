@@ -2,8 +2,7 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import express from "express";
-import { randomUUID, timingSafeEqual } from "node:crypto";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -90,7 +89,7 @@ app.use((req, res, next) => {
 // tracking events) is rejected with a retryable 503, and in-flight writes
 // are lease-tracked so the backup can drain them before exporting.
 app.use((req, res, next) => { void backupMaintenanceMiddleware(req, res, next); });
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "1mb", verify: (req, _res, buf) => { (req as unknown as { rawBody?: Buffer }).rawBody = buf; } }));
 app.use((req, res, next) => {
   if (req.path.startsWith("/api/")) {
     res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0");
@@ -1078,7 +1077,7 @@ app.post("/api/orders", rateLimit({ windowMs: 10 * 60_000, max: 20, message: "To
   const schema = z.object({
     paymentMethod: z.string().min(2),
     couponId: z.string().optional(),
-    checkoutSessionId: z.string().min(16).max(64).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+    checkoutSessionId: z.string().min(16).max(64).regex(/^[a-zA-Z0-9_-]+$/),
     tracking: z.object({ fbp: z.string().max(255).optional(), fbc: z.string().max(255).optional(), ttclid: z.string().max(1000).optional(), ttp: z.string().max(255).optional(), sourceUrl: z.string().url().max(2048).optional(), checkoutSourceUrl: z.string().url().max(2048).optional(), checkoutEventId: z.string().uuid().optional(), checkoutEventTime: z.number().int().positive().optional(), checkoutData: z.record(z.string(), z.unknown()).optional(), orderSource: z.record(z.string(), z.unknown()).optional() }).optional(),
     shippingDetails: z.record(z.string(), z.unknown()),
     orderItems: z
@@ -1810,7 +1809,7 @@ app.get("/api/admin/orders", requireAuth, requireRole("ADMIN", "STAFF"), require
 });
 
 app.get("/api/admin/orders/export.csv", requireAuth, requireRole("ADMIN"), async (req, res) => {
-  const parsed = z.object({ from: z.string().date().optional(), to: z.string().date().optional(), status: z.enum(["PENDING", "HOLD", "CONFIRMED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED"]).optional(), paid: z.enum(["true", "false"]).optional() }).safeParse(req.query);
+  const parsed = z.object({ from: z.string().date().optional(), to: z.string().date().optional(), status: z.enum(["PENDING", "HOLD", "CONFIRMED", "PACKED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED", "RETURNED", "EXCHANGE"]).optional(), paid: z.enum(["true", "false"]).optional() }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Invalid CSV filters" });
   const { from, to, status } = parsed.data;
   const dayStart = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }) + "T00:00:00+06:00");
@@ -1902,6 +1901,67 @@ app.post("/api/admin/orders/:id/restore", requireAuth, requireRole("ADMIN"), asy
   res.json({ restored: true });
 });
 
+
+// --- Order operations: status transitions + stock restore (audit items 3, 9, 10) ---
+const ORDER_TRANSITIONS: Record<string, string[]> = {
+  PENDING: ["HOLD", "CONFIRMED", "CANCELLED"],
+  HOLD: ["PENDING", "CONFIRMED", "CANCELLED"],
+  CONFIRMED: ["HOLD", "PACKED", "IN_COURIER", "CANCELLED"],
+  PACKED: ["IN_COURIER", "CANCELLED"],
+  IN_COURIER: ["SHIPPED", "DELIVERED", "RETURNED", "EXCHANGE", "CANCELLED"],
+  SHIPPED: ["DELIVERED", "RETURNED", "EXCHANGE"],
+  DELIVERED: ["RETURNED", "EXCHANGE"],
+  RETURNED: ["EXCHANGE"],
+  EXCHANGE: ["PACKED", "IN_COURIER", "DELIVERED"],
+  CANCELLED: [],
+};
+async function adjustOrderStock(tx: Prisma.TransactionClient, order: { orderItems: unknown; shippingDetails: unknown }, direction: "restore" | "deduct") {
+  const items = Array.isArray(order.orderItems) ? order.orderItems as { productId?: string; variationId?: string; qty?: number }[] : [];
+  for (const item of items) {
+    if (!item.productId || !item.qty) continue;
+    if (item.variationId) {
+      await tx.productVariation.updateMany({ where: { id: item.variationId, manageStock: true }, data: { stock: direction === "restore" ? { increment: item.qty } : { decrement: item.qty } } });
+    } else {
+      await tx.product.updateMany({ where: { id: item.productId, manageStock: true }, data: { stock: direction === "restore" ? { increment: item.qty } : { decrement: item.qty } } });
+    }
+  }
+}
+async function applyOrderStatusChange(tx: Prisma.TransactionClient, prior: { id: string; status: string; paymentStatus: string; orderItems: unknown; shippingDetails: unknown }, nextStatus: string | undefined, nextPayment: string | undefined, changedById?: string, enforceTransition = false) {
+  if (enforceTransition && nextStatus && nextStatus !== prior.status && !(ORDER_TRANSITIONS[prior.status] ?? []).includes(nextStatus)) {
+    throw Object.assign(new Error(`Invalid status change: ${prior.status} -> ${nextStatus}`), { statusCode: 409, code: "INVALID_TRANSITION" });
+  }
+  const sd = { ...((prior.shippingDetails as Record<string, unknown> | null) ?? {}) };
+  let stockRestored = sd._stockRestored === true;
+  if (nextStatus && ["CANCELLED", "RETURNED"].includes(nextStatus) && !stockRestored) {
+    await adjustOrderStock(tx, prior, "restore"); stockRestored = true;
+  } else if (nextStatus && !["CANCELLED", "RETURNED"].includes(nextStatus) && stockRestored && prior.status !== "DELIVERED") {
+    await adjustOrderStock(tx, prior, "deduct"); stockRestored = false;
+  }
+  sd._stockRestored = stockRestored;
+  const result = await tx.order.update({ where: { id: prior.id }, data: { ...(nextStatus ? { status: nextStatus as never } : {}), ...(nextPayment ? { paymentStatus: nextPayment as never } : {}), shippingDetails: sd as Prisma.InputJsonValue } });
+  if ((nextStatus && prior.status !== result.status) || (nextPayment && prior.paymentStatus !== result.paymentStatus)) {
+    await tx.orderStatusHistory.create({ data: { orderId: result.id, fromStatus: prior.status as never, toStatus: result.status, paymentStatus: result.paymentStatus, changedById } });
+  }
+  return result;
+}
+
+
+app.post("/api/admin/orders/bulk-status", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
+  const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(200), status: z.enum(["PENDING", "HOLD", "CONFIRMED", "PACKED", "IN_COURIER", "SHIPPED", "DELIVERED", "CANCELLED", "RETURNED", "EXCHANGE"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Select 1-200 orders and a valid status" });
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  for (const id of parsed.data.ids) {
+    try {
+      const prior = await prisma.order.findFirst({ where: { id, deletedAt: null } });
+      if (!prior) { results.push({ id, ok: false, error: "Order not found" }); continue; }
+      if (req.user && !staffCanAccessOrderItems(req.user, prior.orderItems)) { results.push({ id, ok: false, error: "Not authorized" }); continue; }
+      await prisma.$transaction((tx) => applyOrderStatusChange(tx, prior, parsed.data.status, undefined, req.user?.id));
+      results.push({ id, ok: true });
+    } catch (error) { results.push({ id, ok: false, error: (error as Error).message }); }
+  }
+  res.json({ results, succeeded: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length });
+});
+
 app.delete("/api/admin/orders/bulk", requireAuth, requireRole("ADMIN"), async (req, res) => {
   const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(500) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Select between 1 and 500 orders" });
@@ -1936,15 +1996,22 @@ app.patch("/api/admin/orders/:id", requireAuth, requireRole("ADMIN", "STAFF"), r
     if (!/^01[3-9]\d{8}$/.test(localPhone)) return res.status(400).json({ error: "A valid Bangladesh mobile number is required before courier dispatch" });
     if (![shipping.address, shipping.district, shipping.division].some((value) => typeof value === "string" && value.trim())) return res.status(400).json({ error: "A delivery address is required before courier dispatch" });
   }
-  const updated = await prisma.$transaction(async (tx) => {
-    const updateData: Prisma.OrderUpdateInput = { ...data.data, ...(data.data.followUpAt ? { followUpAt: new Date(`${data.data.followUpAt}T00:00:00+06:00`) } : {}) };
-    if (data.data.status && data.data.status !== "HOLD" && data.data.followUpAt === undefined) updateData.followUpAt = null;
-    const result = await tx.order.update({ where: { id: String(req.params.id), deletedAt: null }, data: updateData });
-    if ((data.data.status && prior.status !== result.status) || (data.data.paymentStatus && prior.paymentStatus !== result.paymentStatus)) {
-      await tx.orderStatusHistory.create({ data: { orderId: result.id, fromStatus: prior.status, toStatus: result.status, paymentStatus: result.paymentStatus, changedById: req.user?.id } });
-    }
-    return result;
-  });
+  let updated;
+  try {
+    updated = await prisma.$transaction(async (tx) => {
+      const result = await applyOrderStatusChange(tx, prior, data.data.status, data.data.paymentStatus, req.user?.id);
+      const extra: Prisma.OrderUpdateInput = {};
+      if (data.data.courierName !== undefined) extra.courierName = data.data.courierName;
+      if (data.data.courierTrackingId !== undefined) extra.courierTrackingId = data.data.courierTrackingId;
+      if (data.data.followUpAt) extra.followUpAt = new Date(`${data.data.followUpAt}T00:00:00+06:00`);
+      else if (data.data.status && data.data.status !== "HOLD" && data.data.followUpAt === undefined) extra.followUpAt = null;
+      return Object.keys(extra).length ? tx.order.update({ where: { id: result.id }, data: extra }) : result;
+    });
+  } catch (error) {
+    const e = error as { statusCode?: number; code?: string; message?: string };
+    if (e.statusCode) return res.status(e.statusCode).json({ error: e.message, code: e.code });
+    throw error;
+  }
   if ((data.data.status && prior.status !== updated.status) || (data.data.paymentStatus && prior.paymentStatus !== updated.paymentStatus)) {
     await recordActivity(req, data.data.paymentStatus === "PAID" && prior.paymentStatus !== "PAID" ? "MARK_PAID" : "STATUS_CHANGE", "Order", updated.id,
       { status: prior.status, paymentStatus: prior.paymentStatus, followUpAt: prior.followUpAt, courierName: prior.courierName, courierTrackingId: prior.courierTrackingId },
@@ -2004,10 +2071,10 @@ app.get("/api/admin/orders/:id/status-history", requireAuth, requireRole("ADMIN"
 
 
 // Pathao Courier API V2: Bearer api_token, one-time refresh_token rotation.
-type PathaoCourierConfig = { enabled?: boolean; mode?: "sandbox" | "live"; apiToken?: string; refreshToken?: string; storeId?: number; defaultWeightKg?: number };
-type RedxCourierConfig = { enabled?: boolean; mode?: "sandbox" | "live"; apiKey?: string; pickupStoreId?: number; defaultWeightGrams?: number; isClosedBox?: boolean };
-type CarrybeeCourierConfig = { enabled?: boolean; mode?: "sandbox" | "live"; clientId?: string; clientSecret?: string; clientContext?: string; storeId?: string; defaultWeightGrams?: number; isClosedBox?: boolean };
-type CourierConfigShape = { steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string }; pathao?: PathaoCourierConfig; redx?: RedxCourierConfig; carrybee?: CarrybeeCourierConfig };
+type PathaoCourierConfig = { webhookSecret?: string; enabled?: boolean; mode?: "sandbox" | "live"; apiToken?: string; refreshToken?: string; storeId?: number; defaultWeightKg?: number };
+type RedxCourierConfig = { webhookSecret?: string; enabled?: boolean; mode?: "sandbox" | "live"; apiKey?: string; pickupStoreId?: number; defaultWeightGrams?: number; isClosedBox?: boolean };
+type CarrybeeCourierConfig = { webhookSecret?: string; enabled?: boolean; mode?: "sandbox" | "live"; clientId?: string; clientSecret?: string; clientContext?: string; storeId?: string; defaultWeightGrams?: number; isClosedBox?: boolean };
+type CourierConfigShape = { steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string; webhookSecret?: string }; pathao?: PathaoCourierConfig; redx?: RedxCourierConfig; carrybee?: CarrybeeCourierConfig };
 
 async function loadCourierConfig(): Promise<CourierConfigShape> {
   const row = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { courierConfig: true } });
@@ -2508,7 +2575,7 @@ app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN
   const settings = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" }, select: { courierConfig: true } });
   if (!settings || !settings.courierConfig) return res.status(400).json({ error: "Steadfast is not configured" });
   const courier = (settings.courierConfig as { encrypted?: string })?.encrypted
-    ? (decrypt<{ steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string } }>(String((settings.courierConfig as { encrypted?: string }).encrypted)) ?? {})
+    ? (decrypt<{ steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string; webhookSecret?: string } }>(String((settings.courierConfig as { encrypted?: string }).encrypted)) ?? {})
     : {};
   const sf = courier.steadfast;
   if (!sf?.enabled) return res.status(400).json({ error: "Steadfast is not enabled" });
@@ -2577,7 +2644,7 @@ function getSteadfastClient() {
 function decodeSteadfast(settings: { courierConfig: unknown } | null) {
   if (!settings?.courierConfig) return null;
   const courier = (settings.courierConfig as { encrypted?: string })?.encrypted
-    ? (decrypt<{ steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string } }>(String((settings.courierConfig as { encrypted?: string }).encrypted)) ?? {})
+    ? (decrypt<{ steadfast?: { enabled?: boolean; apiKey?: string; secretKey?: string; webhookSecret?: string } }>(String((settings.courierConfig as { encrypted?: string }).encrypted)) ?? {})
     : {};
   const sf = courier.steadfast;
   if (!sf?.enabled || !sf.apiKey || !sf.secretKey) return null;
@@ -3304,6 +3371,7 @@ const SECRET_KEYS = new Set([
   "refreshToken",
   "apiToken",
   "clientContext",
+  "webhookSecret",
 ]);
 
 /** Recursively replace secret string values with a mask for browser responses. */
@@ -3611,10 +3679,10 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
       emailConfig: z.object({ host: z.string().trim().min(1), port: z.number().int().min(1).max(65535), user: z.string(), pass: z.string(), fromEmail: z.string().email() }).optional(),
       courierConfig: z
         .object({
-          steadfast: z.object({ enabled: z.boolean(), apiKey: z.string().optional(), secretKey: z.string().optional() }).optional(),
-          pathao: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), apiToken: z.string().trim().max(500).optional(), refreshToken: z.string().trim().max(500).optional(), storeId: z.number().int().positive().optional(), defaultWeightKg: z.number().min(0.5).max(10).optional(), clientId: z.string().optional(), clientSecret: z.string().optional(), clientEmail: z.string().email().optional(), password: z.string().optional() }).optional(),
-          redx: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), apiKey: z.string().trim().max(2000).optional(), pickupStoreId: z.number().int().positive().optional(), defaultWeightGrams: z.number().int().min(1).max(100000).optional(), isClosedBox: z.boolean().optional() }).optional(),
-          carrybee: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), clientId: z.string().trim().max(200).optional(), clientSecret: z.string().trim().max(500).optional(), clientContext: z.string().trim().max(500).optional(), storeId: z.string().trim().max(100).optional(), defaultWeightGrams: z.number().int().min(1).max(25000).optional(), isClosedBox: z.boolean().optional() }).optional(),
+          steadfast: z.object({ enabled: z.boolean(), apiKey: z.string().optional(), secretKey: z.string().optional(), webhookSecret: z.string().trim().max(500).optional() }).optional(),
+          pathao: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), apiToken: z.string().trim().max(500).optional(), refreshToken: z.string().trim().max(500).optional(), storeId: z.number().int().positive().optional(), defaultWeightKg: z.number().min(0.5).max(10).optional(), clientId: z.string().optional(), clientSecret: z.string().optional(), clientEmail: z.string().email().optional(), password: z.string().optional(), webhookSecret: z.string().trim().max(500).optional() }).optional(),
+          redx: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), apiKey: z.string().trim().max(2000).optional(), pickupStoreId: z.number().int().positive().optional(), defaultWeightGrams: z.number().int().min(1).max(100000).optional(), isClosedBox: z.boolean().optional(), webhookSecret: z.string().trim().max(500).optional() }).optional(),
+          carrybee: z.object({ enabled: z.boolean(), mode: z.enum(["sandbox", "live"]).optional(), clientId: z.string().trim().max(200).optional(), clientSecret: z.string().trim().max(500).optional(), clientContext: z.string().trim().max(500).optional(), storeId: z.string().trim().max(100).optional(), defaultWeightGrams: z.number().int().min(1).max(25000).optional(), isClosedBox: z.boolean().optional(), webhookSecret: z.string().trim().max(500).optional() }).optional(),
         })
         .optional(),
       storageConfig: z
@@ -3847,10 +3915,81 @@ export function startBackgroundJobs() {
   if (!restoreMaintenanceActive()) void abandonedCheckoutCleanup();
 }
 
+
+// --- Courier webhooks (audit item 5) ---
+// Steadfast: Authorization Bearer token + X-Signature HMAC-SHA256(raw body) + Idempotency-Key (official webhook page).
+// Pathao: webhook secret; integration handshake must return 202 + X-Pathao-Merchant-Webhook-Integration-Secret header (official panel).
+// RedX: callback POST tracking_number/status (official developer page; no signature documented -> optional shared secret header).
+// CarryBee: X-Carrybee-Webhook-Signature header (official events page; algorithm not documented -> shared-secret compare + optional HMAC).
+const COURIER_STATUS_RANK: Record<string, number> = { pending: 1, pickup_pending: 1, created: 1, in_transit: 2, delivery_in_progress: 2, ready_for_delivery: 2, assigned_for_delivery: 2, agent_hold: 2, hold: 2, partial_delivered: 3, partial_delivery: 3, delivered: 4, paid: 4, cancelled: 4, returned: 4 };
+async function ensureWebhookTables() {
+  await prisma.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS courier_webhook_events (id VARCHAR(64) PRIMARY KEY, courier VARCHAR(32) NOT NULL, event_key VARCHAR(191) NOT NULL, status VARCHAR(64) NULL, payload JSON NULL, created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), UNIQUE KEY uq_courier_event (courier, event_key))");
+  await prisma.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS error_logs (id VARCHAR(64) PRIMARY KEY, route VARCHAR(255) NULL, message TEXT NULL, stack TEXT NULL, created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3))");
+}
+async function recordErrorLog(route: string, error: unknown) {
+  try { await ensureWebhookTables(); await prisma.$executeRaw`INSERT INTO error_logs (id, route, message, stack) VALUES (${randomUUID()}, ${route.slice(0,255)}, ${error instanceof Error ? error.message.slice(0,2000) : String(error).slice(0,2000)}, ${error instanceof Error ? (error.stack ?? "").slice(0,4000) : null})`; } catch { /* never break request */ }
+}
+function safeEqual(a: string, b: string) { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); }
+async function handleCourierWebhook(courier: string, req: express.Request, res: express.Response) {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const config = await loadCourierConfig().catch(() => ({} as CourierConfigShape));
+  const secret = String((config as Record<string, Record<string, unknown>>)[courier]?.webhookSecret ?? "");
+  const raw = (req as unknown as { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(body));
+  if (courier === "pathao" && body.event === "webhook_integration") {
+    res.setHeader("X-Pathao-Merchant-Webhook-Integration-Secret", "f3992ecc-59da-4cbe-a049-a13da2018d51");
+    return res.status(202).json({ ok: true });
+  }
+  if (secret) {
+    let verified = false;
+    if (courier === "steadfast") {
+      const sig = String(req.get("x-signature") ?? "");
+      const expected = createHmac("sha256", secret).update(raw).digest("hex");
+      verified = safeEqual(sig, expected) || safeEqual(String(req.get("authorization") ?? ""), `Bearer ${secret}`);
+    } else if (courier === "carrybee") {
+      const sig = String(req.get("x-carrybee-webhook-signature") ?? "");
+      verified = safeEqual(sig, secret) || safeEqual(sig, createHmac("sha256", secret).update(raw).digest("hex"));
+    } else {
+      const provided = String(req.get("x-webhook-secret") ?? req.get("x-pathao-merchant-webhook-secret") ?? req.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+      verified = safeEqual(provided, secret);
+    }
+    if (!verified) return res.status(401).json({ error: "Invalid webhook signature" });
+  }
+  const tracking = String(body.tracking_number ?? body.consignment_id ?? body.tracking_id ?? body.merchant_order_id ?? body.invoice ?? "");
+  const statusRaw = String(body.status ?? body.event ?? body.transfer_status ?? "").toLowerCase().replaceAll("-", "_").replaceAll(" ", "_").replace(/^order\./, "").replaceAll("-", "_");
+  const eventKey = String(req.get("idempotency-key") ?? "") || createHash("sha256").update(courier + raw.toString()).digest("hex");
+  await ensureWebhookTables();
+  try {
+    await prisma.$executeRaw`INSERT INTO courier_webhook_events (id, courier, event_key, status, payload) VALUES (${randomUUID()}, ${courier}, ${eventKey.slice(0,191)}, ${statusRaw.slice(0,64)}, ${JSON.stringify(body).slice(0,8000)})`;
+  } catch { return res.status(200).json({ ok: true, duplicate: true }); }
+  if (tracking && statusRaw) {
+    const order = await prisma.order.findFirst({ where: { deletedAt: null, OR: [{ courierTrackingId: tracking }, { id: tracking }] } });
+    if (order) {
+      const sd = { ...((order.shippingDetails as Record<string, unknown> | null) ?? {}) };
+      const prevRank = COURIER_STATUS_RANK[String(sd._courierWebhookStatus ?? "")] ?? 0;
+      const nextRank = COURIER_STATUS_RANK[statusRaw] ?? 0;
+      if (nextRank >= prevRank) {
+        sd._courierWebhookStatus = statusRaw; sd._courierWebhookAt = new Date().toISOString();
+        const mapped = statusRaw === "delivered" || statusRaw === "paid" ? "DELIVERED" : statusRaw === "cancelled" ? "CANCELLED" : statusRaw.includes("return") ? "RETURNED" : statusRaw.includes("partial") ? "DELIVERED" : undefined;
+        await prisma.$transaction(async (tx) => {
+          await tx.order.update({ where: { id: order.id }, data: { shippingDetails: sd as Prisma.InputJsonValue } });
+          if (mapped && mapped !== order.status && (ORDER_TRANSITIONS[order.status] ?? []).includes(mapped)) {
+            await applyOrderStatusChange(tx, { ...order, shippingDetails: sd }, mapped, statusRaw === "paid" ? "PAID" : undefined, undefined, true);
+          }
+        }).catch((error) => recordErrorLog(`webhook:${courier}`, error));
+      }
+    }
+  }
+  return res.status(200).json({ ok: true });
+}
+for (const courier of ["steadfast", "pathao", "redx", "carrybee"]) {
+  app.post(`/api/webhooks/${courier}`, (req, res) => { void handleCourierWebhook(courier, req, res).catch(async (error) => { await recordErrorLog(`webhook:${courier}`, error); res.status(500).json({ error: "Webhook processing failed" }); }); });
+}
+
 registerBackupRoutes(app, recordActivity);
 
-app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((error: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(error);
+  void recordErrorLog(`${req.method} ${req.path}`, error);
   res.status(500).json({ error: "Internal server error" });
 });
 

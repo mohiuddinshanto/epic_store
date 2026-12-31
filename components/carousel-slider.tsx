@@ -2,7 +2,6 @@
 
 import type { ReactNode } from "react";
 import { useRef } from "react";
-import { FiChevronLeft, FiChevronRight } from "react-icons/fi";
 import { Autoplay, Navigation, Pagination } from "swiper/modules";
 import { Swiper, SwiperSlide } from "swiper/react";
 import "swiper/css";
@@ -38,17 +37,17 @@ export function CarouselSlider({ items, seconds, auto, perView, pagination, loop
         ref={prevRef}
         type="button"
         aria-label="Previous slide"
-        className="absolute left-2 top-1/2 z-10 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full border border-slate-200 bg-white/95 text-slate-600 opacity-0 shadow-md transition-all hover:border-primary/40 hover:text-primary md:grid group-hover:opacity-100"
+        className="absolute left-2 top-1/2 z-10 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full border border-slate-200 bg-white/95 text-slate-600 carousel-arrow opacity-0 shadow-md transition-all md:grid group-hover:opacity-100"
       >
-        <FiChevronLeft size={20} />
+        <span aria-hidden="true" style={{ fontSize: 28, lineHeight: 1, fontWeight: 700 }}>&#8249;</span>
       </button>
       <button
         ref={nextRef}
         type="button"
         aria-label="Next slide"
-        className="absolute right-2 top-1/2 z-10 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full border border-slate-200 bg-white/95 text-slate-600 opacity-0 shadow-md transition-all hover:border-primary/40 hover:text-primary md:grid group-hover:opacity-100"
+        className="absolute right-2 top-1/2 z-10 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full border border-slate-200 bg-white/95 text-slate-600 carousel-arrow opacity-0 shadow-md transition-all md:grid group-hover:opacity-100"
       >
-        <FiChevronRight size={20} />
+        <span aria-hidden="true" style={{ fontSize: 28, lineHeight: 1, fontWeight: 700 }}>&#8250;</span>
       </button>
     </>
   );
