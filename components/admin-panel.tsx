@@ -4962,6 +4962,41 @@ function MarketingChatSettings({ config, save, saving, onTrackingSaved, onTracki
 }
 
 /* ==================== FEATURES ==================== */
+function ChangePasswordCard() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changing, setChanging] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (newPassword.length < 8) { toast.error("New password must be at least 8 characters."); return; }
+    if (newPassword !== confirmPassword) { toast.error("New password and confirm password do not match."); return; }
+    setChanging(true);
+    try {
+      const response = await fetch("/api/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword, newPassword }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Could not change password.");
+      setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
+      toast.success("Password changed. Other devices have been signed out.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not change password."); }
+    finally { setChanging(false); }
+  }
+  return (
+    <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Admin Account — Change Password</h3>
+      <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Change the password of the admin/staff account you are signed in with. After changing, all other devices are signed out.</p>
+      <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Input labelPlacement="outside" type="password" label="Current Password" value={currentPassword} onValueChange={setCurrentPassword} autoComplete="current-password" isRequired />
+        <Input labelPlacement="outside" type="password" label="New Password (min 8)" value={newPassword} onValueChange={setNewPassword} autoComplete="new-password" isRequired />
+        <Input labelPlacement="outside" type="password" label="Confirm New Password" value={confirmPassword} onValueChange={setConfirmPassword} autoComplete="new-password" isRequired />
+        <div className="sm:col-span-3">
+          <Button type="submit" color="primary" isLoading={changing} className="min-h-11">Change Password</Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function FeatureSettings({ config, save, saving }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean }) {
   const flags = config.featureFlags;
   const theme = config.themeSettings ?? {};
@@ -5034,7 +5069,7 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
             <input
               type="color"
               defaultValue={theme.primaryColor ?? "#4f46e5"}
-              onBlur={(e) => save({ themeSettings: { ...theme, primaryColor: e.target.value } })}
+              onChange={(e) => save({ themeSettings: { ...theme, primaryColor: e.target.value } })}
               className="h-10 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 cursor-pointer"
             />
           </div>
@@ -5043,7 +5078,7 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
             <input
               type="color"
               defaultValue={theme.secondaryColor ?? "#ffffff"}
-              onBlur={(e) => save({ themeSettings: { ...theme, secondaryColor: e.target.value } })}
+              onChange={(e) => save({ themeSettings: { ...theme, secondaryColor: e.target.value } })}
               className="h-10 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 cursor-pointer"
             />
           </div>
@@ -5062,6 +5097,8 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
           </div>
         </div>
       </div>
+
+      <ChangePasswordCard />
     </div>
   );
 }
