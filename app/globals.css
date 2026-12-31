@@ -3066,3 +3066,93 @@ main a:not([class*="bg-"]) { text-underline-offset: 3px; }
   }
   .mobile-search-row input { flex: 1; min-width: 0; font-size: 16px; }
 }
+
+/* ===== Dark mode contrast fixes (homepage nav, product page, links) ===== */
+html[data-store-theme="dark"] .site-nav {
+  background: rgba(7, 17, 13, 0.92) !important;
+  border-bottom-color: rgba(255,255,255,0.1) !important;
+}
+html[data-store-theme="dark"] .site-nav .brand { color: #ecfdf5 !important; }
+html[data-store-theme="dark"] .nav-links { background: #132822 !important; }
+html[data-store-theme="dark"] .nav-links a,
+html[data-store-theme="dark"] .nav-links button { color: #d1fae5 !important; }
+html[data-store-theme="dark"] .nav-links a:hover,
+html[data-store-theme="dark"] .nav-links button:hover { color: #ffffff !important; }
+html[data-store-theme="dark"] .nav-links a.active,
+html[data-store-theme="dark"] .nav-links button.active {
+  background: #065f46 !important;
+  color: #ffffff !important;
+}
+html[data-store-theme="dark"] .site-nav .icon-btn,
+html[data-store-theme="dark"] .site-nav .menu-toggle {
+  background: #132822 !important;
+  color: #ecfdf5 !important;
+  border-color: rgba(255,255,255,0.14) !important;
+}
+html[data-store-theme="dark"] .bag-button {
+  background: #065f46 !important;
+  color: #ffffff !important;
+}
+html[data-store-theme="dark"] .site-nav .search,
+html[data-store-theme="dark"] .mobile-search-row,
+html[data-store-theme="dark"] .search.mobile-search {
+  background: #132822 !important;
+  color: #ecfdf5 !important;
+  border-color: rgba(255,255,255,0.14) !important;
+}
+html[data-store-theme="dark"] .search input { color: #f3f4f6 !important; background: transparent !important; }
+
+/* Brand-coloured text is too dark on dark backgrounds: brighten it */
+html[data-store-theme="dark"] .text-primary,
+html[data-store-theme="dark"] [class*="text-[var(--primary)]"],
+html[data-store-theme="dark"] .text-emerald-700,
+html[data-store-theme="dark"] .text-emerald-800,
+html[data-store-theme="dark"] .text-emerald-900,
+html[data-store-theme="dark"] .text-green-700,
+html[data-store-theme="dark"] .text-green-800,
+html[data-store-theme="dark"] .text-green-900,
+html[data-store-theme="dark"] .text-teal-800,
+html[data-store-theme="dark"] .text-teal-900 {
+  color: #34d399 !important;
+}
+html[data-store-theme="dark"] .text-amber-700,
+html[data-store-theme="dark"] .text-amber-800 { color: #fbbf24 !important; }
+html[data-store-theme="dark"] .text-indigo-600,
+html[data-store-theme="dark"] .text-indigo-700,
+html[data-store-theme="dark"] .text-violet-700 { color: #a5b4fc !important; }
+
+/* Light pills/buttons that stayed white (quantity selector, chips) */
+html[data-store-theme="dark"] :where(button, div, span)[class*="bg-white"] {
+  background-color: #132822 !important;
+  color: #ecfdf5 !important;
+  border-color: rgba(255,255,255,0.16) !important;
+}
+html[data-store-theme="dark"] [style*="background:#fff"],
+html[data-store-theme="dark"] [style*="background: #fff"],
+html[data-store-theme="dark"] [style*="background-color:#fff"],
+html[data-store-theme="dark"] [style*="background-color: #fff"] {
+  background-color: #132822 !important;
+  color: #ecfdf5 !important;
+}
+/* Dark-green inline text (prices) */
+html[data-store-theme="dark"] [style*="color:#064e3b"],
+html[data-store-theme="dark"] [style*="color: #064e3b"],
+html[data-store-theme="dark"] [style*="color:#065f46"],
+html[data-store-theme="dark"] [style*="color: #065f46"],
+html[data-store-theme="dark"] [style*="color:#047857"],
+html[data-store-theme="dark"] [style*="color: #047857"],
+html[data-store-theme="dark"] [style*="color:#14532d"],
+html[data-store-theme="dark"] [style*="color: #14532d"] {
+  color: #34d399 !important;
+  -webkit-text-fill-color: #34d399 !important;
+}
+
+/* Cards, sections and footer surfaces */
+html[data-store-theme="dark"] :where(section, footer, aside)[class*="bg-"] { color: #ecfdf5; }
+html[data-store-theme="dark"] .store-bottom-nav {
+  background: rgba(7,17,13,0.95) !important;
+  border-top-color: rgba(255,255,255,0.1) !important;
+  color: #d1fae5 !important;
+}
+html[data-store-theme="dark"] .store-bottom-nav a,
+html[data-store-theme="dark"] .store-bottom-nav button { color: #d1fae5 !important; }
