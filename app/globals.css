@@ -3199,37 +3199,132 @@ html[data-store-theme="dark"] .store-bottom-nav { background: rgba(9,9,11,.96) !
 html[data-store-theme="dark"] .store-bottom-nav a,
 html[data-store-theme="dark"] .store-bottom-nav button { color: #e4e4e7 !important; }
 
-/* Light surfaces that stayed light in dark mode */
-html[data-store-theme="dark"] :where(.bg-slate-50,.bg-slate-100,.bg-gray-50,.bg-gray-100,.bg-zinc-50,.bg-zinc-100,.bg-neutral-50,.bg-emerald-50,.bg-emerald-100,.bg-green-50,.bg-green-100,.bg-amber-50,.bg-rose-50,.bg-indigo-50,.bg-violet-50) {
+/* Storefront dark palette: keep content surfaces, text and controls readable. */
+html[data-store-theme="dark"] :where(main, .mobile-menu, .nav-dd-panel, .store-footer) {
+  color: #f4f4f5;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/85, .bg-white\/80, .bg-white\/70,
+  .bg-slate-50, .bg-slate-100, .bg-gray-50, .bg-gray-100, .bg-zinc-50, .bg-zinc-100, .bg-neutral-50,
+  .bg-stone-50, .bg-stone-100, .bg-neutral-100, .bg-emerald-50, .bg-emerald-100, .bg-green-50, .bg-green-100, .bg-amber-50, .bg-amber-100,
+  .bg-rose-50, .bg-indigo-50, .bg-violet-50) {
   background-color: #18181b !important;
 }
-html[data-store-theme="dark"] :where(.hover\:bg-gray-100:hover,.hover\:bg-slate-100:hover,.hover\:bg-gray-50:hover) { background-color: #27272a !important; }
-html[data-store-theme="dark"] :where(button,div,span,a)[class*="bg-white"] {
-  background-color: #27272a !important;
-  color: #fafafa !important;
-  border-color: rgba(255,255,255,.16) !important;
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.bg-white\/95, .bg-white\/90, .bg-white\/85, .bg-white\/80, .bg-white\/70) {
+  background-color: rgba(39, 39, 42, .94) !important;
 }
-html[data-store-theme="dark"] [style*="background:#fff"],
-html[data-store-theme="dark"] [style*="background: #fff"] { background-color: #27272a !important; color: #fafafa !important; }
-
-/* Text colours too dark on dark */
-html[data-store-theme="dark"] :where(.text-slate-400,.text-slate-500,.text-slate-600,.text-gray-400,.text-gray-500,.text-gray-600,.text-zinc-500,.text-zinc-600) { color: #a1a1aa !important; }
-html[data-store-theme="dark"] :where(.text-slate-700,.text-slate-800,.text-slate-900,.text-gray-700,.text-gray-800,.text-gray-900,.text-zinc-800,.text-zinc-900,.text-black) { color: #fafafa !important; }
-html[data-store-theme="dark"] .text-primary,
-html[data-store-theme="dark"] [class*="text-[var(--primary)]"] { color: color-mix(in srgb, var(--primary) 45%, #ffffff) !important; }
-
-/* Borders */
-html[data-store-theme="dark"] :where(.border-slate-100,.border-slate-200,.border-gray-100,.border-gray-200,.border-zinc-200,.border-emerald-100,.border-emerald-200) { border-color: rgba(255,255,255,.12) !important; }
-
-/* Cards / panels / footer / drawer */
-html[data-store-theme="dark"] :where(.product-card,.cart-panel,.cart-header,.cart-footer,.product-detail,.checkout-card,.store-footer,.mobile-menu,.nav-dd-panel,.store-global-header) {
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.bg-slate-200, .bg-gray-200, .bg-zinc-200, .bg-neutral-200, .bg-stone-200) {
+  background-color: #3f3f46 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.text-slate-400, .text-slate-500, .text-slate-600, .text-gray-400, .text-gray-500, .text-gray-600, .text-zinc-500, .text-zinc-600) {
+  color: #a1a1aa !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.text-slate-700, .text-slate-800, .text-slate-900, .text-gray-700, .text-gray-800, .text-gray-900, .text-zinc-800, .text-zinc-900, .text-black) {
+  color: #f4f4f5 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.text-primary, [class*="text-[var(--primary)]"], .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-green-700, .text-green-800, .text-green-900, .text-teal-800, .text-teal-900) {
+  color: #6ee7b7 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d !important; }
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.text-red-700, .text-red-800, .text-rose-700, .text-rose-800) { color: #fda4af !important; }
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.border-slate-100, .border-slate-200, .border-gray-100, .border-gray-200, .border-zinc-200, .border-emerald-100, .border-emerald-200, .border-amber-200, .border-amber-300, .border-red-200, .border-rose-200) {
+  border-color: rgba(255,255,255,.12) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.product-card, .checkout-card, .account-auth-card, .order-success-card, .customer-order-card) {
   background-color: #18181b !important;
-  color: #fafafa !important;
+  color: #f4f4f5 !important;
   border-color: rgba(255,255,255,.1) !important;
 }
-html[data-store-theme="dark"] :where(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.order-summary, .payment-card) {
+  background: #18181b !important;
+  color: #f4f4f5 !important;
+  border-color: rgba(255,255,255,.12) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .payment-card.selected {
+  background: rgba(99,102,241,.16) !important;
+  border-color: #818cf8 !important;
+  color: #c7d2fe !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth {
+  background: radial-gradient(ellipse at 50% 0%, #20202a 0%, #09090b 62%, #09090b 100%) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth-card { border-color: rgba(255,255,255,.12) !important; }
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth-tabs,
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth [data-slot="input-wrapper"] {
+  background: #27272a !important;
+  border-color: rgba(255,255,255,.16) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth-tabs button[aria-selected="true"] {
+  background: #3f3f46 !important;
+  color: #fafafa !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth [data-slot="input"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth [data-slot="label"] { color: #f4f4f5 !important; }
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .account-auth .account-password-toggle:hover {
+  color: #d1fae5 !important;
+  background: #27272a !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-meta .meta-item {
+  background: #27272a !important;
+  border-color: rgba(255,255,255,.12) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-note {
+  color: #c7d2fe !important;
+  background: rgba(99,102,241,.14) !important;
+  border-color: rgba(129,140,248,.28) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea) {
   background-color: #18181b !important;
   color: #fafafa !important;
   -webkit-text-fill-color: #fafafa;
   border-color: rgba(255,255,255,.16) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.hover\:bg-gray-100:hover, .hover\:bg-slate-100:hover, .hover\:bg-gray-50:hover) {
+  background-color: #3f3f46 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.bg-emerald-200\/70, .bg-amber-200\/70) { color: #18181b !important; }
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .bg-gradient-to-r.from-amber-100,
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .bg-gradient-to-r.from-emerald-100\/70 {
+  background-image: linear-gradient(110deg, #27272a, #18181b) !important;
+  background-color: #18181b !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .bg-gradient-to-br.from-primary\/10 {
+  background-image: linear-gradient(135deg, rgba(99,102,241,.18), rgba(34,211,238,.08)) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .store-hero-overlay {
+  background: linear-gradient(90deg, rgba(9,9,11,.96) 0%, rgba(9,9,11,.84) 58%, rgba(9,9,11,.48) 100%) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .eyebrow { color: #c4b5fd !important; }
+
+/* Pages with legacy inline light colors (checkout, product and order details). */
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #111827"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#111827"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #1f2937"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#1f2937"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #374151"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#374151"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #0f172a"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#0f172a"] {
+  color: #f4f4f5 !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #6b7280"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#6b7280"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #64748b"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#64748b"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color: #586579"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="color:#586579"] {
+  color: #a1a1aa !important;
+  -webkit-text-fill-color: #a1a1aa !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="background: #faf9f5"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="background:#faf9f5"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="background: #fffdf8"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="background:#fffdf8"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="background: #f5f3f"],
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) [style*="background:#f5f3f"] {
+  background-color: #27272a !important;
+  border-color: rgba(255,255,255,.14) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) :where(.account-auth-content, .order-summary, .product-detail-info, .product-reviews, .order-success-note) {
+  color: #f4f4f5;
 }
