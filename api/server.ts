@@ -2148,6 +2148,15 @@ async function fetchPathaoStores() {
   return { stores, mode };
 }
 
+
+async function claimCourierSend(orderId: string, label: string) {
+  const claimed = await prisma.order.updateMany({ where: { id: orderId, deletedAt: null, OR: [{ courierName: null }, { courierName: "" }] }, data: { courierName: `Sending:${label}` } });
+  return claimed.count === 1;
+}
+async function releaseCourierClaim(orderId: string, label: string) {
+  await prisma.order.updateMany({ where: { id: orderId, courierName: `Sending:${label}` }, data: { courierName: null } }).catch(() => {});
+}
+
 app.post("/api/admin/orders/:id/send-pathao", requireAuth, requireRole("ADMIN", "STAFF"), requireStaffArea("orders"), async (req, res) => {
   const order = await prisma.order.findFirst({ where: { id: String(req.params.id), deletedAt: null } });
   if (!order) return res.status(404).json({ error: "Order not found" });
@@ -2180,6 +2189,7 @@ app.post("/api/admin/orders/:id/send-pathao", requireAuth, requireRole("ADMIN", 
     const items = Array.isArray(order.orderItems) ? (order.orderItems as Array<{ name?: string; qty?: number }>) : [];
     const quantity = Math.max(1, items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0));
     const weight = Math.min(10, Math.max(0.5, Number(p.defaultWeightKg) || 0.5));
+    if (!(await claimCourierSend(order.id, "Pathao"))) return res.status(409).json({ error: "Order is already being sent to a courier. Check before retrying." });
     const { response, body, mode } = await pathaoFetch("/v2/orders", {
       method: "POST",
       body: {
@@ -2198,7 +2208,7 @@ app.post("/api/admin/orders/:id/send-pathao", requireAuth, requireRole("ADMIN", 
       },
     });
     const data = (body.data ?? {}) as { consignment_id?: string; order_status?: string; delivery_fee?: number };
-    if (!response.ok || !data.consignment_id) return res.status(502).json({ error: pathaoErrorMessage(body, response.status) });
+    if (!response.ok || !data.consignment_id) { await releaseCourierClaim(order.id, "Pathao"); return res.status(502).json({ error: pathaoErrorMessage(body, response.status) }); }
     const updated = await prisma.order.update({
       where: { id: order.id, deletedAt: null },
       data: {
@@ -2212,7 +2222,7 @@ app.post("/api/admin/orders/:id/send-pathao", requireAuth, requireRole("ADMIN", 
     await recordActivity(req, "COURIER_SEND", "Order", order.id, { status: order.status, courierName: order.courierName, courierTrackingId: order.courierTrackingId }, { status: updated.status, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
     res.json({ ok: true, consignment: data, order: updated });
   } catch (error) {
-    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Pathao connection timed out" : error instanceof Error ? error.message : "Could not reach Pathao API" });
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Pathao timed out. Result unknown - check Pathao panel before retrying. Do not resend yet." : error instanceof Error ? error.message : "Could not reach Pathao API" });
   }
 });
 
@@ -2233,7 +2243,7 @@ app.post("/api/admin/orders/:id/sync-pathao", requireAuth, requireRole("ADMIN", 
     });
     res.json({ ok: true, order_status: data.order_status, order_status_slug: data.order_status_slug, pathaoSyncedAt: (updated.shippingDetails as Record<string, unknown>)?.pathaoSyncedAt });
   } catch (error) {
-    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Pathao connection timed out" : error instanceof Error ? error.message : "Could not reach Pathao API" });
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "Pathao timed out. Result unknown - check Pathao panel before retrying. Do not resend yet." : error instanceof Error ? error.message : "Could not reach Pathao API" });
   }
 });
 
@@ -2304,6 +2314,7 @@ app.post("/api/admin/orders/:id/send-redx", requireAuth, requireRole("ADMIN", "S
     }
     const items = Array.isArray(order.orderItems) ? (order.orderItems as Array<{ name?: string; qty?: number; price?: number }>) : [];
     const declaredValue = Math.round(items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0)) || Math.round(Number(order.totalAmount));
+    if (!(await claimCourierSend(order.id, "RedX"))) return res.status(409).json({ error: "Order is already being sent to a courier. Check before retrying." });
     const { response, body, mode } = await redxFetch("/parcel", {
       method: "POST",
       body: {
@@ -2324,7 +2335,7 @@ app.post("/api/admin/orders/:id/send-redx", requireAuth, requireRole("ADMIN", "S
       },
     });
     const trackingId = typeof body.tracking_id === "string" ? body.tracking_id : "";
-    if (!response.ok || !trackingId) return res.status(502).json({ error: redxErrorMessage(body, response.status) });
+    if (!response.ok || !trackingId) { await releaseCourierClaim(order.id, "RedX"); return res.status(502).json({ error: redxErrorMessage(body, response.status) }); }
     const updated = await prisma.order.update({
       where: { id: order.id, deletedAt: null },
       data: {
@@ -2338,7 +2349,7 @@ app.post("/api/admin/orders/:id/send-redx", requireAuth, requireRole("ADMIN", "S
     await recordActivity(req, "COURIER_SEND", "Order", order.id, { status: order.status, courierName: order.courierName, courierTrackingId: order.courierTrackingId }, { status: updated.status, courierName: updated.courierName, courierTrackingId: updated.courierTrackingId });
     res.json({ ok: true, tracking_id: trackingId, order: updated });
   } catch (error) {
-    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "RedX connection timed out" : error instanceof Error ? error.message : "Could not reach RedX API" });
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "RedX timed out. Result unknown - check RedX panel before retrying. Do not resend yet." : error instanceof Error ? error.message : "Could not reach RedX API" });
   }
 });
 
@@ -2359,7 +2370,7 @@ app.post("/api/admin/orders/:id/sync-redx", requireAuth, requireRole("ADMIN", "S
     });
     res.json({ ok: true, order_status: parcel.status, redxSyncedAt: (updated.shippingDetails as Record<string, unknown>)?.redxSyncedAt });
   } catch (error) {
-    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "RedX connection timed out" : error instanceof Error ? error.message : "Could not reach RedX API" });
+    return res.status(502).json({ error: error instanceof Error && error.name === "TimeoutError" ? "RedX timed out. Result unknown - check RedX panel before retrying. Do not resend yet." : error instanceof Error ? error.message : "Could not reach RedX API" });
   }
 });
 
@@ -2502,6 +2513,7 @@ app.post("/api/admin/orders/:id/send-carrybee", requireAuth, requireRole("ADMIN"
     if (!storeId) return res.status(400).json({ error: "No CarryBee pickup store found. Create a store in the CarryBee merchant panel first." });
     const items = Array.isArray(order.orderItems) ? (order.orderItems as Array<{ name?: string; qty?: number }>) : [];
     const quantity = Math.min(200, Math.max(1, items.reduce((sum, item) => sum + (Number(item.qty) || 1), 0)));
+    if (!(await claimCourierSend(order.id, "CarryBee"))) return res.status(409).json({ error: "Order is already being sent to a courier. Check before retrying." });
     const { response, body, mode } = await carrybeeFetch("/api/v2/orders", {
       method: "POST",
       body: {
@@ -2522,7 +2534,7 @@ app.post("/api/admin/orders/:id/send-carrybee", requireAuth, requireRole("ADMIN"
     });
     const data = (body.data ?? {}) as { order?: { consignment_id?: string; delivery_fee?: number; cod_fee?: number } };
     const consignmentId = typeof data.order?.consignment_id === "string" ? data.order.consignment_id : "";
-    if (!response.ok || body.error === true || !consignmentId) return res.status(502).json({ error: carrybeeErrorMessage(body, response.status) });
+    if (!response.ok || body.error === true || !consignmentId) { await releaseCourierClaim(order.id, "CarryBee"); return res.status(502).json({ error: carrybeeErrorMessage(body, response.status) }); }
     const updated = await prisma.order.update({
       where: { id: order.id, deletedAt: null },
       data: {
@@ -2594,6 +2606,7 @@ app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN
 
   let response: Response;
   try {
+    if (!(await claimCourierSend(order.id, "Steadfast"))) return res.status(409).json({ error: "Order is already being sent to a courier. Check before retrying." });
     response = await fetch("https://portal.packzy.com/api/v1/create_order", {
       method: "POST",
       headers: {
@@ -2611,7 +2624,7 @@ app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN
       }),
     });
   } catch {
-    return res.status(502).json({ error: "Could not reach Steadfast API" });
+    return res.status(502).json({ error: "Steadfast result unknown. Check Steadfast panel before retrying. Do not resend yet." });
   }
   const body = (await response.json().catch(() => ({}))) as {
     status?: number;
@@ -2619,6 +2632,7 @@ app.post("/api/admin/orders/:id/send-steadfast", requireAuth, requireRole("ADMIN
     consignment?: { consignment_id?: number; tracking_code?: string; invoice?: string };
   };
   if (!response.ok || body.status !== 200 || !body.consignment) {
+    await releaseCourierClaim(order.id, "Steadfast");
     return res.status(502).json({ error: body.message || `Steadfast error (${response.status})` });
   }
 
@@ -2666,7 +2680,7 @@ app.post("/api/admin/orders/:id/sync-steadfast", requireAuth, requireRole("ADMIN
       headers: { "Content-Type": "application/json", "Api-Key": sf.apiKey, "Secret-Key": sf.secretKey },
     });
   } catch {
-    return res.status(502).json({ error: "Could not reach Steadfast API" });
+    return res.status(502).json({ error: "Steadfast result unknown. Check Steadfast panel before retrying. Do not resend yet." });
   }
   const body = (await response.json().catch(() => ({}))) as { status?: number; delivery_status?: string; message?: string };
   if (!response.ok || body.status !== 200 || !body.delivery_status) {
@@ -2723,7 +2737,7 @@ app.get("/api/admin/steadfast/balance", requireAuth, requireRole("ADMIN", "STAFF
       headers: { "Content-Type": "application/json", "Api-Key": sf.apiKey, "Secret-Key": sf.secretKey },
     });
   } catch {
-    return res.status(502).json({ error: "Could not reach Steadfast API" });
+    return res.status(502).json({ error: "Steadfast result unknown. Check Steadfast panel before retrying. Do not resend yet." });
   }
   const body = (await response.json().catch(() => ({}))) as { status?: number; current_balance?: number; message?: string };
   if (!response.ok || body.status !== 200 || typeof body.current_balance !== "number") {

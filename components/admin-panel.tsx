@@ -2147,7 +2147,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-1 bg-gray-100 dark:bg-white/5 p-1 rounded-xl">
+        <div className="hidden gap-1 bg-gray-100 dark:bg-white/5 p-1 rounded-xl md:flex">
           {(["list", "add"] as const).map((t) => (
             <button
               key={t}
@@ -3758,6 +3758,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
 
   async function sendToCourier(o: Order, key: string, refresh = true) {
     const c = couriers.find((x) => x.key === key);
+    if (refresh && c && !window.confirm(`Send order #${o.id.slice(0, 6)} to ${c.label}?`)) return false;
     if (!c) return false;
     const phone = normalizeBangladeshPhone(o.shippingDetails?.phone ?? "");
     const address = [o.shippingDetails?.address, o.shippingDetails?.district, o.shippingDetails?.division].filter(Boolean).join(", ").trim();
@@ -4223,8 +4224,8 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
         </>
       )}
 
-      {view === "kanban" ? (
-        <div className="flex gap-4 overflow-x-auto pb-2 md:grid md:grid-cols-2 md:overflow-x-visible xl:grid-cols-3">
+      {view === "kanban" && typeof window !== "undefined" && window.innerWidth >= 768 ? (
+        <div className="hidden gap-4 overflow-x-auto pb-2 md:grid md:grid-cols-2 md:overflow-x-visible xl:grid-cols-3">
           {columns.map((col) => {
             const colOrders = orders.filter((o) => (o.status || "").trim().toUpperCase() === col);
             return (
@@ -4311,7 +4312,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
             const phone = normalizeBangladeshPhone(o.shippingDetails?.phone ?? "");
             const address = [o.shippingDetails?.address, o.shippingDetails?.district, o.shippingDetails?.division].filter(Boolean).join(", ");
             const items = (o.orderItems ?? []).map((item) => item.name + " ? " + item.qty);
-            const nextStatus = o.status === "PENDING" ? "CONFIRMED" : o.status === "CONFIRMED" ? "IN_COURIER" : ["IN_COURIER", "SHIPPED"].includes(o.status) ? "DELIVERED" : o.status === "DELIVERED" && o.paymentStatus !== "PAID" ? "PAID" : "";
+            const nextStatus = o.status === "PENDING" ? "CONFIRMED" : ["CONFIRMED", "PACKED"].includes(o.status) ? "IN_COURIER" : ["IN_COURIER", "SHIPPED"].includes(o.status) ? "DELIVERED" : o.status === "DELIVERED" && o.paymentStatus !== "PAID" ? "PAID" : "";
             const nextLabel = nextStatus === "CONFIRMED" ? "Confirm" : nextStatus === "IN_COURIER" ? "Send to Courier" : nextStatus === "DELIVERED" ? "Mark Delivered" : nextStatus === "PAID" ? "Mark Paid" : "";
             return <article key={o.id} role="button" tabIndex={0} onClick={(event) => { if ((event.target as HTMLElement).closest("button,a,input,select,[role='menu'],[role='menuitem']")) return; setDetail(o); }} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) setDetail(o); }} className="min-w-0 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-white/8 dark:bg-white/4">
               <div className="flex items-start gap-2"><input type="checkbox" aria-label="Select order" className="mt-1 h-5 w-5" checked={selectedOrderIds.includes(o.id)} onChange={(event) => setSelectedOrderIds((ids) => event.target.checked ? [...ids, o.id] : ids.filter((id) => id !== o.id))}/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1"><strong>{o.shippingDetails?.name || "Guest"}</strong>{o.duplicateCount ? <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">Same-day duplicate</span> : null}{o.riskCount ? <span className="rounded-full bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700">Risk: {o.riskCount}</span> : null}</div><p className="break-all text-xs text-gray-500">{o.shippingDetails?.phone || "No phone"}</p></div><span className="shrink-0 font-mono text-[10px] text-primary">#{o.id}</span></div>
