@@ -773,7 +773,7 @@ export function AdminPanel() {
           {section === "marketing" && <MarketingChatSettings config={config} save={save} saving={saving} onTrackingSaved={() => { setTrackingRevision((v) => v + 1); setSettingsDirty(false); }} onTrackingDirty={() => setSettingsDirty(true)} />}
           {section === "features" && <FeatureSettings config={config} save={save} saving={saving} />}
 {section === "payments" && <PaymentSettings config={config} save={save} saving={saving} />}
-        {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} />}
+        {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin={staffScope?.role === "ADMIN"} />}
           {section === "checkout" && <CheckoutFormSettings config={config} save={save} saving={saving} />}
           {section === "storage" && <StorageSettings save={save} saving={saving} configured={config.storageConfigured} storage={config.storageConfig} />}
         </div>
@@ -6690,7 +6690,7 @@ function SecretRevealInput({ name, label, scope, field, saved }: { name: string;
   return <div className="space-y-1"><Input labelPlacement="outside" name={name} label={label} value={value} onValueChange={setValue} type={revealed ? "text" : "password"} placeholder={hasSaved ? "Saved secret (leave blank to keep)" : "Enter secret"} /><Button type="button" size="sm" variant="light" className="min-h-10" onPress={reveal}>{revealed ? "Hide secret" : hasSaved ? "Reveal saved secret" : "Show entry"}</Button><p className="text-xs text-gray-500">{hint} Stored encrypted. Leave blank to keep the saved value.</p></div>;
 }
 
-function DeliverySettings({ save, saving, config, token }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config; token: string }) {
+function DeliverySettings({ save, saving, config, token, isAdmin }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config; token: string; isAdmin: boolean }) {
   const [steadfast, setSteadfast] = useState(Boolean(config.courierConfig?.steadfast?.enabled));
   const [pathao, setPathao] = useState(Boolean(config.courierConfig?.pathao?.enabled));
   const [redx, setRedx] = useState(Boolean(config.courierConfig?.redx?.enabled));
@@ -6712,6 +6712,10 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
     if (host && (!Number.isInteger(port) || port < 1 || port > 65535)) { setDeliveryError("SMTP port must be between 1 and 65535."); toast.error("SMTP port must be between 1 and 65535."); return; }
     if (host && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) { setDeliveryError("Enter a valid sender email address."); toast.error("Enter a valid sender email address."); return; }
     if (shippingOptions.some((option) => option.name.trim() && (!Number.isFinite(Number(option.charge)) || Number(option.charge) < 0 || Number(option.charge) > 100000))) { setDeliveryError("Each shipping charge must be between 0 and 100,000 BDT."); return; }
+    if (!isAdmin) {
+      save({ shippingConfig: { options: shippingOptions.filter((option) => option.name.trim()).map((option) => ({ ...option, name: option.name.trim(), charge: Number(option.charge) || 0 })) } });
+      return;
+    }
     save({
       emailConfig: host
         ? { host, port, user: f.get("emailUser"), pass: f.get("emailPass"), fromEmail }
@@ -6764,7 +6768,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
       {deliveryError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deliveryError}</p>}
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      {isAdmin && <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Email SMTP</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input labelPlacement="outside" name="emailHost" label="SMTP Host" placeholder="smtp.gmail.com" defaultValue={config.emailConfig?.host ?? ""} description="Find the SMTP hostname in your email provider's mail client settings." />
@@ -6802,9 +6806,8 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         {!config.emailConfigured && (
           <p className="mt-2 text-xs text-gray-400">Save the SMTP settings above first, then send a test email.</p>
         )}
-      </div>
-
-      <div>
+      </div>}
+      {isAdmin && <div>
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Delivery Couriers</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Each courier has its own section. Open a section to set it up, switch it on, save, then test the connection.</p>
         <div className="space-y-4">
@@ -6855,8 +6858,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
             </div>
           </CourierSection>
         </div>
-      </div>
-
+      </div>}
       <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Shipping Charges</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">Add named delivery choices and charges for customers to select at checkout.</p>
@@ -6870,7 +6872,7 @@ function DeliverySettings({ save, saving, config, token }: { save: (payload: obj
         </div>
       </div>
 
-      <FailedEmails token={token} />
+      {isAdmin && <FailedEmails token={token} />}
 
       <button type="submit" className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
         {saving ? "Saving..." : "Save Delivery Settings"}

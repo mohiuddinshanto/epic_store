@@ -3400,7 +3400,11 @@ function mergeSecretConfig<T extends Record<string, unknown>>(oldValue: T | unde
   return out as T;
 }
 
-app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, res) => {
+app.patch("/api/admin/config", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  if (req.user?.role !== "ADMIN") {
+    const keys = Object.keys((req.body ?? {}) as Record<string, unknown>);
+    if (keys.some((k) => k !== "shippingConfig")) return res.status(403).json({ error: "Only Admin can change these settings" });
+  }
   const data = z
     .object({
       storeName: z.string().min(2).max(100).optional(),
@@ -3784,15 +3788,16 @@ app.patch("/api/admin/config", requireAuth, requireRole("ADMIN"), async (req, re
   res.json({
     ...config,
     featureFlags: { ...defaultFeatureFlags, ...((config.featureFlags as Record<string, boolean> | null) ?? {}) },
-    paymentConfig: maskSecrets(dec(updatedPayment)),
-    emailConfig: maskSecrets(dec(updatedEmail)),
-    courierConfig: maskSecrets(dec(updatedCourier)),
-    storageConfig: maskSecrets(dec(updatedStorage)),
-    aiConfig: maskSecrets(dec(updatedAi)),
+    paymentConfig: req.user?.role === "ADMIN" ? maskSecrets(dec(updatedPayment)) : null,
+    emailConfig: req.user?.role === "ADMIN" ? maskSecrets(dec(updatedEmail)) : null,
+    courierConfig: req.user?.role === "ADMIN" ? maskSecrets(dec(updatedCourier)) : null,
+    storageConfig: req.user?.role === "ADMIN" ? maskSecrets(dec(updatedStorage)) : null,
+    aiConfig: req.user?.role === "ADMIN" ? maskSecrets(dec(updatedAi)) : null,
   });
 });
 
-app.get("/api/admin/config", requireAuth, requireRole("ADMIN"), async (_req, res) => {
+app.get("/api/admin/config", requireAuth, requireRole("ADMIN", "STAFF"), async (req, res) => {
+  const isAdmin = req.user?.role === "ADMIN";
   const config = await prisma.storeConfig.findUnique({ where: { id: "store-config-singleton" } });
   if (!config) return res.status(404).json({ error: "Store is not configured" });
   const encrypted = config.paymentConfig as { encrypted?: string } | null;
@@ -3808,11 +3813,11 @@ app.get("/api/admin/config", requireAuth, requireRole("ADMIN"), async (_req, res
   res.json({
     ...config,
     featureFlags: { ...defaultFeatureFlags, ...((config.featureFlags as Record<string, boolean> | null) ?? {}) },
-    paymentConfig: maskSecrets(payments),
-    emailConfig: maskSecrets(emailDecrypted),
-    courierConfig: maskSecrets(courierDecrypted),
-    storageConfig: maskSecrets(storageDecrypted),
-    aiConfig: maskSecrets(aiDecrypted),
+    paymentConfig: isAdmin ? maskSecrets(payments) : null,
+    emailConfig: isAdmin ? maskSecrets(emailDecrypted) : null,
+    courierConfig: isAdmin ? maskSecrets(courierDecrypted) : null,
+    storageConfig: isAdmin ? maskSecrets(storageDecrypted) : null,
+    aiConfig: isAdmin ? maskSecrets(aiDecrypted) : null,
     emailConfigured: Boolean(config.emailConfig),
     courierConfigured: Boolean(config.courierConfig),
     storageConfigured: Boolean(config.storageConfig),
