@@ -3894,3 +3894,14 @@ html.dark .product-admin-form [data-slot="input-wrapper"] textarea {
     box-shadow: none !important;
   }
 }
+
+/* Phase 7: touch, readability, desktop layout */
+[data-admin-panel] { overflow-x: clip; }
+@media (max-width: 1023px) {
+  [data-admin-panel] button, [data-admin-panel] a { min-height: 44px; }
+  [data-admin-panel] input, [data-admin-panel] select, [data-admin-panel] textarea { font-size: 16px !important; }
+  [data-admin-panel] main, [data-admin-panel] section { max-width: 100%; }
+}
+@media (min-width: 1024px) {
+  [data-admin-panel] table thead th { position: sticky; top: 0; z-index: 5; background: inherit; }
+}

@@ -444,7 +444,7 @@ export function AdminPanel() {
       localStorage.setItem("epic-admin-section", location.section);
     } catch {}
   }, [location.section]);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem("epic-admin-sidebar-collapsed") === "1"; } catch { return false; } });
   const [showPassword, setShowPassword] = useState(false);
   const [checking, setChecking] = useState(false);
   const [staffScope, setStaffScope] = useState<{ role: string; staffType: string | null } | null>(null);
@@ -687,7 +687,7 @@ export function AdminPanel() {
 
         <div className="m-2 shrink-0 border-t border-gray-100 dark:border-white/6 pt-2">
           <button
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setCollapsed((v) => { try { localStorage.setItem("epic-admin-sidebar-collapsed", v ? "0" : "1"); } catch {} return !v; })}
             className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl text-gray-400 dark:text-slate-500 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors text-sm border border-gray-200 dark:border-white/8"
           >
             <FiChevronsLeft className={`transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`} aria-hidden="true" />
