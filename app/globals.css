@@ -3928,3 +3928,17 @@ html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-
 html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .btn-primary {
   color: #fff !important;
 }
+
+/* Mobile product form: clear fields, no overflow */
+@media (max-width: 767px) {
+  .product-admin-form { overflow-x: clip; }
+  .product-admin-form input, .product-admin-form select, .product-admin-form textarea {
+    background: #ffffff !important; border: 1px solid #cbd5e1 !important; border-radius: 12px !important;
+    min-height: 44px; font-size: 16px !important; color: #0f172a !important; max-width: 100%;
+  }
+  .dark .product-admin-form input, .dark .product-admin-form select, .dark .product-admin-form textarea {
+    background: #18181b !important; border-color: #3f3f46 !important; color: #f4f4f5 !important;
+  }
+  .product-admin-form label { font-weight: 600; }
+  .product-admin-form * { min-width: 0; }
+}

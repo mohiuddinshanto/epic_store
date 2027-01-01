@@ -2236,7 +2236,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
               <button type="button" onClick={() => setQuickAdd(false)} className="min-h-11 w-full rounded-xl border font-semibold">More details</button>
             </div>)}
             <div className={quickAdd && !editingProduct ? "hidden md:block" : ""}>
-            <div className="sticky top-0 z-20 -mx-2 rounded-xl bg-white/95 p-2 backdrop-blur dark:bg-[#11111a]/95 md:static md:bg-transparent md:p-0">
+            <div className="hidden md:block md:static md:bg-transparent md:p-0">
               <div className="product-step-tabs mb-2 hidden md:grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs" aria-label="Product form steps">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} aria-current={formStep === index + 1 ? "step" : undefined} aria-label={`Step ${index + 1}: ${label}`} onClick={() => setFormStep(index + 1)} className={`product-step-tab min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
               <div className="hidden h-1.5 overflow-hidden md:block rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
               <p className="mt-1 hidden text-right text-[10px] text-gray-500 md:block">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} - data stays as you move between steps</p>
@@ -2447,7 +2447,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
                                 value={attr.name}
                                 onChange={(e) => updateAttributeName(aIndex, e.target.value)}
                                 placeholder="Attribute name (e.g. Color)"
-                                className="flex-1 text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400"
+                                className="min-w-0 flex-1 text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400"
                               />
                               <button type="button" onClick={() => removeAttribute(aIndex)} className="icon-square-btn w-6 h-6 rounded-md flex items-center justify-center text-gray-300 dark:text-slate-600 hover:text-rose-500" title="Remove attribute">
                                 <FiTrash2 size={13} />
@@ -2455,7 +2455,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
                             </div>
                             <div className="space-y-1.5">
                               {attr.values.map((val, valIndex) => (
-                                <div key={val.id} className="flex items-center gap-2">
+                                <div key={val.id} className="flex flex-wrap items-center gap-2">
                                   {val.colorSwatch ? (
                                     <span className="shrink-0 w-4 h-4 rounded-md border border-black/10 dark:border-white/20" style={{ background: val.colorSwatch }} title={val.colorSwatch} />
                                   ) : null}
@@ -2463,7 +2463,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
                                     value={val.value}
                                     onChange={(e) => updateAttributeValue(aIndex, valIndex, { value: e.target.value })}
                                     placeholder="Value (e.g. Black)"
-                                    className="flex-1 text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400"
+                                    className="min-w-[130px] flex-1 text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 outline-none text-gray-700 dark:text-slate-200 placeholder-gray-400"
                                   />
                                   <input
                                     value={val.colorSwatch ?? ""}
@@ -2475,7 +2475,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
                                   <select
                                     value={val.image ?? ""}
                                     onChange={(e) => updateAttributeValue(aIndex, valIndex, { image: e.target.value || null })}
-                                    className="text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2 py-1.5 outline-none text-gray-700 dark:text-slate-200 max-w-[130px]"
+                                    className="min-w-[110px] flex-1 text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg px-2 py-1.5 outline-none text-gray-700 dark:text-slate-200 sm:max-w-[130px]"
                                     title="Image for this value (shown to customers)"
                                   >
                                     <option value="">No image</option>
