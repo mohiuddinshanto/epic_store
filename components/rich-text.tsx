@@ -20,6 +20,9 @@ export function RichTextEditor({ name, label, defaultValue = "", placeholder }: 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const selectionRef = useRef<Range | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<{ url: string; filename: string; altText?: string | null }[]>([]);
 
   useEffect(() => {
     if (mode === "visual" && editorRef.current) {
@@ -62,28 +65,50 @@ export function RichTextEditor({ name, label, defaultValue = "", placeholder }: 
       const result = await response.json().catch(() => ({})) as { url?: string; error?: string };
       if (!response.ok || !result.url) throw new Error(result.error || "Image upload failed");
 
-      const editor = editorRef.current;
-      if (!editor) return;
-      editor.focus();
-      if (selectionRef.current && editor.contains(selectionRef.current.startContainer)) {
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(selectionRef.current);
-      }
-      document.execCommand("insertImage", false, result.url);
-      const inserted = editor.querySelectorAll<HTMLImageElement>("img");
-      const image = inserted[inserted.length - 1];
-      if (image) {
-        image.alt = file.name.replace(/\.[^.]+$/, "");
-        image.style.maxWidth = "100%";
-        image.style.height = "auto";
-      }
-      sync();
-      toast.success("Image added to description");
+      insertImageUrl(result.url, file.name.replace(/\.[^.]+$/, ""));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Image upload failed");
     } finally {
       if (imageInputRef.current) imageInputRef.current.value = "";
+    }
+  }
+
+  function insertImageUrl(url: string, alt = "") {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    if (selectionRef.current && editor.contains(selectionRef.current.startContainer)) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(selectionRef.current);
+    }
+    document.execCommand("insertImage", false, url);
+    const inserted = editor.querySelectorAll<HTMLImageElement>("img");
+    const image = inserted[inserted.length - 1];
+    if (image) {
+      image.alt = alt;
+      image.style.maxWidth = "100%";
+      image.style.height = "auto";
+    }
+    sync();
+    toast.success("Image added to description");
+  }
+
+  async function toggleLibrary() {
+    rememberSelection();
+    const next = !libraryOpen;
+    setLibraryOpen(next);
+    if (!next || libraryItems.length) return;
+    setLibraryLoading(true);
+    try {
+      const response = await fetch("/api/admin/media", { credentials: "include" });
+      const result = await response.json().catch(() => ({})) as { items?: { url: string; filename: string; altText?: string | null }[] } | { url: string; filename: string; altText?: string | null }[];
+      if (!response.ok) throw new Error("Could not load image library");
+      setLibraryItems(Array.isArray(result) ? result : result.items ?? []);
+    } catch {
+      toast.error("Could not load image library");
+    } finally {
+      setLibraryLoading(false);
     }
   }
 
@@ -142,10 +167,30 @@ export function RichTextEditor({ name, label, defaultValue = "", placeholder }: 
               <FiImage size={15} />
             </button>
             <input ref={imageInputRef} type="file" accept="image/*" className="sr-only" onChange={(event) => void insertImage(event.target.files?.[0])} />
+            <button type="button" className={`${btn} w-auto px-2 text-[11px] font-bold`} title="Choose from existing images" onMouseDown={(e) => { rememberSelection(); e.preventDefault(); }} onClick={() => void toggleLibrary()}>
+              Existing
+            </button>
             <button type="button" className={`${btn} w-auto px-2 text-[11px] font-bold`} title="Clear formatting" onMouseDown={(e) => e.preventDefault()} onClick={() => exec("removeFormat")}>
               Clear
             </button>
           </div>
+          {libraryOpen && (
+            <div className="max-h-64 overflow-y-auto border-b border-slate-200 bg-white p-2 dark:border-white/10 dark:bg-white/5">
+              {libraryLoading ? (
+                <p className="p-2 text-xs text-slate-500">Loading image library...</p>
+              ) : libraryItems.length ? (
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {libraryItems.map((item) => (
+                    <button key={item.url} type="button" title={item.filename} className="overflow-hidden rounded-lg border border-slate-200 dark:border-white/10" onMouseDown={(e) => e.preventDefault()} onClick={() => { insertImageUrl(item.url, item.altText || item.filename.replace(/\.[^.]+$/, "")); setLibraryOpen(false); }}>
+                      <img src={item.url} alt={item.altText || item.filename} className="h-20 w-full object-cover" loading="lazy" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="p-2 text-xs text-slate-500">No images in library yet.</p>
+              )}
+            </div>
+          )}
           <div
             ref={editorRef}
             contentEditable
