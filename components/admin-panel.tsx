@@ -1457,6 +1457,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
+  const [quickAdd, setQuickAdd] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [copySource, setCopySource] = useState<Product | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -1612,6 +1613,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
     setDefaultVariationId(null);
     setSelectedVars(new Set());
     setExpandedVar(null);
+    setQuickAdd(true);
     setCreating(true);
   }
 
@@ -1972,7 +1974,8 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
     const rawPrice = String(form.get("price") ?? "").trim();
     const errors: Record<string, string> = {};
     if (name.length < 2) errors.name = "Enter a product name of at least 2 characters.";
-    if (!selectedCategoryIds.length) errors.category = "Choose at least one category.";
+    const effectiveCategoryIds = selectedCategoryIds.length ? selectedCategoryIds : (quickAdd && categories.length ? [categoryOptions(categories)[0].id] : []);
+    if (!effectiveCategoryIds.length) errors.category = "Choose at least one category.";
     if (!rawPrice || !Number.isFinite(Number(rawPrice)) || Number(rawPrice) < 0) errors.price = "Enter a valid regular price.";
     if (!gallery.length) errors.images = "Add at least one product image.";
     const rawStock = String(form.get("stock") ?? "");
@@ -2044,8 +2047,8 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
     const variationsPayload = productTypeValue === "VARIABLE" ? cleanVariations : undefined;
     const attributesPayload = productTypeValue === "VARIABLE" ? cleanAttributes : undefined;
     const payload = {
-      categoryId: selectedCategoryIds[0],
-      categoryIds: selectedCategoryIds,
+      categoryId: effectiveCategoryIds[0],
+      categoryIds: effectiveCategoryIds,
       name,
       slug,
       description: descriptionText,
@@ -2209,6 +2212,19 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
             </div>
           )}
           <form ref={productFormRef} key={editingProduct?.id ?? "new"} data-admin-theme={adminTheme} onSubmit={saveProduct} className="product-admin-form space-y-5" onClickCapture={() => setFormDirty(true)} onChange={() => { setFormDirty(true); setProductErrors({}); }}>
+            {quickAdd && !editingProduct && (<div className="space-y-4 md:hidden">
+              <h3 className="text-base font-bold">Quick Add</h3>
+              <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 p-6 text-center dark:border-white/10"><span className="text-sm text-gray-500">{uploading ? "Uploading..." : gallery.length ? `${gallery.length} photo added - tap to add more` : "Add photo (camera or gallery)"}</span><input type="file" accept="image/*" multiple onChange={pickImages} hidden /></label>
+              <Input classNames={productInputClassNames} labelPlacement="outside" label="Product Name" placeholder="Product name" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />
+              <div className="grid grid-cols-2 gap-3">
+                <Input classNames={productInputClassNames} labelPlacement="outside" label="Price (BDT)" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={setBasePrice} />
+                <Input classNames={productInputClassNames} labelPlacement="outside" label="Stock" type="number" min="0" placeholder="10" onValueChange={(v) => { setManageStockQty(true); const el=document.querySelector<HTMLInputElement>('input[name="stock"]'); if(el) el.value=v; }} />
+              </div>
+              <p className="text-xs text-gray-500">Category optional - first category is used if none selected in More details.</p>
+              <button type="submit" value="publish" className="min-h-12 w-full rounded-xl bg-primary font-bold text-white">Publish</button>
+              <button type="button" onClick={() => setQuickAdd(false)} className="min-h-11 w-full rounded-xl border font-semibold">More details</button>
+            </div>)}
+            <div className={quickAdd && !editingProduct ? "hidden md:block" : ""}>
             <div className="sticky top-0 z-20 -mx-2 rounded-xl bg-white/95 p-2 backdrop-blur dark:bg-[#11111a]/95 md:static md:bg-transparent md:p-0">
               <div className="product-step-tabs mb-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs" aria-label="Product form steps">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} aria-current={formStep === index + 1 ? "step" : undefined} aria-label={`Step ${index + 1}: ${label}`} onClick={() => setFormStep(index + 1)} className={`product-step-tab min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
               <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
@@ -2806,6 +2822,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
               {formStep === 6 && <div className="flex items-center gap-2 md:hidden"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>}
               <button type="button" onClick={leaveProductForm} className="min-h-11 rounded-xl border px-4 text-sm">Cancel</button>
             </div>
+          </div>
           </form>
         </div>
       ) : showArchivedProducts ? (
