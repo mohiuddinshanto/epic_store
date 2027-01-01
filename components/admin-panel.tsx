@@ -465,8 +465,8 @@ export function AdminPanel() {
 
   const visibleNav = useMemo(() => {
     if (!staffScope || staffScope.role === "ADMIN") return NAV;
-    const allowed = staffScope.staffType ? STAFF_SECTIONS[staffScope.staffType] : null;
-    return NAV.filter((n) => !["activity", "backups", "payments", "storage", "staff"].includes(n.key) && (!allowed || allowed.includes(n.key)));
+    const allowed = staffScope.staffType ? STAFF_SECTIONS[staffScope.staffType] : ["overview"];
+    return NAV.filter((n) => !["activity", "backups", "payments", "storage", "staff"].includes(n.key) && allowed.includes(n.key));
   }, [staffScope]);
 
   const visibleGroups = useMemo(() => NAV_GROUPS.map((group) => ({
