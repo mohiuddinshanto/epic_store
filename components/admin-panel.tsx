@@ -466,7 +466,7 @@ export function AdminPanel() {
   const visibleNav = useMemo(() => {
     if (!staffScope || staffScope.role === "ADMIN") return NAV;
     const allowed = staffScope.staffType ? STAFF_SECTIONS[staffScope.staffType] : null;
-    return NAV.filter((n) => n.key !== "activity" && n.key !== "backups" && (!allowed || allowed.includes(n.key)));
+    return NAV.filter((n) => !["activity", "backups", "payments", "storage", "staff"].includes(n.key) && (!allowed || allowed.includes(n.key)));
   }, [staffScope]);
 
   const visibleGroups = useMemo(() => NAV_GROUPS.map((group) => ({
@@ -772,10 +772,10 @@ export function AdminPanel() {
           {section === "menu" && <MenuBuilder config={config} save={save} saving={saving} />}
           {section === "marketing" && <MarketingChatSettings config={config} save={save} saving={saving} onTrackingSaved={() => { setTrackingRevision((v) => v + 1); setSettingsDirty(false); }} onTrackingDirty={() => setSettingsDirty(true)} />}
           {section === "features" && <FeatureSettings config={config} save={save} saving={saving} />}
-{section === "payments" && <PaymentSettings config={config} save={save} saving={saving} />}
+{section === "payments" && staffScope?.role === "ADMIN" && <PaymentSettings config={config} save={save} saving={saving} />}
         {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin={staffScope?.role === "ADMIN"} />}
           {section === "checkout" && <CheckoutFormSettings config={config} save={save} saving={saving} />}
-          {section === "storage" && <StorageSettings save={save} saving={saving} configured={config.storageConfigured} storage={config.storageConfig} />}
+          {section === "storage" && staffScope?.role === "ADMIN" && <StorageSettings save={save} saving={saving} configured={config.storageConfigured} storage={config.storageConfig} />}
         </div>
       </div>
 
