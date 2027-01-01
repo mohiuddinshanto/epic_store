@@ -435,6 +435,7 @@ export function AdminPanel() {
   const section = location.section;
   const [expandedGroups, setExpandedGroups] = useState<string[]>(() => NAV_GROUPS.map((group) => group.id));
   const [moreOpen, setMoreOpen] = useState(false);
+  const [addProductSignal, setAddProductSignal] = useState(0);
   useEffect(() => {
     try {
       localStorage.setItem("epic-admin-section", location.section);
@@ -757,7 +758,7 @@ export function AdminPanel() {
             </nav>
           </div>}
           {section === "overview" && <AdminOverview token={token} config={config} trackingRevision={trackingRevision} onPendingReviewsChange={setPendingReviewCount} onNavigate={navigateTo} onOpenOrder={(id) => { setOpenOrderId(id); navigateTo("orders"); }} />}
-          {section === "products" && <AdminProducts token={token} adminTheme={adminTheme} />}
+          {section === "products" && <AdminProducts token={token} adminTheme={adminTheme} addSignal={addProductSignal} />}
           {section === "media" && <MediaLibrary token={token} />}
           {section === "categories" && <AdminCategories token={token} config={config} save={save} saving={saving} />}
           {section === "orders" && <AdminOrders token={token} config={config} isAdmin={staffScope?.role === "ADMIN"} canViewIncompleteCheckouts={canManageOrders} focusIncompleteCheckouts={location.view === "incomplete-checkouts"} initialOrderId={openOrderId} onInitialOrderOpened={() => setOpenOrderId(null)} language="en" />}
@@ -782,14 +783,14 @@ export function AdminPanel() {
       {/* MOBILE BOTTOM NAVIGATION */}
       <nav aria-label="Mobile admin navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-white/6 dark:bg-[#0d0d1a]/95 lg:hidden">
         <div className="grid grid-cols-5 gap-1.5">
-          {[{ id: "home", label: "Home", Icon: FiHome }, { id: "orders", label: "Orders", Icon: FiShoppingCart }, { id: "products", label: "Products", Icon: FiPackage }, { id: "design", label: "Design", Icon: FiGrid }].map((tab) => {
+          {[{ id: "home", label: "Home", Icon: FiHome }, { id: "orders", label: "Orders", Icon: FiShoppingCart }, { id: "add", label: "+ Add", Icon: FiPlus }, { id: "products", label: "Products", Icon: FiPackage }].map((tab) => {
             const group = visibleGroups.find((candidate) => candidate.id === tab.id);
             const targets = group?.subsections.flatMap((subsection) => subsection.items) ?? [];
             const firstTarget = targets[0];
             const reviews = targets.find((target) => target === "reviews");
-            const target = tab.id === "orders" && !targets.includes("orders") ? reviews : firstTarget;
+            const target = tab.id === "add" ? (visibleNav.some((n) => n.key === "products") ? "products" : undefined) : tab.id === "orders" && !targets.includes("orders") ? reviews : firstTarget;
             const active = groupForSection(section) === tab.id;
-            return <button key={tab.id} type="button" disabled={!target} onClick={() => target && navigateTo(target)} aria-current={active ? "page" : undefined} className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${active ? "bg-primary/10 text-primary" : "text-gray-500 dark:text-slate-400"}`}>
+            return <button key={tab.id} type="button" disabled={!target} onClick={() => { if (!target) return; if (tab.id === "add") setAddProductSignal((v) => v + 1); navigateTo(target); }} aria-current={active ? "page" : undefined} className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${active ? "bg-primary/10 text-primary" : "text-gray-500 dark:text-slate-400"}`}>
               <tab.Icon size={18} aria-hidden="true" />
               <span className="leading-none">{tab.label}</span>
             </button>;
@@ -801,7 +802,7 @@ export function AdminPanel() {
       {moreOpen && <div className="fixed inset-0 z-50 flex items-end bg-black/50 lg:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setMoreOpen(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="mobile-more-title" className="max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl border-t border-gray-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl dark:border-white/10 dark:bg-[#11111a]">
           <div className="mb-3 flex items-center justify-between"><h2 id="mobile-more-title" className="text-lg font-bold">More</h2><button type="button" aria-label="Close More menu" onClick={() => setMoreOpen(false)} className="grid min-h-11 min-w-11 place-items-center rounded-xl hover:bg-gray-100 dark:hover:bg-white/8"><FiX /></button></div>
-          {visibleGroups.filter((group) => group.id === "orders" || group.id === "marketing" || group.id === "settings").map((group) => <div key={group.id} className="mb-2 rounded-xl border border-gray-100 p-2 dark:border-white/8">
+          {visibleGroups.filter((group) => group.id !== "home").map((group) => <div key={group.id} className="mb-2 rounded-xl border border-gray-100 p-2 dark:border-white/8">
             <p className="px-2 py-1 text-xs font-bold uppercase tracking-wide text-gray-400">{group.label}</p>
             {group.subsections.flatMap((subsection) => subsection.items).map((target) => <button key={target} type="button" onClick={() => navigateTo(target)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/8"><span>{NAV.find((item) => item.key === target)?.icon}</span><span className="flex flex-1 items-center justify-between gap-2">{destinationLabel(target)}{target === "reviews" && pendingReviewCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{pendingReviewCount}</span>}</span></button>)}
           </div>)}
@@ -1445,7 +1446,7 @@ function MenuBuilder({ config, save, saving }: { config: Config; save: (payload:
 }
 
 /* ==================== PRODUCTS ==================== */
-function AdminProducts({ token, adminTheme }: { token: string; adminTheme: "light" | "dark" }) {
+function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; adminTheme: "light" | "dark"; addSignal?: number }) {
   const productFormRef = useRef<HTMLFormElement | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsPage, setProductsPage] = useState(1);
@@ -1613,6 +1614,8 @@ function AdminProducts({ token, adminTheme }: { token: string; adminTheme: "ligh
     setExpandedVar(null);
     setCreating(true);
   }
+
+  useEffect(() => { if (addSignal > 0) startCreate(); }, [addSignal]);
 
   function startEdit(p: Product, duplicate = false) {
     setFormDirty(false);
