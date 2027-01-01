@@ -1623,7 +1623,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
     setDefaultVariationId(null);
     setSelectedVars(new Set());
     setExpandedVar(null);
-    setQuickAdd(true);
+    setQuickAdd(false);
     setCreating(true);
   }
 
@@ -2237,15 +2237,15 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
             </div>)}
             <div className={quickAdd && !editingProduct ? "hidden md:block" : ""}>
             <div className="sticky top-0 z-20 -mx-2 rounded-xl bg-white/95 p-2 backdrop-blur dark:bg-[#11111a]/95 md:static md:bg-transparent md:p-0">
-              <div className="product-step-tabs mb-2 grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs" aria-label="Product form steps">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} aria-current={formStep === index + 1 ? "step" : undefined} aria-label={`Step ${index + 1}: ${label}`} onClick={() => setFormStep(index + 1)} className={`product-step-tab min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
-              <p className="mt-1 text-right text-[10px] text-gray-500">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} - data stays as you move between steps</p>
+              <div className="product-step-tabs mb-2 hidden md:grid grid-cols-5 gap-1 text-center text-[10px] sm:text-xs" aria-label="Product form steps">{["Basics", "Images", "Stock & type", "Variations", "Details"].map((label, index) => <button type="button" key={label} aria-current={formStep === index + 1 ? "step" : undefined} aria-label={`Step ${index + 1}: ${label}`} onClick={() => setFormStep(index + 1)} className={`product-step-tab min-h-11 rounded-lg px-1 ${formStep === index + 1 ? "bg-primary text-white" : "bg-gray-100 text-gray-500 dark:bg-white/5"}`}>{index + 1}. {label}</button>)}</div>
+              <div className="hidden h-1.5 overflow-hidden md:block rounded-full bg-gray-100 dark:bg-white/10"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${formStep * 20}%` }} /></div>
+              <p className="mt-1 hidden text-right text-[10px] text-gray-500 md:block">{formStep <= 5 ? `Step ${formStep} of 5` : "Final review"} - data stays as you move between steps</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div id="product-field-name" className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
-              <div className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
+              <div id="product-field-name" className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
+              <div className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
               <Select
-                className={formStep === 1 ? "" : "hidden md:block"}
+                className=""
                 id="product-field-category"
                 label="Categories"
                 selectionMode="multiple"
@@ -2259,9 +2259,9 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
                 ))}
               </Select>
               {productErrors.category && <p className="text-xs text-rose-600">{productErrors.category}</p>}
-              <div id="product-field-price" className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />{productErrors.price && <p className="mt-1 text-xs text-rose-600">{productErrors.price}</p>}</div>
-              <div className={formStep === 1 ? "" : "hidden md:block"}><Input classNames={productInputClassNames} labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
-              {productType === "SIMPLE" ? <div id="product-field-stock" className={`flex flex-col justify-center gap-3 ${formStep === 3 ? "" : "hidden md:block"}`}>
+              <div id="product-field-price" className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />{productErrors.price && <p className="mt-1 text-xs text-rose-600">{productErrors.price}</p>}</div>
+              <div className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
+              {productType === "SIMPLE" ? <div id="product-field-stock" className="flex flex-col justify-center gap-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-gray-700 dark:text-slate-200">Track stock quantity</p>
@@ -2280,13 +2280,13 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
               </div> : <div className="flex items-center rounded-xl border border-gray-100 p-3 text-xs text-gray-500 dark:border-white/8 dark:text-slate-400">Stock is controlled per variation below.</div>}
             </div>
 
-            <div className={formStep === 5 ? "space-y-4" : "hidden md:block md:space-y-4"}>
+            <div className="space-y-4">
       <RichTextEditor name="description" label="Short Description" placeholder="One or two crisp sentences for cards, search and quick glance..." defaultValue={(editingProduct ?? copySource)?.description ?? ""} />
               <RichTextEditor name="longDescription" label="Long Description (Full Details)" placeholder="Extended description for the product page — materials, care, shipping, what's in the box..." defaultValue={(editingProduct ?? copySource)?.longDescription ?? ""} />
             <div className="rounded-xl border border-gray-200 p-3 dark:border-white/10"><button type="button" onClick={() => setAdvancedOpen((open) => !open)} className="min-h-11 font-semibold">{advancedOpen ? "−" : "+"} Advanced - SKU, weight and SEO</button>{advancedOpen && <div className="grid gap-3 pt-2 sm:grid-cols-2"><input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="Product SKU" aria-label="Product SKU" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><input type="number" min="0" step="0.001" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="Weight (kg)" aria-label="Weight (kg)" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><Input labelPlacement="outside" label="SEO title" value={seoTitle} onValueChange={setSeoTitle}/><Textarea label="SEO description" value={seoDescription} onValueChange={setSeoDescription}/></div>}</div>
             </div>
 
-            <div id="product-field-images" className={formStep === 2 ? "" : "hidden md:block"}>
+            <div id="product-field-images">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-gray-700 dark:text-slate-200">Product Images &amp; Gallery</span>
                 <span className="text-[10px] text-gray-400 dark:text-slate-500">★ = Featured (shown on cards &amp; default)</span>
@@ -2365,7 +2365,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
             </div>
 
             {/* Product Type & Variations */}
-            <div id="product-field-variations" className={formStep === 3 || formStep === 4 ? "" : "hidden md:block"}>
+            <div id="product-field-variations">
               {productErrors.variations && <p className="mb-2 text-xs text-rose-600">{productErrors.variations}</p>}
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-semibold text-gray-700 dark:text-slate-200">Product Type & Variations</span>
@@ -2825,12 +2825,12 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
               )}
             </div>
 
-            {formStep === 6 && <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 md:mt-4"><h3 className="font-bold">Review product</h3><p className="mt-2 text-sm"><b>{productName || "Untitled product"}</b> - {categories.filter((category) => selectedCategoryIds.includes(category.id)).map((category) => category.name).join(", ") || "No category"}</p><p className="text-sm">৳ {basePrice || "0"}{productType === "VARIABLE" ? ` - ${variations.length} variations` : ` - stock ${manageStockQty ? "tracked" : "unlimited"}`}</p><p className="text-xs text-gray-500">{gallery.length} image(s) - {productType === "VARIABLE" ? "Variable" : "Simple"}</p></div>}
+            {formStep === 6 && <div className="hidden rounded-2xl border border-primary/20 md:block bg-primary/5 p-4 md:mt-4"><h3 className="font-bold">Review product</h3><p className="mt-2 text-sm"><b>{productName || "Untitled product"}</b> - {categories.filter((category) => selectedCategoryIds.includes(category.id)).map((category) => category.name).join(", ") || "No category"}</p><p className="text-sm">৳ {basePrice || "0"}{productType === "VARIABLE" ? ` - ${variations.length} variations` : ` - stock ${manageStockQty ? "tracked" : "unlimited"}`}</p><p className="text-xs text-gray-500">{gallery.length} image(s) - {productType === "VARIABLE" ? "Variable" : "Simple"}</p></div>}
             <div className="product-form-actions sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-gray-100 bg-white/95 py-3 backdrop-blur dark:border-white/8 dark:bg-[#11111a]/95 md:static md:bg-transparent">
-              {formStep > 1 && <button type="button" onClick={() => setFormStep((step) => step - 1)} className="min-h-11 rounded-xl border px-4 text-sm">Back</button>}
-              {formStep < 6 && <button type="button" onClick={() => setFormStep((step) => step === 3 && productType === "SIMPLE" ? 5 : step === 5 ? 6 : Math.min(6, step + 1))} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-white md:hidden">{formStep === 5 ? "Review" : "Continue"}</button>}
+              {formStep > 1 && <button type="button" onClick={() => setFormStep((step) => step - 1)} className="hidden min-h-11 rounded-xl border px-4 text-sm md:block">Back</button>}
+              {formStep < 6 && <button type="button" onClick={() => setFormStep((step) => step === 3 && productType === "SIMPLE" ? 5 : step === 5 ? 6 : Math.min(6, step + 1))} className="hidden min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-white">{formStep === 5 ? "Review" : "Continue"}</button>}
               <div className="hidden items-center gap-2 md:flex"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>
-              {formStep === 6 && <div className="flex items-center gap-2 md:hidden"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>}
+              <div className="flex items-center gap-2 md:hidden"><button type="submit" value="draft" className="min-h-11 rounded-xl border border-primary px-4 text-sm font-semibold text-primary">Save as Draft</button><button type="submit" value="publish" className="min-h-11 rounded-xl bg-gradient-to-r from-primary to-indigo-500 px-5 text-sm font-bold text-white">{editingProduct ? "Save Changes" : "Publish Product"}</button></div>
               <button type="button" onClick={leaveProductForm} className="min-h-11 rounded-xl border px-4 text-sm">Cancel</button>
             </div>
           </div>
