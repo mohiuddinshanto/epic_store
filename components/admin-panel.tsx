@@ -331,7 +331,7 @@ const STATUS_LABEL: Record<string, string> = {
   EXCHANGE: "Exchange",
 };
 
-type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "backups" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports";
+type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "backups" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports" | "courier" | "email" | "account";
 type NavigationTarget = Section | "incomplete-checkouts";
 type AdminLocation = { section: Section; view?: "incomplete-checkouts" };
 
@@ -356,6 +356,9 @@ const NAV: { key: Section; label: string; icon: string }[] = [
   { key: "delivery", label: "Delivery", icon: "◫" },
   { key: "checkout", label: "Checkout Form", icon: "▤" },
   { key: "storage", label: "Storage", icon: "▣" },
+  { key: "courier", label: "Courier", icon: "◫" },
+  { key: "email", label: "Email", icon: "✉" },
+  { key: "account", label: "My Account", icon: "◉" },
 ];
 
 const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { label?: string; items: NavigationTarget[] }[] }[] = [
@@ -367,8 +370,8 @@ const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { labe
   { id: "marketing", label: "Marketing", icon: "⚡", subsections: [{ items: ["marketing"] }] },
   { id: "settings", label: "Settings", icon: "⚙", subsections: [
     { label: "General", items: ["features", "checkout"] },
-    { label: "Delivery & Payments", items: ["delivery", "payments"] },
-    { label: "System", items: ["storage", "backups", "staff", "activity"] },
+    { label: "Delivery & Payments", items: ["delivery", "courier", "email", "payments"] },
+    { label: "System", items: ["storage", "backups", "staff", "activity", "account"] },
   ] },
 ];
 
@@ -403,8 +406,8 @@ function DatePresetButtons({ value, onChange, language = "en" }: { value: string
 // STAFF sub-role split. ADMIN (or legacy staff with no staffType) sees every
 // section; each manager only sees the sections its API permissions allow.
 const STAFF_SECTIONS: Record<string, Section[]> = {
-  ORDER_MANAGER: ["overview", "orders", "reports", "delivery", "categories", "reviews"],
-  PRODUCT_MANAGER: ["overview", "products", "media", "categories", "reviews", "home", "banner", "menu"],
+  ORDER_MANAGER: ["overview", "orders", "reports", "delivery", "categories", "reviews", "account"],
+  PRODUCT_MANAGER: ["overview", "products", "media", "categories", "reviews", "home", "banner", "menu", "account"],
 };
 
 const categoryOptions = (categories: Category[]) =>
@@ -467,7 +470,7 @@ export function AdminPanel() {
   const visibleNav = useMemo(() => {
     if (!staffScope || staffScope.role === "ADMIN") return NAV;
     const allowed = staffScope.staffType ? STAFF_SECTIONS[staffScope.staffType] : ["overview"];
-    return NAV.filter((n) => !["activity", "backups", "payments", "storage", "staff"].includes(n.key) && allowed.includes(n.key));
+    return NAV.filter((n) => !["activity", "backups", "payments", "storage", "staff", "courier", "email"].includes(n.key) && allowed.includes(n.key));
   }, [staffScope]);
 
   const visibleGroups = useMemo(() => NAV_GROUPS.map((group) => ({
@@ -774,7 +777,10 @@ export function AdminPanel() {
           {section === "marketing" && <MarketingChatSettings config={config} save={save} saving={saving} onTrackingSaved={() => { setTrackingRevision((v) => v + 1); setSettingsDirty(false); }} onTrackingDirty={() => setSettingsDirty(true)} />}
           {section === "features" && <FeatureSettings config={config} save={save} saving={saving} />}
 {section === "payments" && staffScope?.role === "ADMIN" && <PaymentSettings config={config} save={save} saving={saving} />}
-        {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin={staffScope?.role === "ADMIN"} />}
+        {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin={staffScope?.role === "ADMIN"} mode="delivery" />}
+        {section === "courier" && staffScope?.role === "ADMIN" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin mode="courier" />}
+        {section === "email" && staffScope?.role === "ADMIN" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin mode="email" />}
+        {section === "account" && <div className="max-w-3xl"><ChangePasswordCard /></div>}
           {section === "checkout" && <CheckoutFormSettings config={config} save={save} saving={saving} />}
           {section === "storage" && staffScope?.role === "ADMIN" && <StorageSettings save={save} saving={saving} configured={config.storageConfigured} storage={config.storageConfig} />}
         </div>
@@ -6715,7 +6721,7 @@ function SecretRevealInput({ name, label, scope, field, saved }: { name: string;
   return <div className="space-y-1"><Input labelPlacement="outside" name={name} label={label} value={value} onValueChange={setValue} type={revealed ? "text" : "password"} placeholder={hasSaved ? "Saved secret (leave blank to keep)" : "Enter secret"} /><Button type="button" size="sm" variant="light" className="min-h-10" onPress={reveal}>{revealed ? "Hide secret" : hasSaved ? "Reveal saved secret" : "Show entry"}</Button><p className="text-xs text-gray-500">{hint} Stored encrypted. Leave blank to keep the saved value.</p></div>;
 }
 
-function DeliverySettings({ save, saving, config, token, isAdmin }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config; token: string; isAdmin: boolean }) {
+function DeliverySettings({ save, saving, config, token, isAdmin, mode = "delivery" }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config; token: string; isAdmin: boolean; mode?: "delivery" | "courier" | "email" }) {
   const [steadfast, setSteadfast] = useState(Boolean(config.courierConfig?.steadfast?.enabled));
   const [pathao, setPathao] = useState(Boolean(config.courierConfig?.pathao?.enabled));
   const [redx, setRedx] = useState(Boolean(config.courierConfig?.redx?.enabled));
@@ -6793,7 +6799,7 @@ function DeliverySettings({ save, saving, config, token, isAdmin }: { save: (pay
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
       {deliveryError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deliveryError}</p>}
-      {isAdmin && <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      {isAdmin && mode === "email" && <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Email SMTP</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input labelPlacement="outside" name="emailHost" label="SMTP Host" placeholder="smtp.gmail.com" defaultValue={config.emailConfig?.host ?? ""} description="Find the SMTP hostname in your email provider's mail client settings." />
@@ -6832,7 +6838,7 @@ function DeliverySettings({ save, saving, config, token, isAdmin }: { save: (pay
           <p className="mt-2 text-xs text-gray-400">Save the SMTP settings above first, then send a test email.</p>
         )}
       </div>}
-      {isAdmin && <div>
+      {isAdmin && mode === "courier" && <div>
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Delivery Couriers</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Each courier has its own section. Open a section to set it up, switch it on, save, then test the connection.</p>
         <div className="space-y-4">
@@ -6884,7 +6890,7 @@ function DeliverySettings({ save, saving, config, token, isAdmin }: { save: (pay
           </CourierSection>
         </div>
       </div>}
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      {mode === "delivery" && <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Shipping Charges</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">Add named delivery choices and charges for customers to select at checkout.</p>
         <div className="space-y-3 mb-5">
@@ -6895,12 +6901,12 @@ function DeliverySettings({ save, saving, config, token, isAdmin }: { save: (pay
           </div>)}
           <button type="button" onClick={() => setShippingOptions((prev) => [...prev, { id: `shipping-${Date.now()}`, name: "", charge: "" }])} className="inline-flex items-center gap-1.5 px-4 h-9 text-sm font-semibold text-primary border border-primary/30 rounded-xl hover:bg-primary/5 transition">+ Add Shipping Option</button>
         </div>
-      </div>
+      </div>}
 
-      {isAdmin && <FailedEmails token={token} />}
+      {isAdmin && mode === "email" && <FailedEmails token={token} />}
 
-      <button type="submit" className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-        {saving ? "Saving..." : "Save Delivery Settings"}
+      <button type="submit" className="sticky bottom-20 z-20 px-5 h-11 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors lg:static">
+        {saving ? "Saving..." : "Save"}
       </button>
     </form>
   );
