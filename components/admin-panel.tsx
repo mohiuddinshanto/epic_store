@@ -1753,8 +1753,9 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
     setMediaPickerLoading(true);
     try {
       const response = await api("/api/admin/media", token);
-      const items = await response.json();
-      if (!response.ok || !Array.isArray(items)) throw new Error(items.error ?? "Could not load image library");
+      const result = await response.json();
+      const items = Array.isArray(result) ? result : result?.items;
+      if (!response.ok || !Array.isArray(items)) throw new Error(result?.error ?? "Could not load image library");
       setMediaItems(items);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not load image library");
@@ -3057,8 +3058,9 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
     setCategoryMediaLoading(true);
     try {
       const response = await api("/api/admin/media", token);
-      const items = await response.json();
-      if (!response.ok || !Array.isArray(items)) throw new Error(items.error ?? "Could not load image library");
+      const result = await response.json();
+      const items = Array.isArray(result) ? result : result?.items;
+      if (!response.ok || !Array.isArray(items)) throw new Error(result?.error ?? "Could not load image library");
       setCategoryMediaItems(items);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load image library");
@@ -6501,8 +6503,9 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
     setMediaLoading(true);
     try {
       const response = await api("/api/admin/media", token);
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data)) throw new Error(data.error ?? "Could not load image library");
+      const result = await response.json();
+      const data = Array.isArray(result) ? result : result?.items;
+      if (!response.ok || !Array.isArray(data)) throw new Error(result?.error ?? "Could not load image library");
       setMediaItems(data);
     } catch (error) {
       setMediaError(error instanceof Error ? error.message : "Could not load image library");
