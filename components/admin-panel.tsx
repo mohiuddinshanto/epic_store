@@ -1985,7 +1985,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
     const rawPrice = String(form.get("price") ?? "").trim();
     const errors: Record<string, string> = {};
     if (name.length < 2) errors.name = "Enter a product name of at least 2 characters.";
-    const effectiveCategoryIds = selectedCategoryIds.length ? selectedCategoryIds : (quickAdd && categories.length ? [categoryOptions(categories)[0].id] : []);
+    const effectiveCategoryIds = selectedCategoryIds.length ? selectedCategoryIds : (categories.length ? [categoryOptions(categories)[0].id] : []);
     if (!effectiveCategoryIds.length) errors.category = "Choose at least one category.";
     if (!rawPrice || !Number.isFinite(Number(rawPrice)) || Number(rawPrice) < 0) errors.price = "Enter a valid regular price.";
     if (!gallery.length) errors.images = "Add at least one product image.";
@@ -2243,9 +2243,9 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div id="product-field-name" className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Product Name" name="name" placeholder="Classic Cotton Shirt" value={productName} onValueChange={(value) => { setProductName(value); if (!productSlugEdited) setProductSlug(slugFromName(value)); }} />{productErrors.name && <p className="mt-1 text-xs text-rose-600">{productErrors.name}</p>}</div>
-              <div className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
+              <div className="hidden md:block"><Input classNames={productInputClassNames} labelPlacement="outside" label="Slug (Auto-generated from product name)" name="slug" placeholder="classic-cotton-shirt" value={productSlug} onValueChange={(value) => { setProductSlug(value); setProductSlugEdited(true); }} /></div>
               <Select
-                className=""
+                className="hidden md:block"
                 id="product-field-category"
                 label="Categories"
                 selectionMode="multiple"
@@ -2260,8 +2260,8 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
               </Select>
               {productErrors.category && <p className="text-xs text-rose-600">{productErrors.category}</p>}
               <div id="product-field-price" className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Regular Price (BDT)" name="price" type="text" inputMode="decimal" placeholder="1500" value={basePrice} onValueChange={(value) => { setBasePrice(value); if (sameVariationPrice) setVariations((current) => current.map((variation) => ({ ...variation, price: value || "0" }))); }} />{productErrors.price && <p className="mt-1 text-xs text-rose-600">{productErrors.price}</p>}</div>
-              <div className=""><Input classNames={productInputClassNames} labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
-              {productType === "SIMPLE" ? <div id="product-field-stock" className="flex flex-col justify-center gap-3">
+              <div className="hidden md:block"><Input classNames={productInputClassNames} labelPlacement="outside" label="Sale Price (BDT)" name="salePrice" type="text" inputMode="decimal" placeholder="1200 (Optional)" value={salePriceValue} onValueChange={setSalePriceValue} /></div>
+              {productType === "SIMPLE" ? <div id="product-field-stock" className="hidden flex-col md:flex justify-center gap-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-gray-700 dark:text-slate-200">Track stock quantity</p>
@@ -2283,7 +2283,7 @@ function AdminProducts({ token, adminTheme, addSignal = 0 }: { token: string; ad
             <div className="space-y-4">
       <RichTextEditor name="description" label="Short Description" placeholder="One or two crisp sentences for cards, search and quick glance..." defaultValue={(editingProduct ?? copySource)?.description ?? ""} />
               <RichTextEditor name="longDescription" label="Long Description (Full Details)" placeholder="Extended description for the product page — materials, care, shipping, what's in the box..." defaultValue={(editingProduct ?? copySource)?.longDescription ?? ""} />
-            <div className="rounded-xl border border-gray-200 p-3 dark:border-white/10"><button type="button" onClick={() => setAdvancedOpen((open) => !open)} className="min-h-11 font-semibold">{advancedOpen ? "−" : "+"} Advanced - SKU, weight and SEO</button>{advancedOpen && <div className="grid gap-3 pt-2 sm:grid-cols-2"><input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="Product SKU" aria-label="Product SKU" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><input type="number" min="0" step="0.001" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="Weight (kg)" aria-label="Weight (kg)" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><Input labelPlacement="outside" label="SEO title" value={seoTitle} onValueChange={setSeoTitle}/><Textarea label="SEO description" value={seoDescription} onValueChange={setSeoDescription}/></div>}</div>
+            <div className="hidden rounded-xl border border-gray-200 p-3 dark:border-white/10 md:block"><button type="button" onClick={() => setAdvancedOpen((open) => !open)} className="min-h-11 font-semibold">{advancedOpen ? "−" : "+"} Advanced - SKU, weight and SEO</button>{advancedOpen && <div className="grid gap-3 pt-2 sm:grid-cols-2"><input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="Product SKU" aria-label="Product SKU" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><input type="number" min="0" step="0.001" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="Weight (kg)" aria-label="Weight (kg)" className="min-h-11 rounded-lg border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><Input labelPlacement="outside" label="SEO title" value={seoTitle} onValueChange={setSeoTitle}/><Textarea label="SEO description" value={seoDescription} onValueChange={setSeoDescription}/></div>}</div>
             </div>
 
             <div id="product-field-images">
