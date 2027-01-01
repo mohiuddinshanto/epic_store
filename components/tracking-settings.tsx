@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Button, Input, Switch, Textarea } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
@@ -102,10 +102,10 @@ export function TrackingSettingsTabs({ onSaved, onDirty }: { onSaved?: () => voi
     return cell(<Input type={key.toLowerCase().includes("url") ? "url" : "text"} value={value} onValueChange={next => { onChange(next); markDirty(); }} />);
   }
 
-  return <section className="max-w-5xl rounded-2xl border border-gray-100 dark:border-white/6 bg-white dark:bg-white/4 p-5 sm:p-6">
+  return <section className="max-w-5xl rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
     <h2 className="mb-4 font-display text-lg font-bold text-gray-900 dark:text-white">Tracking Pixels & Integrations</h2>
-    <div className="flex flex-wrap gap-2 border-b border-gray-100 dark:border-white/8 pb-3">{groups.map(item => <button key={item.tab} type="button" onClick={() => switchTab(item.tab)} className={`rounded-xl px-3 py-2 text-sm font-semibold ${tab === item.tab ? "bg-primary text-white" : "bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-slate-300"}`}>{item.tab}</button>)}</div>
-    <div className="flex flex-wrap gap-2 py-4">{activeTab.sections.map(item => <button key={item.name} type="button" onClick={() => { if (discardIfConfirmed()) setSection(item.name); }} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold ${section === item.name ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "text-gray-500 hover:bg-gray-50 dark:hover:bg-white/5"}`}>{item.name}<span className="rounded-full bg-gray-200/70 px-1.5 py-0.5 text-[10px] dark:bg-white/10">{item.fields.length}</span></button>)}</div>
+    <div className="grid grid-cols-2 gap-2 border-b border-gray-100 pb-3 dark:border-white/8 sm:flex sm:flex-wrap">{groups.map(item => <button key={item.tab} type="button" onClick={() => switchTab(item.tab)} className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold sm:text-sm ${tab === item.tab ? "bg-primary text-white" : "bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-slate-300"}`}>{item.tab}</button>)}</div>
+    <div className="grid grid-cols-1 gap-2 py-4 sm:flex sm:flex-wrap">{activeTab.sections.map(item => <button key={item.name} type="button" onClick={() => { if (discardIfConfirmed()) setSection(item.name); }} className={`flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold sm:justify-start ${section === item.name ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "text-gray-500 hover:bg-gray-50 dark:hover:bg-white/5"}`}>{item.name}<span className="rounded-full bg-gray-200/70 px-1.5 py-0.5 text-[10px] dark:bg-white/10">{item.fields.length}</span></button>)}</div>
     {tab === "Google (GTM / GA)" && settings.gtmEnabled && settings.metaEnabled ? <p className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">Disable the Google Tag Manager pixel before using the Facebook Meta pixel and Conversion API.</p> : null}
     {loading ? <p className="py-8 text-center text-sm text-gray-500">Loading tracking settings…</p> : <>
       <div>{activeSection.fields.map(renderField)}</div>
@@ -115,7 +115,7 @@ export function TrackingSettingsTabs({ onSaved, onDirty }: { onSaved?: () => voi
       {section === "Facebook Conversion API Settings" ? <Button className="mt-4" variant="bordered" onPress={() => sendTestEvent("meta")}>Send Meta Test Event</Button> : null}
       {section === "TikTok Pixel and Events API" ? <Button className="mt-4" variant="bordered" onPress={() => sendTestEvent("tiktok")}>Send TikTok Test Event</Button> : null}
       {section === "Google Analytics Configurations" ? <Button className="mt-4" variant="bordered" onPress={() => sendTestEvent("ga4")}>Send GA4 Test Event</Button> : null}
-      <Button className="mt-5 bg-primary text-white font-semibold" isLoading={saving} onPress={save}>{saving ? "Saving…" : "Save"}</Button>
+      <Button className="mt-5 min-h-11 w-full bg-primary font-semibold text-white sm:w-auto" isLoading={saving} onPress={save}>{saving ? "Saving…" : "Save"}</Button>
     </>}
   </section>;
 }

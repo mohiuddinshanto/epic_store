@@ -331,7 +331,7 @@ const STATUS_LABEL: Record<string, string> = {
   EXCHANGE: "Exchange",
 };
 
-type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "backups" | "home" | "banner" | "menu" | "marketing" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports" | "courier" | "email" | "account";
+type Section = "overview" | "products" | "media" | "categories" | "orders" | "coupons" | "reviews" | "staff" | "activity" | "backups" | "home" | "banner" | "menu" | "marketing" | "pixels" | "chat" | "features" | "payments" | "delivery" | "checkout" | "storage" | "reports" | "courier" | "email" | "account";
 type NavigationTarget = Section | "incomplete-checkouts";
 type AdminLocation = { section: Section; view?: "incomplete-checkouts" };
 
@@ -350,7 +350,8 @@ const NAV: { key: Section; label: string; icon: string }[] = [
   { key: "home", label: "Homepage Settings", icon: "⌂" },
   { key: "banner", label: "Hero Banner", icon: "▰" },
   { key: "menu", label: "Menu Builder", icon: "☰" },
-  { key: "marketing", label: "Pixels & Chat", icon: "⚡" },
+  { key: "pixels", label: "Tracking Pixels", icon: "pixels" },
+  { key: "chat", label: "Customer Chat", icon: "chat" },
   { key: "features", label: "Store Features", icon: "⊕" },
   { key: "payments", label: "Payments", icon: "-" },
   { key: "delivery", label: "Delivery", icon: "◫" },
@@ -367,7 +368,7 @@ const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { labe
   { id: "orders", label: "Orders", icon: "☞", subsections: [{ items: ["orders", "incomplete-checkouts", "reviews"] }] },
   { id: "products", label: "Products", icon: "▦", subsections: [{ items: ["products", "categories", "media", "coupons"] }] },
   { id: "design", label: "Store Design", icon: "⌂", subsections: [{ items: ["home", "banner", "menu"] }] },
-  { id: "marketing", label: "Marketing", icon: "⚡", subsections: [{ items: ["marketing"] }] },
+  { id: "marketing", label: "Marketing", icon: "marketing", subsections: [{ items: ["pixels", "chat"] }] },
   { id: "settings", label: "Settings", icon: "⚙", subsections: [
     { label: "General", items: ["features", "checkout"] },
     { label: "Delivery & Payments", items: ["delivery", "courier", "email", "payments"] },
@@ -375,7 +376,7 @@ const NAV_GROUPS: { id: string; label: string; icon: string; subsections: { labe
   ] },
 ];
 
-const ADMIN_NAV_ICONS: Record<string, React.ComponentType<{ className?: string; size?: number }>> = { overview: FiGrid, orders: FiShoppingCart, products: FiPackage, categories: FiLayers, media: FiImage, coupons: FiTag, reviews: FiStar, staff: FiUser, activity: FiActivity, backups: FiBox, home: FiGrid, banner: FiImage, menu: FiLayers, marketing: FiMessageCircle, features: FiSettings, payments: FiCreditCard, delivery: FiTruck, checkout: FiCheck, storage: FiBox, "incomplete-checkouts": FiClock };
+const ADMIN_NAV_ICONS: Record<string, React.ComponentType<{ className?: string; size?: number }>> = { overview: FiGrid, orders: FiShoppingCart, products: FiPackage, categories: FiLayers, media: FiImage, coupons: FiTag, reviews: FiStar, staff: FiUser, activity: FiActivity, backups: FiBox, home: FiGrid, banner: FiImage, menu: FiLayers, marketing: FiMessageCircle, pixels: FiActivity, chat: FiMessageCircle, courier: FiTruck, email: FiMail, account: FiUser, reports: FiActivity, features: FiSettings, payments: FiCreditCard, delivery: FiTruck, checkout: FiCheck, storage: FiBox, "incomplete-checkouts": FiClock };
 
 const destinationSection = (target: NavigationTarget): Section => target === "incomplete-checkouts" ? "orders" : target;
 const destinationLabel = (target: NavigationTarget) => target === "incomplete-checkouts" ? "Incomplete Checkouts" : NAV.find((item) => item.key === target)?.label ?? target;
@@ -566,6 +567,8 @@ export function AdminPanel() {
   }
 
   async function save(payload: object) {
+    const scroller = document.getElementById("admin-content");
+    const scrollTop = scroller?.scrollTop ?? 0;
     setSaving(true);
     setSettingsSaveError("");
     try {
@@ -574,6 +577,7 @@ export function AdminPanel() {
       if (!response.ok) throw new Error(data.error);
       setConfig(data);
       setSettingsDirty(false);
+      requestAnimationFrame(() => { const el = document.getElementById("admin-content"); if (el) el.scrollTop = scrollTop; });
       if (data.homePageConfig) {
         try {
           localStorage.setItem("epic_home_config", JSON.stringify(data.homePageConfig));
@@ -590,10 +594,9 @@ export function AdminPanel() {
   }
 
   const designSections: Section[] = ["home", "banner", "menu"];
-  const settingsSections: Section[] = ["features", "checkout", "delivery", "payments", "storage", "staff"];
+  const settingsSections: Section[] = ["features", "checkout", "delivery", "courier", "email", "payments", "storage", "staff", "activity", "backups", "account", "pixels", "chat", "marketing"];
   const designPageActive = designSections.includes(section);
   const settingsPageActive = settingsSections.includes(section);
-  const activeSettingsGroup = NAV_GROUPS.find((group) => group.id === "settings")?.subsections.find((subsection) => subsection.items.includes(section));
   const canManageOrders = visibleNav.some((item) => item.key === "orders");
   const signOut = () => {
     fetch(apiUrl + "/api/auth/sign-out", { method: "POST" }).catch(() => {});
@@ -738,28 +741,13 @@ export function AdminPanel() {
         {globalSearchOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/50 p-3 pt-20 md:hidden" onMouseDown={(event) => { if (event.target === event.currentTarget) setGlobalSearchOpen(false); }}><section role="dialog" aria-modal="true" aria-label="Admin search" className="w-full max-w-lg rounded-2xl bg-white p-3 shadow-xl dark:bg-[#151522]"><div className="flex gap-2"><input autoFocus type="search" aria-label={tr("Search")} value={globalQuery} onChange={(event) => setGlobalQuery(event.target.value)} placeholder={"Search orders, products, customers"} className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm dark:border-white/10 dark:bg-white/5"/><button type="button" aria-label="Close admin search" className="min-h-11 min-w-11 rounded-xl border dark:border-white/10" onClick={() => setGlobalSearchOpen(false)}>×</button></div><div className="mt-2 max-h-[65vh] overflow-y-auto">{globalResults.map((item) => <button key={`${item.type}:${item.id}`} type="button" onClick={() => { setSelectedGlobalResult(item); setGlobalSearchOpen(false); }} className="flex min-h-14 w-full flex-col items-start justify-center rounded-lg px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-white/8"><span className="text-xs font-bold uppercase text-primary">{item.type}</span><span className="text-sm font-semibold">{item.title}</span><span className="text-xs text-gray-500">{item.subtitle}</span></button>)}</div></section></div>}
 
         {/* CONTENT */}
-        <div onInputCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} onChangeCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} className="flex-1 overflow-y-auto p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-6">
+        <div id="admin-content" onInputCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} onChangeCapture={() => { if (settingsPageActive) setSettingsDirty(true); }} className="flex-1 overflow-y-auto p-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-6">
           <AdminOfflineBanner />
-          {settingsPageActive && <SetupChecklist config={config} compact={false} trackingRevision={trackingRevision} />}
-          {settingsPageActive && settingsDirty && <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">You have unsaved settings changes.</p>}
+          {settingsPageActive && settingsDirty && !saving && <p role="status" className="pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 shadow-lg lg:bottom-6">Unsaved changes - press Save</p>}
           {settingsPageActive && settingsSaveError && <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{settingsSaveError}</p>}
-          {settingsPageActive && <section className="mb-5 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><h2 className="mb-2 text-sm font-bold">Admin notifications</h2><PushNotificationSetup /></section>}
           {designPageActive && <nav aria-label="Store design tabs" role="tablist" className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-gray-100 bg-white p-2 dark:border-white/8 dark:bg-white/4">
             {designSections.map((key) => <button key={key} type="button" role="tab" aria-selected={section === key} onClick={() => navigateTo(key)} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold ${section === key ? "bg-primary text-white" : "text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-white/8"}`}>{title(key)}</button>)}
           </nav>}
-          {settingsPageActive && <div className="mb-5 space-y-2 rounded-2xl border border-gray-100 bg-white p-3 dark:border-white/8 dark:bg-white/4">
-            <nav aria-label="Settings sections" role="tablist" className="grid grid-cols-3 gap-2">
-              {NAV_GROUPS.find((group) => group.id === "settings")?.subsections.map((subsection) => {
-                const first = subsection.items.find((item) => visibleNav.some((navItem) => navItem.key === item));
-                if (!first) return null;
-                const active = activeSettingsGroup?.label === subsection.label;
-                return <button key={subsection.label} type="button" role="tab" aria-selected={active} onClick={() => navigateTo(first)} className={`min-h-11 rounded-xl px-2 text-xs font-semibold sm:text-sm ${active ? "bg-primary text-white" : "text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-white/8"}`}>{subsection.label}</button>;
-              })}
-            </nav>
-            <nav aria-label={`${activeSettingsGroup?.label ?? "Settings"} pages`} className="flex flex-wrap gap-2">
-              {activeSettingsGroup?.items.filter((item) => visibleNav.some((navItem) => navItem.key === item)).map((key) => <button key={key} type="button" aria-current={section === key ? "page" : undefined} onClick={() => navigateTo(destinationSection(key))} className={`min-h-11 rounded-xl border px-3 text-sm font-medium ${section === key ? "border-primary bg-primary/10 text-primary" : "border-gray-200 text-gray-600 dark:text-slate-300"}`}>{title(destinationSection(key))}</button>)}
-            </nav>
-          </div>}
           {section === "overview" && <AdminOverview token={token} config={config} trackingRevision={trackingRevision} onPendingReviewsChange={setPendingReviewCount} onNavigate={navigateTo} onOpenOrder={(id) => { setOpenOrderId(id); navigateTo("orders"); }} />}
           {section === "products" && <AdminProducts token={token} adminTheme={adminTheme} addSignal={addProductSignal} />}
           {section === "media" && <MediaLibrary token={token} />}
@@ -774,7 +762,8 @@ export function AdminPanel() {
           {section === "home" && <HomeLayoutSettings config={config} save={save} saving={saving} token={token} />}
           {section === "banner" && <BannerSettings config={config} save={save} saving={saving} token={token} />}
           {section === "menu" && <MenuBuilder config={config} save={save} saving={saving} />}
-          {section === "marketing" && <MarketingChatSettings config={config} save={save} saving={saving} onTrackingSaved={() => { setTrackingRevision((v) => v + 1); setSettingsDirty(false); }} onTrackingDirty={() => setSettingsDirty(true)} />}
+          {(section === "marketing" || section === "pixels") && <TrackingSettingsTabs onSaved={() => { setTrackingRevision((v) => v + 1); setSettingsDirty(false); }} onDirty={setSettingsDirty} />}
+          {section === "chat" && <ChatSettings config={config} save={save} saving={saving} />}
           {section === "features" && <FeatureSettings config={config} save={save} saving={saving} />}
 {section === "payments" && staffScope?.role === "ADMIN" && <PaymentSettings config={config} save={save} saving={saving} />}
         {section === "delivery" && <DeliverySettings config={config} save={save} saving={saving} token={token} isAdmin={staffScope?.role === "ADMIN"} mode="delivery" />}
@@ -810,7 +799,7 @@ export function AdminPanel() {
           <div className="mb-3 flex items-center justify-between"><h2 id="mobile-more-title" className="text-lg font-bold">More</h2><button type="button" aria-label="Close More menu" onClick={() => setMoreOpen(false)} className="grid min-h-11 min-w-11 place-items-center rounded-xl hover:bg-gray-100 dark:hover:bg-white/8"><FiX /></button></div>
           {visibleGroups.filter((group) => group.id !== "home").map((group) => <div key={group.id} className="mb-2 rounded-xl border border-gray-100 p-2 dark:border-white/8">
             <p className="px-2 py-1 text-xs font-bold uppercase tracking-wide text-gray-400">{group.label}</p>
-            {group.subsections.flatMap((subsection) => subsection.items).map((target) => <button key={target} type="button" onClick={() => navigateTo(target)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/8"><span>{NAV.find((item) => item.key === target)?.icon}</span><span className="flex flex-1 items-center justify-between gap-2">{destinationLabel(target)}{target === "reviews" && pendingReviewCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{pendingReviewCount}</span>}</span></button>)}
+            {group.subsections.flatMap((subsection) => subsection.items).map((target) => { const Icon = ADMIN_NAV_ICONS[target] ?? ADMIN_NAV_ICONS[destinationSection(target)] ?? FiGrid; return <button key={target} type="button" aria-current={section === destinationSection(target) ? "page" : undefined} onClick={() => navigateTo(target)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/8"><Icon size={16} className="shrink-0" aria-hidden="true" /><span className="flex flex-1 items-center justify-between gap-2">{destinationLabel(target)}{target === "reviews" && pendingReviewCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{pendingReviewCount}</span>}</span></button>; })}
           </div>)}
           <button type="button" onClick={signOut} className="mt-2 flex min-h-12 w-full items-center rounded-xl bg-rose-50 px-4 text-left text-sm font-bold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Sign out</button>
         </section>
@@ -1104,7 +1093,7 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
 
       </div>
       <section aria-label="Alerts" className="order-6 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><h3 className="mb-3 font-bold">Alerts</h3>{lowStock.slice(0, 4).map((product) => <p key={product.id} className="py-1 text-xs text-amber-600">{product.stock === 0 ? "Out of stock" : "Low stock"}: {product.name} ({product.stock})</p>)}{alertOrders.slice(0, 6).map((order) => <p key={order.id} className="py-1 text-xs text-gray-500">#{order.id.slice(0, 6)} ? Confirmed, not sent</p>)}{!alertOrders.length && !lowStock.length && <p className="text-xs text-gray-400">No alerts</p>}</section>
-      <div className="order-7"><SetupChecklist config={config} compact trackingRevision={trackingRevision} /></div>
+      <div className="order-7 space-y-4"><SetupChecklist config={config} compact trackingRevision={trackingRevision} /><section className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4"><h2 className="mb-2 text-sm font-bold">Admin notifications</h2><PushNotificationSetup /></section></div>
       <details className="order-8 rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/8 dark:bg-white/4" onToggle={(event) => { const element = event.currentTarget; if (element.open && !insightsData) api("/api/admin/dashboard/insights", token).then((response) => response.ok ? response.json() : Promise.reject()).then(setInsightsData).catch(() => setInsightsData({ hotProducts: [], repeatCustomers: [] })); }}><summary className="min-h-11 cursor-pointer content-center font-semibold">More insights</summary><div className="grid gap-4 pt-3 sm:grid-cols-2"><div><h3 className="mb-2 font-bold">Hot products</h3>{(insightsData?.hotProducts ?? []).map(([name, qty]) => <p key={name} className="flex justify-between py-1 text-xs"><span>{name}</span><b>{qty} sold</b></p>)}{!insightsData?.hotProducts.length && <p className="text-xs text-gray-400">No sales yet</p>}</div><div><h3 className="mb-2 font-bold">Repeat customers</h3>{(insightsData?.repeatCustomers ?? []).map((customer, index) => <p key={index} className="flex justify-between py-1 text-xs"><span>{customer.name}</span><b>{customer.count} orders</b></p>)}{!insightsData?.repeatCustomers.length && <p className="text-xs text-gray-400">No repeat customers yet</p>}</div></div></details>
 
       <div className="order-3 bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-5">
@@ -3258,7 +3247,7 @@ function AdminCategories({ token, config, save, saving }: { token: string; confi
               </div>
             )}
           </div>
-          <button type="submit" className="h-10 px-5 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
+          <button type="submit" className="min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark sm:w-auto">
             {parentId ? "Create Sub-category" : "Create Category"}
           </button>
         </form>
@@ -4593,7 +4582,7 @@ function AdminOrders({ token, config, isAdmin, canViewIncompleteCheckouts, focus
 function Card({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="space-y-5 max-w-3xl">
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <h3 className="font-display font-bold text-gray-900 dark:text-white">{title}</h3>
           {action}
@@ -4681,7 +4670,7 @@ function AdminCoupons({ token }: { token: string }) {
           <Input labelPlacement="outside" label="Discount Value" name="value" type="number" isRequired placeholder="15" />
           <Input labelPlacement="outside" label="Minimum Spend (BDT)" name="minSpend" type="number" placeholder="1000" />
           <Input labelPlacement="outside" label="Usage Limit" name="usageLimit" type="number" placeholder="100" />
-          <button type="submit" className="sm:col-span-2 h-10 bg-primary text-white font-display font-bold rounded-xl hover:bg-primary-dark transition-colors">
+          <button type="submit" className="sm:col-span-2 min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark">
             Save Coupon
           </button>
         </form>
@@ -4839,7 +4828,7 @@ function AdminStaff({ token }: { token: string }) {
             <SelectItem key="ORDER_MANAGER">Order Manager</SelectItem>
             <SelectItem key="PRODUCT_MANAGER">Product Manager</SelectItem>
           </Select>
-          <button type="submit" className="sm:col-span-2 h-10 bg-primary text-white font-display font-bold rounded-xl hover:bg-primary-dark transition-colors">
+          <button type="submit" className="sm:col-span-2 min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark">
             Create Staff Account
           </button>
         </form>
@@ -5000,7 +4989,7 @@ function PushNotificationSetup() {
   </div>;
 }
 
-function MarketingChatSettings({ config, save, saving, onTrackingSaved, onTrackingDirty }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean; onTrackingSaved: () => void; onTrackingDirty: (dirty: boolean) => void }) {
+function ChatSettings({ config, save, saving }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean }) {
   const chat = config.chatConfig ?? {};
   const [chatEnabled, setChatEnabled] = useState(chat.enabled !== false);
   const [chatError, setChatError] = useState("");
@@ -5027,9 +5016,8 @@ function MarketingChatSettings({ config, save, saving, onTrackingSaved, onTracki
   }
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <TrackingSettingsTabs onSaved={onTrackingSaved} onDirty={onTrackingDirty} />
-      <form onSubmit={submit} className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+    <div className="max-w-3xl">
+      <form onSubmit={submit} className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         {chatError && <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{chatError}</p>}
         <div className="mt-5 pt-5 border-t border-gray-100 dark:border-white/8">
           <div className="flex items-center justify-between mb-4">
@@ -5046,8 +5034,8 @@ function MarketingChatSettings({ config, save, saving, onTrackingSaved, onTracki
             <Input labelPlacement="outside" type="tel" label="Support Phone Number" name="phone" defaultValue={chat.phone} placeholder="01712345678" description="Use a Bangladesh mobile number customers can call." />
           </div>
         </div>
-        <button type="submit" className="mt-6 px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
-          {saving ? "Saving..." : "Save Marketing & Chat Settings"}
+        <button type="submit" className="mt-6 min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark sm:w-auto">
+          {saving ? "Saving..." : "Save Chat Settings"}
         </button>
       </form>
     </div>
@@ -5075,7 +5063,7 @@ function ChangePasswordCard() {
     finally { setChanging(false); }
   }
   return (
-    <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+    <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
       <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Admin Account — Change Password</h3>
       <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Change the password of the admin/staff account you are signed in with. After changing, all other devices are signed out.</p>
       <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -5090,26 +5078,27 @@ function ChangePasswordCard() {
   );
 }
 
+function FeatureToggleRow({ label, description, selected, onChange }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2.5 border-b border-gray-100 dark:border-white/6 last:border-0">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-gray-800 dark:text-slate-200">{label}</p>
+        <p className="text-xs text-gray-400 dark:text-slate-500">{description}</p>
+      </div>
+      <Switch isSelected={selected} onValueChange={onChange} color="primary" className="shrink-0" />
+    </div>
+  );
+}
+
 function FeatureSettings({ config, save, saving }: { config: Config; save: (payload: object) => Promise<void>; saving: boolean }) {
   const flags = config.featureFlags;
   const theme = config.themeSettings ?? {};
 
-  function ToggleRow({ label, description, selected, onChange }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void }) {
-    return (
-      <div className="flex items-center justify-between py-2.5 border-b border-gray-100 dark:border-white/6 last:border-0">
-        <div>
-          <p className="text-sm font-medium text-gray-800 dark:text-slate-200">{label}</p>
-          <p className="text-xs text-gray-400 dark:text-slate-500">{description}</p>
-        </div>
-        <Switch isSelected={selected} onValueChange={onChange} color="primary" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6 max-w-3xl">
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Store Features</h3>
+        <div className="mb-5"><Input labelPlacement="outside" label="Store Name" defaultValue={config.storeName} onBlur={(e) => e.target.value !== config.storeName && save({ storeName: e.target.value })} /></div>
         <div className="mb-5 rounded-2xl border border-gray-100 dark:border-white/6 p-4">
           <p className="text-sm font-medium text-gray-800 dark:text-slate-200">Attribute / variation selection</p>
           <p className="mt-0.5 text-xs text-gray-400 dark:text-slate-500">Choose where customers pick product options such as size. Product card: options show on the card and product page, as now. Checkout dropdown: options stay hidden before checkout and customers pick them from a dropdown on the checkout form, after their name, number and address.</p>
@@ -5131,29 +5120,27 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
           </div>
         </div>
         <div className="space-y-1">
-          <ToggleRow label="Cash on Delivery (COD)" description="Let customers pay cash when their order arrives." selected={flags.cod} onChange={(cod) => save({ featureFlags: { ...flags, cod } })} />
-          <ToggleRow label="Product Reviews" description="Allow customers to submit product reviews and ratings." selected={flags.reviews} onChange={(reviews) => save({ featureFlags: { ...flags, reviews } })} />
-          <ToggleRow label="Wishlist Feature" description="Enable wishlist saving for customer accounts." selected={flags.wishlist} onChange={(wishlist) => save({ featureFlags: { ...flags, wishlist } })} />
-          <ToggleRow label="Coupons & Discount Codes" description="Enable promo code discounts at checkout." selected={flags.coupons} onChange={(coupons) => save({ featureFlags: { ...flags, coupons } })} />
-          <ToggleRow label="Add to Cart in product lists" description="ON: lists show the Add to Cart button (current). OFF: lists show only an Order Now button that goes straight to checkout. The single product page always keeps both." selected={flags.addToCart} onChange={(addToCart) => save({ featureFlags: { ...flags, addToCart } })} />
-          <ToggleRow label="Email field at checkout" description="ON: customers see a (optional) email field at checkout and receive an order confirmation email when SMTP is configured." selected={flags.checkoutEmail} onChange={(checkoutEmail) => save({ featureFlags: { ...flags, checkoutEmail } })} />
-          <ToggleRow label="Bottom quick nav (mobile)" description="ON: mobile visitors see a fixed bottom bar on the home page with Home, Shop, Bag and Profile for one-tap navigation. OFF: hides it." selected={flags.bottomNav} onChange={(bottomNav) => save({ featureFlags: { ...flags, bottomNav } })} />
-          <ToggleRow label="Call button on product page" description="Show the call button using the Support Phone Number in Marketing & Chat settings." selected={Boolean(flags.productCallButton)} onChange={(productCallButton) => save({ featureFlags: { ...flags, productCallButton } })} />
-          <ToggleRow label="WhatsApp order button on product page" description="Show a WhatsApp order button using the WhatsApp Number in Marketing & Chat settings." selected={Boolean(flags.productWhatsappButton)} onChange={(productWhatsappButton) => save({ featureFlags: { ...flags, productWhatsappButton } })} />
-          <ToggleRow label="Treat Facebook traffic as paid ads" description="Display eligible Facebook traffic as Paid in order source details and reports." selected={Boolean(flags.treatFacebookTrafficAsPaid)} onChange={(treatFacebookTrafficAsPaid) => save({ featureFlags: { ...flags, treatFacebookTrafficAsPaid } })} />
-          <ToggleRow label="Order IP Rate Limit" description="Protect against repeated automated spam orders." selected={config.enableIpLimit} onChange={(enableIpLimit) => save({ enableIpLimit })} />
+          <FeatureToggleRow label="Product Reviews" description="Allow customers to submit product reviews and ratings." selected={flags.reviews} onChange={(reviews) => save({ featureFlags: { ...flags, reviews } })} />
+          <FeatureToggleRow label="Wishlist Feature" description="Enable wishlist saving for customer accounts." selected={flags.wishlist} onChange={(wishlist) => save({ featureFlags: { ...flags, wishlist } })} />
+          <FeatureToggleRow label="Coupons & Discount Codes" description="Enable promo code discounts at checkout." selected={flags.coupons} onChange={(coupons) => save({ featureFlags: { ...flags, coupons } })} />
+          <FeatureToggleRow label="Add to Cart in product lists" description="ON: lists show the Add to Cart button (current). OFF: lists show only an Order Now button that goes straight to checkout. The single product page always keeps both." selected={flags.addToCart} onChange={(addToCart) => save({ featureFlags: { ...flags, addToCart } })} />
+          <FeatureToggleRow label="Email field at checkout" description="ON: customers see a (optional) email field at checkout and receive an order confirmation email when SMTP is configured." selected={flags.checkoutEmail} onChange={(checkoutEmail) => save({ featureFlags: { ...flags, checkoutEmail } })} />
+          <FeatureToggleRow label="Bottom quick nav (mobile)" description="ON: mobile visitors see a fixed bottom bar on the home page with Home, Shop, Bag and Profile for one-tap navigation. OFF: hides it." selected={flags.bottomNav} onChange={(bottomNav) => save({ featureFlags: { ...flags, bottomNav } })} />
+          <FeatureToggleRow label="Call button on product page" description="Show the call button using the Support Phone Number in Marketing & Chat settings." selected={Boolean(flags.productCallButton)} onChange={(productCallButton) => save({ featureFlags: { ...flags, productCallButton } })} />
+          <FeatureToggleRow label="WhatsApp order button on product page" description="Show a WhatsApp order button using the WhatsApp Number in Marketing & Chat settings." selected={Boolean(flags.productWhatsappButton)} onChange={(productWhatsappButton) => save({ featureFlags: { ...flags, productWhatsappButton } })} />
+          <FeatureToggleRow label="Treat Facebook traffic as paid ads" description="Display eligible Facebook traffic as Paid in order source details and reports." selected={Boolean(flags.treatFacebookTrafficAsPaid)} onChange={(treatFacebookTrafficAsPaid) => save({ featureFlags: { ...flags, treatFacebookTrafficAsPaid } })} />
+          <FeatureToggleRow label="Order IP Rate Limit" description="Protect against repeated automated spam orders." selected={config.enableIpLimit} onChange={(enableIpLimit) => save({ enableIpLimit })} />
         </div>
       </div>
 
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      {config.enableIpLimit && <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Identity & Rate Limiting</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input labelPlacement="outside" label="Store Name" defaultValue={config.storeName} onBlur={(e) => e.target.value !== config.storeName && save({ storeName: e.target.value })} />
-          <Input labelPlacement="outside" type="number" label="Cooldown Minutes" defaultValue={String(config.cooldownMinutes)} onBlur={(e) => save({ cooldownMinutes: Number(e.target.value) })} />
+          <Input labelPlacement="outside" type="number" label="Cooldown Minutes" description="How long the same IP must wait between orders." defaultValue={String(config.cooldownMinutes)} onBlur={(e) => save({ cooldownMinutes: Number(e.target.value) })} />
         </div>
-      </div>
+      </div>}
 
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Brand & Theme</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Colors &amp; font apply to the whole store instantly (header, buttons, badges, text).</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -5191,7 +5178,6 @@ function FeatureSettings({ config, save, saving }: { config: Config; save: (payl
         </div>
       </div>
 
-      <ChangePasswordCard />
     </div>
   );
 }
@@ -5840,7 +5826,7 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
         </details>
       </section>
 
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
           <div>
             <p className="text-sm font-medium text-gray-800 dark:text-slate-200 mb-1">Default home page style</p>
@@ -6321,6 +6307,21 @@ function HomeLayoutSettings({ config, save, saving, token }: { config: Config; s
 }
 
 /* ==================== PAYMENTS ==================== */
+function GatewayCard({ title, desc, enabled, setEnabled, children }: { title: string; desc: string; enabled: boolean; setEnabled: (v: boolean) => void; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <p className="text-sm font-medium text-gray-800 dark:text-slate-200">{title}</p>
+          <p className="text-xs text-gray-400 dark:text-slate-500">{desc}</p>
+        </div>
+        <Switch isSelected={enabled} onValueChange={setEnabled} color="primary" />
+      </div>
+      {enabled && children}
+    </div>
+  );
+}
+
 function PaymentSettings({ save, saving, config }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config }) {
   const [bkash, setBkash] = useState(Boolean(config.paymentConfig?.bkash?.enabled));
   const [nagad, setNagad] = useState(Boolean(config.paymentConfig?.nagad?.enabled));
@@ -6338,23 +6339,19 @@ function PaymentSettings({ save, saving, config }: { save: (payload: object) => 
     });
   }
 
-  function GatewayCard({ title, desc, enabled, setEnabled, children }: { title: string; desc: string; enabled: boolean; setEnabled: (v: boolean) => void; children?: React.ReactNode }) {
-    return (
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="text-sm font-medium text-gray-800 dark:text-slate-200">{title}</p>
-            <p className="text-xs text-gray-400 dark:text-slate-500">{desc}</p>
-          </div>
-          <Switch isSelected={enabled} onValueChange={setEnabled} color="primary" />
-        </div>
-        {enabled && children}
-      </div>
-    );
-  }
 
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
+      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium text-gray-800 dark:text-slate-200">Cash on Delivery (COD)</p>
+            <p className="text-xs text-gray-400 dark:text-slate-500">Let customers pay cash when their order arrives. Saves instantly.</p>
+          </div>
+          <Switch isSelected={Boolean(config.featureFlags.cod)} onValueChange={(cod) => save({ featureFlags: { ...config.featureFlags, cod } })} color="primary" />
+        </div>
+      </div>
+
       <GatewayCard title="bKash Merchant Payment" desc="Accept direct bKash digital payment." enabled={bkash} setEnabled={setBkash}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Select label="Mode" name="bkashMode" defaultSelectedKeys={[config.paymentConfig?.bkash?.mode === "live" ? "live" : "sandbox"]}>
@@ -6390,7 +6387,7 @@ function PaymentSettings({ save, saving, config }: { save: (payload: object) => 
         </div>
       </GatewayCard>
 
-      <button type="submit" className="px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
+      <button type="submit" className="min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark sm:w-auto">
         {saving ? "Saving..." : "Save Payment Settings"}
       </button>
     </form>
@@ -6577,7 +6574,7 @@ function BannerSettings({ save, saving, config, token }: { save: (payload: objec
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <div className="flex items-center justify-between mb-4">
           <div>
             <p className="text-sm font-medium text-gray-800 dark:text-slate-200">Hero banner slider</p>
@@ -6724,6 +6721,29 @@ function SecretRevealInput({ name, label, scope, field, saved }: { name: string;
   return <div className="space-y-1"><Input labelPlacement="outside" name={name} label={label} value={value} onValueChange={setValue} type={revealed ? "text" : "password"} placeholder={hasSaved ? "Saved secret (leave blank to keep)" : "Enter secret"} /><Button type="button" size="sm" variant="light" className="min-h-10" onPress={reveal}>{revealed ? "Hide secret" : hasSaved ? "Reveal saved secret" : "Show entry"}</Button><p className="text-xs text-gray-500">{hint} Stored encrypted. Leave blank to keep the saved value.</p></div>;
 }
 
+function CourierSection({ label, description, selected, onChange, accent, children }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void; accent: string; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(selected);
+  return (
+    <section className={`overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-[#151522] ${selected ? "border-gray-200 dark:border-white/10" : "border-gray-100 dark:border-white/6"}`}>
+      <div className="flex items-center gap-3 px-4 py-3 sm:px-5" style={{ borderLeft: `4px solid ${accent}` }}>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: accent }}><FiTruck size={18} aria-hidden="true" /></span>
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-h-11 min-w-0 flex-1 text-left">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-display text-base font-bold text-gray-900 dark:text-white">{label}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${selected ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-gray-100 text-gray-500 dark:bg-white/8 dark:text-slate-400"}`}>{selected ? "Enabled" : "Disabled"}</span>
+          </span>
+          <span className="mt-0.5 block text-xs text-gray-400 dark:text-slate-500">{description}</span>
+        </button>
+        <Switch isSelected={selected} onValueChange={(v) => { onChange(v); if (v) setOpen(true); }} color="primary" aria-label={`${label} enabled`} />
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${label}`} className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-gray-50 dark:hover:bg-white/5">
+          <FiChevronDown size={18} className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+      {open && <div className="border-t border-gray-100 px-4 py-4 dark:border-white/6 sm:px-5">{children}</div>}
+    </section>
+  );
+}
+
 function DeliverySettings({ save, saving, config, token, isAdmin, mode = "delivery" }: { save: (payload: object) => Promise<void>; saving: boolean; config: Config; token: string; isAdmin: boolean; mode?: "delivery" | "courier" | "email" }) {
   const [steadfast, setSteadfast] = useState(Boolean(config.courierConfig?.steadfast?.enabled));
   const [pathao, setPathao] = useState(Boolean(config.courierConfig?.pathao?.enabled));
@@ -6776,33 +6796,11 @@ function DeliverySettings({ save, saving, config, token, isAdmin, mode = "delive
     } catch (error) { const message = error instanceof Error ? error.message : "Courier connection failed"; setCourierTest(`${provider}:${message}`); toast.error(message); }
   }
 
-  function CourierSection({ label, description, selected, onChange, accent, children }: { label: string; description: string; selected: boolean; onChange: (v: boolean) => void; accent: string; children?: React.ReactNode }) {
-    const [open, setOpen] = useState(selected);
-    return (
-      <section className={`overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-[#151522] ${selected ? "border-gray-200 dark:border-white/10" : "border-gray-100 dark:border-white/6"}`}>
-        <div className="flex items-center gap-3 px-4 py-3 sm:px-5" style={{ borderLeft: `4px solid ${accent}` }}>
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: accent }}><FiTruck size={18} aria-hidden="true" /></span>
-          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="min-h-11 min-w-0 flex-1 text-left">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="font-display text-base font-bold text-gray-900 dark:text-white">{label}</span>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${selected ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-gray-100 text-gray-500 dark:bg-white/8 dark:text-slate-400"}`}>{selected ? "Enabled" : "Disabled"}</span>
-            </span>
-            <span className="mt-0.5 block text-xs text-gray-400 dark:text-slate-500">{description}</span>
-          </button>
-          <Switch isSelected={selected} onValueChange={(v) => { onChange(v); if (v) setOpen(true); }} color="primary" aria-label={`${label} enabled`} />
-          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${label}`} className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-gray-50 dark:hover:bg-white/5">
-            <FiChevronDown size={18} className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
-          </button>
-        </div>
-        {open && <div className="border-t border-gray-100 px-4 py-4 dark:border-white/6 sm:px-5">{children}</div>}
-      </section>
-    );
-  }
 
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
       {deliveryError && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{deliveryError}</p>}
-      {isAdmin && mode === "email" && <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      {isAdmin && mode === "email" && <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-5">Email SMTP</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input labelPlacement="outside" name="emailHost" label="SMTP Host" placeholder="smtp.gmail.com" defaultValue={config.emailConfig?.host ?? ""} description="Find the SMTP hostname in your email provider's mail client settings." />
@@ -6893,7 +6891,7 @@ function DeliverySettings({ save, saving, config, token, isAdmin, mode = "delive
           </CourierSection>
         </div>
       </div>}
-      {mode === "delivery" && <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      {mode === "delivery" && <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Shipping Charges</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">Add named delivery choices and charges for customers to select at checkout.</p>
         <div className="space-y-3 mb-5">
@@ -6908,8 +6906,8 @@ function DeliverySettings({ save, saving, config, token, isAdmin, mode = "delive
 
       {isAdmin && mode === "email" && <FailedEmails token={token} />}
 
-      <button type="submit" className="mt-4 sticky bottom-20 z-20 px-5 h-11 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors lg:static">
-        {saving ? "Saving..." : "Save"}
+      <button type="submit" className="min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark sm:w-auto">
+        {saving ? "Saving..." : mode === "email" ? "Save Email Settings" : mode === "courier" ? "Save Courier Settings" : "Save Delivery Settings"}
       </button>
     </form>
   );
@@ -6953,7 +6951,7 @@ function FailedEmails({ token }: { token: string }) {
   }
 
   return (
-    <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+    <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
       <h3 className="font-display font-bold text-gray-900 dark:text-white mb-1">Failed Emails{rows.length ? ` (${rows.length})` : ""}</h3>
       <p className="text-xs text-gray-400 dark:text-slate-500 mb-4">Emails that could not be delivered after 3 attempts. Resend once SMTP is fixed.</p>
       {!rows.length ? (
@@ -7112,7 +7110,7 @@ function StorageSettings({ save, saving, configured, storage }: {
 
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-3">Image Storage</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">
           Configure public folder paths or Object Storage for product images. {configured && <span className="text-emerald font-bold">Active ✓</span>}
@@ -7144,7 +7142,7 @@ function StorageSettings({ save, saving, configured, storage }: {
           </div>
         )}
 
-        <button type="submit" className="mt-6 px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
+        <button type="submit" className="mt-6 min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark sm:w-auto">
           {saving ? "Saving..." : "Save Storage Settings"}
         </button>
       </div>
@@ -7190,23 +7188,33 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
 
   return (
     <form onSubmit={submit} className="space-y-6 max-w-3xl">
-      <div className="bg-white dark:bg-white/4 rounded-2xl border border-gray-100 dark:border-white/6 p-6">
+      <div className="rounded-2xl border border-gray-100 bg-white p-4 dark:border-white/6 dark:bg-white/4 sm:p-6">
         <h3 className="font-display font-bold text-gray-900 dark:text-white mb-3">Checkout Form Fields</h3>
         <p className="text-xs text-gray-400 dark:text-slate-500 mb-5">
           Turn fields on/off, set which are required, change the label &amp; placeholder, and choose the width of each field — Half puts two fields on one line (like name + mobile), Full stretches it across the whole line. Disabled fields are hidden on checkout.
         </p>
 
         {CHECKOUT_KEYS.map((key) => (
-          <div key={key} className="pb-6 border-b border-gray-100 dark:border-white/6 last:border-0" style={{ opacity: fields[key].enabled ? 1 : 0.55 }}>
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <p className="text-sm font-medium text-gray-800 dark:text-slate-200">
+          <div key={key} className="mb-4 rounded-2xl border border-gray-100 p-4 last:mb-0 dark:border-white/8" style={{ opacity: fields[key].enabled ? 1 : 0.55 }}>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-800 dark:text-slate-200">
                   {key.charAt(0).toUpperCase() + key.slice(1)} field
                 </p>
                 {CHECKOUT_HINTS[key] && <p className="text-xs text-gray-400 dark:text-slate-500 mt-1">{CHECKOUT_HINTS[key]}</p>}
               </div>
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
+              <label className="flex shrink-0 items-center gap-2 text-xs font-medium text-gray-500 dark:text-slate-400">
+                Show
+                <Switch isSelected={fields[key].enabled} onValueChange={(v) => setField(key, { enabled: v })} color="primary" />
+              </label>
+            </div>
+            {fields[key].enabled && <>
+              <div className="mb-3 grid grid-cols-2 gap-3">
+                <label className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 text-xs font-medium text-gray-500 dark:bg-white/5 dark:text-slate-400">
+                  Required
+                  <Switch size="sm" isSelected={fields[key].required} onValueChange={(v) => setField(key, { required: v })} color="primary" />
+                </label>
+                <span className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 text-xs font-medium text-gray-500 dark:bg-white/5 dark:text-slate-400">
                   Width
                   <span className="flex overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
                     {(["half", "full"] as const).map((w) => (
@@ -7218,24 +7226,16 @@ function CheckoutFormSettings({ save, saving, config }: { save: (payload: object
                     ))}
                   </span>
                 </span>
-                <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
-                  Required
-                  <Switch size="sm" isSelected={fields[key].required} onValueChange={(v) => setField(key, { required: v })} color="primary" />
-                </label>
-                <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
-                  Show
-                  <Switch size="sm" isSelected={fields[key].enabled} onValueChange={(v) => setField(key, { enabled: v })} color="primary" />
-                </label>
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input labelPlacement="outside" label="Label" value={fields[key].label} onValueChange={(v) => setField(key, { label: v })} />
-              <Input labelPlacement="outside" label="Placeholder" value={fields[key].placeholder} onValueChange={(v) => setField(key, { placeholder: v })} />
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input labelPlacement="outside" label="Label" value={fields[key].label} onValueChange={(v) => setField(key, { label: v })} />
+                <Input labelPlacement="outside" label="Placeholder" value={fields[key].placeholder} onValueChange={(v) => setField(key, { placeholder: v })} />
+              </div>
+            </>}
           </div>
         ))}
 
-        <button type="submit" className="mt-6 px-5 h-10 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors">
+        <button type="submit" className="mt-6 min-h-11 w-full rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-dark sm:w-auto">
           {saving ? "Saving..." : "Save Checkout Form"}
         </button>
       </div>
