@@ -14,6 +14,8 @@ const has = (value: unknown, key: string): boolean => Boolean(value && typeof va
 // Local fallback must use UPLOADS_DIR outside the deployment.
 // Never default to a folder inside the app (it is wiped on redeploy).
 export function safeUploadsRoot(): string {
+  // Local development: use ./uploads so the image library works without Hostinger paths.
+  if (process.env.NODE_ENV !== "production") return resolve(process.cwd(), "uploads");
   const dir = process.env.UPLOADS_DIR;
   if (!dir || !isAbsolute(dir)) throw new Error("Storage is not configured and UPLOADS_DIR is not set to an absolute path outside the deployment. Set UPLOADS_DIR or configure storage, then retry.");
   const root = resolve(dir);
