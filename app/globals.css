@@ -3826,3 +3826,71 @@ html.dark .product-admin-form [data-slot="input-wrapper"] textarea {
   -webkit-text-fill-color: #f4f4f5 !important;
   caret-color: #c4b5fd !important;
 }
+
+/* Site-wide form field reset: prevent browser/ component inner outlines from drawing a second dark border. */
+:where(input, textarea, select, [data-slot="input"], [data-slot="inner-wrapper"]) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [data-slot="input"], [data-slot="inner-wrapper"] input, [data-slot="inner-wrapper"] textarea) {
+  border: 0 !important;
+  border-width: 0 !important;
+  outline: none !important;
+  outline-width: 0 !important;
+  box-shadow: none !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+}
+:where(input, textarea, select, [data-slot="input"]):focus,
+:where(input, textarea, select, [data-slot="input"]):focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+/* Keep a single soft boundary on wrapped controls; focused state remains visible on the wrapper. */
+[data-slot="input-wrapper"] {
+  outline: none !important;
+  box-shadow: none !important;
+}
+[data-slot="input-wrapper"]:focus-within,
+[data-slot="input-wrapper"][data-focus="true"] {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12) !important;
+}
+
+/* These overrides live in Tailwind's utilities layer so they win over component utility classes. */
+@layer utilities {
+  [data-slot="input-wrapper"] [data-slot="inner-wrapper"],
+  [data-slot="input-wrapper"] [data-slot="inner-wrapper"] *,
+  [data-slot="input-wrapper"] [data-slot="input"],
+  [data-slot="input-wrapper"] input,
+  [data-slot="input-wrapper"] textarea,
+  [data-slot="input-wrapper"] select {
+    border: 0 !important;
+    border-width: 0 !important;
+    border-style: none !important;
+    outline: 0 !important;
+    outline-style: none !important;
+    box-shadow: none !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+  }
+
+  [data-slot="input-wrapper"] input:focus,
+  [data-slot="input-wrapper"] input:focus-visible,
+  [data-slot="input-wrapper"] textarea:focus,
+  [data-slot="input-wrapper"] textarea:focus-visible,
+  [data-slot="input-wrapper"] [data-slot="input"]:focus,
+  [data-slot="input-wrapper"] [data-slot="input"]:focus-visible {
+    border: 0 !important;
+    outline: 0 !important;
+    box-shadow: none !important;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    border-style: none !important;
+    outline: 0 !important;
+    box-shadow: none !important;
+  }
+}
