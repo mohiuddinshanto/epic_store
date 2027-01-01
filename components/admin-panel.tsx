@@ -966,18 +966,22 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
   const maxDaily = Math.max(1, ...daily.map((d) => d.value));
   type SummaryCard = { key: string; label: string; count: number; amount: number | null; icon: ReactNode; tone: string; urgency?: boolean };
   const dailyCards: SummaryCard[] = [
-    { key: "INCOMPLETE", label: "Incomplete Orders", count: data?.todayTodo?.incomplete?.count ?? 0, amount: data?.todayTodo?.incomplete?.amount ?? 0, icon: <FiPhone size={20} />, tone: "text-rose-700 bg-rose-100" },
-    { key: "PENDING", label: "Pending Orders", count: data?.statusCounts.PENDING ?? 0, amount: null, icon: <FiClock size={20} />, tone: "text-amber-700 bg-amber-100", urgency: true },
-    { key: "CONFIRMED", label: "Confirmed Orders", count: data?.statusCounts.CONFIRMED ?? 0, amount: null, icon: <FiCheck size={20} />, tone: "text-orange-700 bg-orange-100", urgency: true },
-    { key: "HOLD", label: "Hold Orders", count: data?.statusCounts.HOLD ?? 0, amount: null, icon: <FiPauseCircle size={20} />, tone: "text-rose-700 bg-rose-100", urgency: true },
-    { key: "IN_COURIER", label: "In Courier Orders", count: data?.statusCounts.IN_COURIER ?? 0, amount: null, icon: <FiTruck size={20} />, tone: "text-sky-700 bg-sky-100" },
     { key: "SELECTED_TOTAL", label: "Today's Orders", count: data?.today.count ?? 0, amount: data?.today.gross ?? 0, icon: <FiShoppingCart size={20} />, tone: "text-blue-700 bg-blue-100" },
     { key: "YESTERDAY", label: "Yesterday's Orders", count: data?.yesterday.count ?? 0, amount: data?.yesterday.gross ?? 0, icon: <FiShoppingCart size={20} />, tone: "text-indigo-700 bg-indigo-100" },
   ];
+  const at = (k: string) => data?.allTimeStatusCounts?.[k] ?? { count: 0, amount: 0 };
   const allTimeCards: SummaryCard[] = [
     { key: "TOTAL", label: "Total Orders", count: data?.totalOrders ?? 0, amount: data?.totalOrderAmount ?? 0, icon: <FiLayers size={20} />, tone: "text-blue-800 bg-blue-100" },
-    { key: "PAID", label: "Paid Orders", count: data?.paidOrders.count ?? 0, amount: data?.paidOrders.amount ?? 0, icon: <FiDollarSign size={20} />, tone: "text-emerald-700 bg-emerald-100" },
-    { key: "ALL_CANCELLED", label: "Cancelled (All-time)", count: data?.allCancelled?.count ?? data?.allTimeStatusCounts.CANCELLED?.count ?? 0, amount: data?.allCancelled?.amount ?? data?.allTimeStatusCounts.CANCELLED?.amount ?? 0, icon: <FiX size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "PENDING", label: "Pending", count: at("PENDING").count, amount: at("PENDING").amount, icon: <FiClock size={20} />, tone: "text-amber-700 bg-amber-100" },
+    { key: "CONFIRMED", label: "Confirmed", count: at("CONFIRMED").count, amount: at("CONFIRMED").amount, icon: <FiCheck size={20} />, tone: "text-orange-700 bg-orange-100" },
+    { key: "HOLD", label: "Hold", count: at("HOLD").count, amount: at("HOLD").amount, icon: <FiPauseCircle size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "IN_COURIER", label: "In Courier", count: at("IN_COURIER").count + at("SHIPPED").count, amount: at("IN_COURIER").amount + at("SHIPPED").amount, icon: <FiTruck size={20} />, tone: "text-sky-700 bg-sky-100" },
+    { key: "DELIVERED", label: "Delivered", count: at("DELIVERED").count, amount: at("DELIVERED").amount, icon: <FiCheck size={20} />, tone: "text-emerald-700 bg-emerald-100" },
+    { key: "RETURNED", label: "Returned", count: at("RETURNED").count, amount: at("RETURNED").amount, icon: <FiX size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "ALL_CANCELLED", label: "Cancelled", count: data?.allCancelled?.count ?? at("CANCELLED").count, amount: data?.allCancelled?.amount ?? at("CANCELLED").amount, icon: <FiX size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "INCOMPLETE", label: "Incomplete", count: data?.incompleteCheckout?.count ?? 0, amount: data?.incompleteCheckout?.amount ?? 0, icon: <FiPhone size={20} />, tone: "text-rose-700 bg-rose-100" },
+    { key: "PAID", label: "Paid", count: data?.paidOrders.count ?? 0, amount: data?.paidOrders.amount ?? 0, icon: <FiDollarSign size={20} />, tone: "text-emerald-700 bg-emerald-100" },
+    { key: "COD", label: "COD Outstanding", count: data?.codOutstanding.count ?? 0, amount: data?.codOutstanding.amount ?? 0, icon: <FiDollarSign size={20} />, tone: "text-amber-700 bg-amber-100" },
     { key: "PRODUCTS", label: "Products", count: data?.products ?? 0, amount: null, icon: <FiBox size={20} />, tone: "text-primary bg-primary/10" },
   ];
   const dashboardCards = [...dailyCards, ...allTimeCards];
@@ -998,8 +1002,8 @@ function AdminOverview({ token, config, trackingRevision, onPendingReviewsChange
     cardTriggerRef.current = trigger;
     setActiveMetric(card.key);
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
-    const allTime = ["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "TOTAL", "PAID", "ALL_CANCELLED", "PRODUCTS"].includes(card.key);
-    const rangePreset = allTime ? "all" : card.key === "YESTERDAY" ? "yesterday" : card.key === "INCOMPLETE" ? "today" : "custom";
+    const allTime = ["PENDING", "CONFIRMED", "HOLD", "IN_COURIER", "DELIVERED", "RETURNED", "TOTAL", "PAID", "COD", "ALL_CANCELLED", "PRODUCTS", "INCOMPLETE"].includes(card.key);
+    const rangePreset = allTime ? "all" : card.key === "YESTERDAY" ? "yesterday" : "custom";
     setListRange(rangePreset);
     setListFrom(card.key === "YESTERDAY" ? "" : today);
     setListTo(card.key === "YESTERDAY" ? "" : today);
