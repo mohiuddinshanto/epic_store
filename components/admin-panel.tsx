@@ -6905,7 +6905,7 @@ function DeliverySettings({ save, saving, config, token, isAdmin, mode = "delive
 
       {isAdmin && mode === "email" && <FailedEmails token={token} />}
 
-      <button type="submit" className="sticky bottom-20 z-20 px-5 h-11 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors lg:static">
+      <button type="submit" className="mt-4 sticky bottom-20 z-20 px-5 h-11 bg-primary text-white text-sm font-bold font-display rounded-xl hover:bg-primary-dark transition-colors lg:static">
         {saving ? "Saving..." : "Save"}
       </button>
     </form>

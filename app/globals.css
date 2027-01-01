@@ -329,8 +329,7 @@ button[data-slot="button"]:not(:is([data-slot] *)):not(.icon-btn):not(.icon-squa
 /* Primary Button Styling */
 button[data-color="primary"]:not(:is([data-slot] *)),
 button[color="primary"]:not(:is([data-slot] *)),
-.btn-primary,
-button[type="submit"]:not(:is([data-slot] *)) {
+.btn-primary {
   background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%) !important;
   color: #ffffff !important;
   border: 0 !important;
@@ -339,8 +338,7 @@ button[type="submit"]:not(:is([data-slot] *)) {
 
 button[data-color="primary"]:not(:is([data-slot] *)):hover,
 button[color="primary"]:not(:is([data-slot] *)):hover,
-.btn-primary:hover,
-button[type="submit"]:not(:is([data-slot] *)):hover {
+.btn-primary:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 25px rgba(79, 70, 229, 0.45) !important;
   opacity: 0.96;
@@ -348,8 +346,7 @@ button[type="submit"]:not(:is([data-slot] *)):hover {
 
 button[data-color="primary"]:not(:is([data-slot] *)):active,
 button[color="primary"]:not(:is([data-slot] *)):active,
-.btn-primary:active,
-button[type="submit"]:not(:is([data-slot] *)):active {
+.btn-primary:active {
   transform: translateY(0);
 }
 
@@ -2975,7 +2972,6 @@ img { transition: opacity .4s ease; }
 /* 3. Tab Pill Glide: selected tab gets a gliding pill feel everywhere */
 [role="tab"] { position: relative; border-radius: 999px; }
 [role="tab"][aria-selected="true"], [role="tab"][data-selected="true"] {
-  background: linear-gradient(135deg, rgba(99,102,241,.16), rgba(168,85,247,.16));
   box-shadow: inset 0 0 0 1px rgba(99,102,241,.25), 0 4px 14px rgba(99,102,241,.14);
   transition: background .35s ease, box-shadow .35s ease, color .25s ease, transform .25s cubic-bezier(.34,1.56,.64,1);
 }
@@ -3904,4 +3900,31 @@ html.dark .product-admin-form [data-slot="input-wrapper"] textarea {
 }
 @media (min-width: 1024px) {
   [data-admin-panel] table thead th { position: sticky; top: 0; z-index: 5; background: inherit; }
+}
+
+/* Dark storefront order confirmation: keep each surface and its text in the same color scheme. */
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .os-box {
+  background: #27272a !important;
+  color: #f4f4f5 !important;
+  border-color: rgba(255, 255, 255, .12) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .os-box :where(h4, .os-item-name, .os-item strong, .os-total, .os-total strong, .os-contact) {
+  color: #f4f4f5 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .os-box :where(.os-item-name em, .os-totals span, .os-empty, h4) {
+  color: #a1a1aa !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .os-box .os-totals {
+  border-color: rgba(255, 255, 255, .14) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .btn-ghost {
+  background: #27272a !important;
+  color: #f4f4f5 !important;
+  border-color: rgba(255, 255, 255, .16) !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .btn-ghost:hover {
+  background: #3f3f46 !important;
+}
+html[data-store-theme="dark"] body:not(:has([data-admin-panel])) .order-success-card .btn-primary {
+  color: #fff !important;
 }
